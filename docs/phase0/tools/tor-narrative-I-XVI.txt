@@ -1,0 +1,282 @@
+# Source: TOR narrative sections I-XVI (Section VI, Schedule of Requirements), extracted with pdftotext -layout
+# from the earlier 175-page bidding document uploaded as docs/TOR.pdf on 2026-10-22 (pages 69-74), before it was replaced by the Section VII-only file.
+# Lines 2798-3076 of the extract. Kept verbatim for traceability.
+                                 TERMS OF REFERENCE
+
+ I.    PROJECT TITLE
+
+       Procurement, Implementation, and Maintenance of a Financial Accounting
+       System for the Philippine Charity Sweepstakes Office (PCSO)
+
+
+ II.   END-USER/OFFICE
+
+       Philippine Charity Sweepstakes Office, Accounting and Budget Department
+       (ABD)
+
+
+III.   BACKGROUND
+
+       The Accounting and Budget Department (ABD) performs financial management
+       functions, including accounting, budgeting, financial reporting, disbursement
+       processing, recording of financial transactions, preparation of financial
+       statements, monitoring of appropriations and obligations, and maintenance of
+       accounting records.
+
+       The increasing volume and complexity of financial transactions require an
+       integrated, reliable, secure, and efficient financial accounting system to improve
+       the accuracy, timeliness, consistency, and accessibility of financial information.
+
+       The proposed Financial Accounting System is intended to provide an integrated
+       platform for the recording, processing, monitoring, reconciliation, and reporting
+       of financial transactions and to support the accounting and budgetary
+       requirements of the Agency in accordance with applicable government
+       accounting, budgeting, auditing, procurement, data privacy, information
+       security, and other relevant laws, rules, regulations, policies, and standards.
+
+       The system is intended to reduce manual and duplicative processes,
+       strengthen internal controls, improve audit trails, facilitate financial reporting,
+       and provide management with timely and accurate financial information for
+       decision-making.
+
+
+IV.    OBJECTIVES
+
+
+                                           69
+      The procurement aims to acquire and implement a computerized accounting
+      system that will:
+
+      1. Automate and streamline accounting and related financial processes, as
+         applicable to the Agency's requirements;
+      2. Improve the accuracy, integrity, completeness, consistency, and timeliness
+         of accounting records;
+      3. Facilitate the preparation, consolidation, and generation of financial
+         statements, financial reports, schedules, and other required reports;
+      4. Strengthen internal controls through appropriate authorization, segregation
+         of duties, validation, and audit trail mechanisms in accordance with the
+         Agency's established policies and applicable government requirements;
+      5. Provide timely access to relevant and authorized financial information
+         based on the applicable processing and reporting requirements of the
+         Agency;
+      6. Integrate accounting and budgetary processes, where applicable, to
+         facilitate the consistent recording, monitoring, and reporting of financial
+         transactions and budget information;
+      7. Reduce unnecessary manual data entry and duplication of financial
+         information, and minimize processing errors;
+      8. Improve reconciliation, monitoring, and tracking of financial transactions,
+         account balances, and related financial records;
+      9. Provide secure, role-based, and controlled access to financial data in
+         accordance with authorized user roles and applicable information security
+         and data privacy requirements;
+      10. Provide appropriate backup, recovery, and business continuity capabilities
+         consistent with the Agency's operational requirements and applicable
+         information security policies;
+      11. Support the Agency's compliance with applicable government accounting,
+         budgeting, auditing, data privacy, information security, and other relevant
+         laws, rules, regulations, policies, and standards; and
+      12. Provide management with timely, accurate, consistent, and reliable
+         financial information to support planning, monitoring, analysis, and
+         decision-making.
+
+V.    SCOPE OF WORK
+
+       The winning service provider shall be responsible for the delivery, installation,
+       configuration, implementation, commissioning, warranty support, and
+       maintenance of the Financial Accounting System in accordance with the
+       approved Technical Specifications and other applicable requirements of the
+       Agency.
+
+
+
+
+VI.   CONTRACT PERIOD
+
+
+
+                                          70
+        The contract shall reckon on the receipt of the Notice to Proceed (NTP) by the
+        winning bidder. The contract period will be based on the delivery schedule
+        specified in the approved technical specifications and requirements.
+
+
+VII.    MODE OF PROCUREMENT
+
+        The procurement of the Financial Accounting System for the Philippine Charity
+        Sweepstakes Office (PCSO) shall be undertaken through Competitive Bidding
+        pursuant to Republic Act No. 12009 and its 2026 Implementing Rules and
+        Regulations.
+
+
+VIII.   APPROVED BUDGET FOR THE CONTRACT (ABC)
+
+        The Approved Budget for the Contract (ABC) for the Procurement,
+        Implementation, and Maintenance of a Financial Accounting System is One
+        Hundred Eighty Million Pesos (Php180,000,000.00), inclusive of all applicable
+        taxes, fees, and licenses. This budget covers the complete delivery, installation,
+        configuration, implementation, support, warranty, maintenance and
+        commissioning of the Financial Accounting System in accordance with the
+        approved technical specifications and requirements, subject to the availability
+        and lawful utilization of funds and applicable budgeting, accounting, auditing,
+        and procurement rules.
+
+        The budget allocation is detailed below:
+
+                            Breakdown                   Allotted Budget
+                   Financial Accounting System         Php144,000,000.00
+                         (Capital Outlay)
+                   Warranty, Maintenance and           Php36,000,000.00
+                        Support (MOOE)
+                              TOTAL                    Php180,000,000.00
+
+
+        The budget of Php180,000,000.00 shall be utilized in accordance with Republic
+        Act No. 12009 (New Government Procurement Reform Act) and its
+        Implementing Rules and Regulations (IRR) to ensure transparency, efficiency,
+        and cost-effectiveness in securing the Financial Accounting System for the/
+        Philippine Charity Sweepstakes Office.
+
+ IX.    COMPLIANCE REQUIREMENTS
+
+        The system and its implementation shall comply with all applicable laws, rules,
+        regulations, standards, and government policies, including those relating to:
+
+        •   Government accounting and financial reporting;
+        •   Government auditing;
+        •   Budgeting and expenditure management;
+
+
+                                           71
+      •     Government procurement;
+      •     Data privacy and protection;
+      •     Information and cybersecurity;
+      •     Records management;
+      •     Electronic transactions and records, where applicable; and
+      •     Other applicable policies, circulars, issuances, and prescribed government
+            standards.
+
+      The system shall be configurable to accommodate subsequent changes in
+      applicable laws, accounting policies, government reporting requirements, and
+      PCSO policies.
+
+X.    IMPLEMENTATION AND PROJECT MANAGEMENT
+
+      The service provider shall prepare and submit a detailed implementation plan
+      covering, at a minimum:
+
+          1. Project initiation and requirements validation;
+          2. Business process assessment;
+          3. System design and configuration;
+          4. Data preparation and migration;
+          5. System integration, where applicable;
+          6. Testing;
+          7. User acceptance testing;
+          8. Training;
+          9. Deployment/go-live;
+          10. Post-implementation support; and
+          11. Project completion and turnover
+
+      A designated Project Manager shall be assigned by the service provider and
+      shall coordinate with PCSO's authorized project team throughout
+      implementation.
+
+XI.   TESTING AND USER ACCEPTANCE
+
+          Prior to deployment, the system shall undergo appropriate testing, including:
+
+          12. Unit testing;
+          13. System/integration testing;
+          14. Security and access-control testing;
+          15. Data migration validation;
+          16. Performance testing, where applicable; and
+          17. User Acceptance Testing (UAT).
+
+          The system shall only be considered ready for production deployment upon
+          successful completion of UAT and issuance of the appropriate acceptance/
+          approval by the authorized PCSO representatives.
+
+
+
+
+                                            72
+XII.    TRAINING
+
+         The service provider shall conduct comprehensive training for designated
+         PCSO personnel, including:
+
+          1.   System administrators;
+          2.   Accounting personnel;
+          3.   Budget personnel;
+          4.   End-users;
+          5.   Supervisors and approving authorities; and
+          6.   Other authorized users as identified by PCSO.
+
+          Training materials, user manuals, administrator manuals, and other
+          necessary documentation shall be provided as part of the project
+          deliverables.
+
+XIII.   QUALIFICATION        REQUIREMENTS OF             PROSPECTIVE          SERVICE
+        PROVIDER
+
+        The prospective bidder must have the necessary eligibility, experience, and
+        expertise in providing the service, with the following qualifications:
+
+        18. Be duly registered and legally authorized to provide the required services;
+        19. Have relevant experience in the implementation of computerized
+           accounting or financial management systems;
+        20. Have qualified personnel with appropriate technical, accounting, project
+           management, and implementation expertise;
+        21. Demonstrate capability           to    provide implementation, training/
+           maintenance, and technical support;
+        22. Have sufficient resources to complete the project within the required
+           implementation period;
+        23. Meet all eligibility and documentary requirements prescribed under
+           applicable government procurement laws, rules, and regulations;
+        24. Propose a system that has been successfully implemented and is currently
+           in use by at least one (1) Philippine government agency; and
+        25. Have at least one (1) Philippine government agency client for a similar
+           project within the last five (5) years.
+
+XIV.    PCSO RESPONSIBILITIES
+
+        PCSO shall, subject to applicable policies and availability of resources:
+
+        1. Designate an authorized project team;
+        2. Provide necessary business and accounting requirements;
+        3. Facilitate access to relevant existing data and systems;
+        4. Review and approve project deliverables;
+        5. Participate in testing and UAT;
+        6. Identify personnel for training;
+        7. Provide timely feedback and decisions on project matters; and
+
+
+
+                                            73
+       8. Perform other responsibilities reasonably necessary for successful project
+          implementation.
+
+
+XV.    PAYMENT TERMS
+
+       Payment for the Financial Accounting System shall be made based on the
+       approved contract and upon submission and acceptance of the required
+       deliverables, subject to applicable government accounting, auditing, and
+       procurement rules and regulations.
+
+       Payment for the Warranty, Maintenance and Support shall be made on the
+       following schedule:
+
+       1st payment - Upon acceptance of the Financial Accounting System
+       2nd payment - 2nd year after acceptance of FAS
+       3rd payment - 3rd year after acceptance of FAS
+
+       No payment shall be made for deliverables that have not been satisfactorily
+       completed and accepted by the authorized PCSO representatives
+
+XVI.   PENALTIES AND LIQUIDATED DAMAGES
+
+       In case of delay in the performance of contractual obligations, the applicable
+       provisions on liquidated damages, penalties, and other remedies under the
+       contract and relevant government procurement rules and regulations shall
+       apply.
+

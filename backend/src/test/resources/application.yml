@@ -1,0 +1,54 @@
+# Test configuration. Shadows src/main/resources/application.yml on the test classpath.
+# The datasource for database tests comes from the SQL Server Testcontainer (@ServiceConnection).
+spring:
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+        type.preferred_instant_jdbc_type: TIMESTAMP
+        use_nationalized_character_data: true
+  session:
+    jdbc:
+      initialize-schema: never
+      cleanup-cron: "-"   # disabled in tests: the wiring test has no database to clean
+  security:
+    oauth2:
+      client:
+        registration:
+          entra:
+            provider: entra
+            client-id: test-client
+            client-secret: test-secret-not-real
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile,email
+        provider:
+          entra:
+            # Explicit endpoints so no network discovery happens in tests. Never contacted.
+            authorization-uri: https://login.example.test/authorize
+            token-uri: https://login.example.test/token
+            jwk-set-uri: https://login.example.test/keys
+            user-name-attribute: oid
+  mvc:
+    problemdetails:
+      enabled: false
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true   # as in production; the E2E tests wait for readiness (demo data loaded)
+
+fas:
+  scheduling:
+    enabled: false        # tests run jobs directly
+  integrations:
+    allow-simulators: true
+  attachments:
+    storage-path: target/test-attachments

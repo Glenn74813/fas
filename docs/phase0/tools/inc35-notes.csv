@@ -1,0 +1,4 @@
+req_id,note
+MP-17-04,"Inc-35: Idempotency-Key header on POST/PUT/PATCH under /api/ (operations IdempotencyFilter, ops.idempotency_key): the first successful response kept per user and key for 24 hours and replayed on retry (Idempotency-Replayed: true) without running again; a different request under the key refused (422), a key in progress 409, malformed 400; failures keep nothing; documents stay idempotent on their own keys (OperationsIT)"
+MP-17-03,"Inc-35: server-side paging and sorting (shared PageView: items, total, page, size, sort; sort keys whitelisted per list, 1-200 rows) on /api/v1/accounting/journals/page and /api/v1/ap/vouchers/page (PageViewTest, JournalPagingIT)"
+MP-21-02,"Inc-35: sortable column headers and pagination (rows per page, previous/next, total) on the journal and voucher lists (paging.test.ts, E2E)"

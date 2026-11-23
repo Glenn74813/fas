@@ -1,0 +1,19 @@
+req_id,note
+MP-9-03,Approved budget via BUDGET_LINES upload; supplemental/reduction/realignment amendments via BUDGET_AMENDMENT approval; ledger of every entry
+MP-9-04,"Utilization by fund, org unit and account (summary accounts cover detail accounts; parent units cover children)"
+MP-9-05,"budget.control-mode per fund (approved config, not seeded): HARD blocks unless an approved override for that document; SOFT proceeds with an acknowledged reason, recorded"
+MP-9-06,"Utilization shows budget, pre-commitment, commitment, actual, disbursed, available and % used; actual-vs-budget statements still to do"
+MP-9-07,BudgetApi stage transfers (PR->PO->invoice->DV) with releases for differences/cancellations; procurement and AP not yet calling it
+MP-9-09,BudgetApi.availability and GET /budget/availability for a prospective charge; enforced on move()
+MP-9-11,"Each peso in one stage; transfers move, not copy; budget line row locked during a movement (BudgetIT)"
+MP-5.4-01,"Recurring journal templates (monthly/quarterly/annual) create drafts for their owner; manual, imported, system journals already built"
+MP-5.5-04,Year-end closing via ACCT_YEAR_END approval: closes income/expense into the approved equity account; closed year refuses postings
+MP-5.6-01,Trial balance per period (pre-closing); post-closing view after year-end closing
+MP-5.6-04,GL inquiry with running balance and drill-down
+MP-5.6-07,Statement framework: approved effective-dated layouts (BALANCE basis); COA format not seeded (CL-010)
+MP-5.6-08,Statement framework: ACTIVITY basis (year-to-date); COA format not seeded (CL-010)
+TOR-6.2,"Statement layouts as data (header/accounts/total lines, account roll-up), approved via RPT_STATEMENT; unmapped accounts flagged"
+MP-7.1-01,"Supplier code, name, address, TIN+branch, contact person, phone/fax, email, terms, account group (regular/one-time), tax category, reconciliation account"
+MP-7.1-02,"Statuses ACTIVE, ON_HOLD, BLOCKED, INACTIVE via approved change; history kept"
+MP-7.1-03,Change history per supplier; purchase/payment history and balances come with AP
+MP-7.1-04,All supplier changes (details/bank/status) applied only after SUPPLIER_CHANGE approval; prospective; SOD-06 role conflict

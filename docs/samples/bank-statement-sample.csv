@@ -1,0 +1,5 @@
+bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance
+HO-OPR-01,2026-10-01,DEMO-0001,Opening funds,,,1000000.00,1000000.00
+HO-OPR-01,2026-10-02,DEMO-0002,Transfer to petty cash,,10000.00,,990000.00
+HO-OPR-01,2026-10-06,DEMO-0003,Office supplies (paid by debit),,18500.50,,971499.50
+HO-OPR-01,2026-10-22,DEMO-0004,Service charge,,25.00,,971474.50

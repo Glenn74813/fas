@@ -1,0 +1,4 @@
+req_id,note
+MP-11.2-09,"Inventory valuation as of a date per item, warehouse and fund from the stock ledger, with category subtotals and costing method; for today, the cost layers on hand with supplier, SI, DR, batch and expiry (expiring within 90 days flagged) (InventoryMovementsIT, E2E)"
+MP-11-12,"Reconciliation across warehouses: running balances against the stock records and the sum of movements per item; stock value per fund and INVENTORY/STOCK account against the general ledger; totals per warehouse rolled up the warehouse hierarchy; stock documents not yet approved (InventoryMovementsIT, E2E)"
+MP-11.2-07,"Ad hoc inventory reports: movements of any range up to five years, grouped by item, category, warehouse, office, type, fund or month, filtered by movement type (InventoryMovementsIT)"

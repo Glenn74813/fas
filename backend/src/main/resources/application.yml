@@ -1,0 +1,125 @@
+# PCSO FAS backend. Every secret and environment-specific value comes from environment variables
+# (or the approved secrets store mapped to them); nothing sensitive belongs in this file (MP §16.2).
+
+spring:
+  application:
+    name: pcso-fas
+  datasource:
+    # e.g. jdbc:sqlserver://db-host:1433;databaseName=fas;encrypt=true;trustServerCertificate=false
+    url: ${FAS_DB_URL}
+    username: ${FAS_DB_USERNAME}
+    password: ${FAS_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${FAS_DB_POOL_SIZE:20}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # Migrations run under a separate deploy principal in production (F §8); see docs/ops.
+    user: ${FAS_DB_MIGRATION_USERNAME:${FAS_DB_USERNAME}}
+    password: ${FAS_DB_MIGRATION_PASSWORD:${FAS_DB_PASSWORD}}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # schema is owned by Flyway
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+        type.preferred_instant_jdbc_type: TIMESTAMP
+        use_nationalized_character_data: true
+  session:
+    jdbc:
+      initialize-schema: never   # created by Flyway V1_0
+      table-name: SPRING_SESSION
+    timeout: ${FAS_SESSION_IDLE_TIMEOUT:30m}   # final value per PCSO policy (CL-008)
+  security:
+    oauth2:
+      client:
+        registration:
+          entra:
+            provider: entra
+            client-id: ${FAS_ENTRA_CLIENT_ID}
+            client-secret: ${FAS_ENTRA_CLIENT_SECRET}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile,email
+        provider:
+          entra:
+            issuer-uri: https://login.microsoftonline.com/${FAS_ENTRA_TENANT_ID}/v2.0
+            # The Entra object ID is the principal name, so sessions can be found and revoked per user.
+            user-name-attribute: oid
+  mvc:
+    problemdetails:
+      enabled: false   # ProblemDetailsAdvice owns the error format
+  servlet:
+    multipart:
+      max-file-size: ${FAS_ATTACHMENT_MAX_SIZE:25MB}
+      max-request-size: ${FAS_ATTACHMENT_MAX_SIZE:25MB}
+  # SMTP relay for e-mail notifications (INT-12). E-mail is enabled only when SPRING_MAIL_HOST and
+  # FAS_NOTIFICATIONS_EMAIL_FROM are set (also SPRING_MAIL_USERNAME / SPRING_MAIL_PASSWORD if the relay needs them).
+  # Optional settings are deliberately not written as empty placeholders: an empty value counts as "set".
+  mail:
+    port: ${FAS_SMTP_PORT:587}
+    properties:
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+
+server:
+  forward-headers-strategy: ${FAS_FORWARD_HEADERS:none}   # 'framework' only behind the approved reverse proxy
+  servlet:
+    session:
+      cookie:
+        name: FAS_SESSION
+        http-only: true
+        secure: ${FAS_COOKIE_SECURE:true}
+        same-site: lax
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  # Only the versioned API is documented; the spec is exported to frontend/src/api/openapi.json by OpenApiSpecIT.
+  # Off in production (TOR 27.2.11): set FAS_API_DOCS=true only on development and test servers.
+  paths-to-match: /api/**
+  api-docs:
+    enabled: ${FAS_API_DOCS:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${FAS_API_DOCS:false}
+    path: /swagger-ui.html
+
+fas:
+  security:
+    # OAuth 2.0 for system clients (TOR 27.3.3): app-only access tokens from Entra ID (client credentials) for the FAS API.
+    # Off until FAS_API_AUDIENCE (the API's Application ID URI, e.g. api://<app id>) is set.
+    api:
+      audience: ${FAS_API_AUDIENCE:}
+      issuer: ${FAS_API_ISSUER:https://login.microsoftonline.com/${FAS_ENTRA_TENANT_ID:}/v2.0}
+    # Entra object ID of the first Security Administrator; used once on an empty system, then remove it.
+    bootstrap-admin-oid: ${FAS_BOOTSTRAP_ADMIN_OID:}
+  # Public URL of the SPA, used in e-mail links.
+  public-base-url: ${FAS_PUBLIC_BASE_URL:}
+  integrations:
+    # Simulated e-mail, SMS and malware scanner ("SIMULATOR - NOT VALIDATED"). Never true in production.
+    allow-simulators: ${FAS_ALLOW_SIMULATORS:false}
+  attachments:
+    storage-path: ${FAS_ATTACHMENT_STORAGE:data/attachments}
+    max-bytes: ${FAS_ATTACHMENT_MAX_BYTES:26214400}
+    # Malware scanner: set FAS_ATTACHMENTS_CLAMD_HOST (and _PORT, default 3310). Uploads are refused until a
+    # scanner is configured (CL-042).
+  # E-mail sender address: FAS_NOTIFICATIONS_EMAIL_FROM.
+  imports:
+    max-rows: ${FAS_IMPORT_MAX_ROWS:50000}
+
+logging:
+  pattern:
+    correlation: "[%X{correlationId:-}] "

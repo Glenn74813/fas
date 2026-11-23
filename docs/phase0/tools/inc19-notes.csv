@@ -1,0 +1,8 @@
+req_id,note
+TOR-10.1.14-01,"Accomplishment report across modules (PCSO, 2026-10-23): each module reports its period through a shared MonthlyActivity — journal entries and ledgers, financial statements, cash management, checks, payables, procurement, inventory, property, billing, receivables, budget; by month, quarter, semester, year or dates, per fund; replaces the checks-only version (ManagementReportsIT, E2E)"
+TOR-10.1.14-05,"Report of Cash Disbursed now also covers vouchers paid in cash, by cash account"
+TOR-10.1.14-13,"Cash Disbursement Record now covers petty cash and other cash payments (vouchers paid in cash by the disbursing officer), each book with its running total (PayablesAndChecksIT, E2E)"
+MP-6.2-10,"Cash-flow forecast per fund by week or month (1-26 periods): bank book balances plus expected receipts (open orders of payment, unpaid bills by due date, agents' open receivables) less expected payments (approved vouchers not yet being paid); overdue items in the first period; first shortfall flagged (CL-084)"
+MP-7.2-10,"BIR Form 2307 from PCSO's template (September 2005 ENCS): per payee and quarter, payee and payor parts, income payments per ATC by month of the quarter, total and tax withheld, expanded and business-tax sections; payor from ap.withholding-agent; printable; payees list per quarter (Bir2307Test, PayablesAndChecksIT, E2E). Supplier confirmation letters still need their format"
+TOR-11.7,"BIR 2307 certificates built (see MP-7.2-10); other BIR forms and reports still need their formats"
+TOR-15.1,"The cash requirement now uses each voucher's payment claim (check or cash); the forecast adds expected receipts (MP-6.2-10)"

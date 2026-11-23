@@ -1,0 +1,32 @@
+<!-- Sample template: a confirmation of a customer's balance to the COA auditor (Financial Audit Manual, confirmation of
+     receivables). PCSO approves its own letter under Document templates. -->
+<style>
+  .f { font-family: "Times New Roman", Times, serif; font-size: 12.5px; color: #000; width: 180mm; margin: 0 auto; line-height: 1.45; }
+  .f table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 6px; }
+  .f th { text-align: center; } .f .r { text-align: right; }
+  .f .head { text-align: center; margin-bottom: 18px; }
+  .f .reply { border-top: 1px dashed #000; margin-top: 22px; padding-top: 10px; }
+  .f .note { font-size: 8px; color: #444; margin-top: 10px; font-family: Arial, sans-serif; }
+</style>
+<div class="f">
+  <div class="head"><b>{{taxpayerName}}</b><br>Accounting Department</div>
+  <p>{{letterDate}}</p>
+  <p><b>{{customerName}}</b><br>{{address}}<br>TIN: {{tin}} · Customer No. {{customerNo}}</p>
+  <p>Dear Sir/Madam:</p>
+  <p>In connection with the audit of our accounts, may we request you to confirm directly to our auditors, the Commission on Audit, the balance of your
+    account with us as of <b>{{asOf}}</b>, which according to our records is <b>₱{{balance}}</b>{{#hasItems}}, made up of the following:{{/hasItems}}{{^hasItems}}.{{/hasItems}}</p>
+  {{#hasItems}}<table><tr><th>Bill</th><th>Date</th><th>Due</th><th>Particulars</th><th>Balance</th></tr>
+    {{#items}}<tr><td>{{billNo}}</td><td>{{date}}</td><td>{{dueDate}}</td><td>{{particulars}}</td><td class="r">{{amount}}</td></tr>{{/items}}
+    <tr><th colspan="4" class="r">Total</th><th class="r">{{balance}}</th></tr></table>{{/hasItems}}
+  <p>Please indicate in the space below whether the balance agrees with your records. If it does not, kindly give the details of the difference.
+    This is not a request for payment; please do not send payments to our auditors.</p>
+  <p>Very truly yours,<br><br><br>______________________________<br>Chief Accountant</p>
+  <div class="reply">
+    <p><b>Commission on Audit, PCSO Audit Team</b></p>
+    <p>The balance of ₱{{balance}} we owe as of {{asOf}} is: &nbsp; ☐ correct &nbsp; ☐ not correct, the difference being explained below:</p>
+    <p>_____________________________________________________________________________</p>
+    <p>______________________________ &nbsp;&nbsp; Date: ______________<br>Signature over printed name / Position · {{customerName}}</p>
+  </div>
+  <div class="note">Prepared by {{preparedBy}}.</div>
+</div>

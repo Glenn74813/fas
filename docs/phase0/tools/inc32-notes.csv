@@ -1,0 +1,3 @@
+req_id,note
+MP-5.2-01,"Inc-32: shared lifecycle (documents.Lifecycle: Draft, Validated, Submitted, Pending approval, Approved, Posted) onto which every module's statuses and audited actions map; each document's history in that vocabulary from its approval workflow and the audit trail (GET /api/v1/documents/timeline; History on journals, vouchers and IARs) (LifecycleTest, DocumentTemplatesIT, E2E)"
+MP-5.2-02,"Inc-32: the other stages Rejected, Returned for correction, Cancelled, Reversed, Failed, Pending reconciliation in the shared lifecycle; module statuses (e.g. CANCEL_PENDING, HAS_ERRORS, UNMATCHED) map onto them (LifecycleTest)"

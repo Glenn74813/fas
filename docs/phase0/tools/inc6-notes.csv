@@ -1,0 +1,13 @@
+req_id,note
+MP-6.1-10,"Deposits carry cleared date and statement line; reconciliation lists deposits in transit per bank account (BankReconAndPettyCashIT)"
+MP-6.3-01,"Statement lines per bank account; upload is a generic CSV import type BANK_STATEMENT until bank formats are known (CL-062, CL-065)"
+MP-6.3-02,"Statement file loaded only after checker approval (workflow IMPORT_BANK_STATEMENT, uploader cannot approve)"
+MP-6.3-03,"Auto-match of check debits by check number and amount, deposit credits against the oldest deposit in transit of the same amount; manual match to check, deposit or a booked entry with a note"
+MP-6.3-04,"Reconciliation statement as of a date: outstanding checks, deposits in transit, unbooked bank debits/credits, difference"
+MP-6.3-05,"Duplicate statement lines refused by unique (bank account, bank ref); the same file (SHA-256) cannot be submitted twice"
+MP-6.3-06,"Unmatched lines listed per bank account; partial and grouped matching not built"
+TOR-18.3,"Statement upload per bank account in a generic CSV; PCSO/bank formats still needed (CL-062)"
+TOR-17.1,"Petty cash vouchers numbered from series PETTY_CASH_VOUCHER, charged to an account, cancellable before replenishment"
+TOR-17.2,"Fund balance as of a date (imprest less unreplenished vouchers); replenishment raises a disbursement voucher to the custodian"
+MP-7.2-02,"Petty cash vouchers and replenishment through a DV built (cashmanagement); processing reports beyond the fund record not built"
+TOR-10.1.14-12,"Petty cash fund record: vouchers by status with balance as of a date (format from PCSO, CL-017)"

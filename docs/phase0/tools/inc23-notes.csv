@@ -1,0 +1,11 @@
+req_id,note
+MP-10.4-05,"Waste Material Report: what approved disposals let go in a period, with mode, carrying amount and the record of sale (PropertyOpsIT)"
+MP-10.4-06,"RLSDDP: property reported lost, stolen, damaged or destroyed in a period, with the custodian, carrying amount and circumstances (PropertyOpsIT)"
+MP-10.4-08,"IIRUP: unserviceable property as of a date with cost, accumulated depreciation and impairment, carrying amount and remarks, and its disposal (mode, status, proceeds) once disposed in the year (PropertyOpsIT)"
+MP-10.4-10,"Semi-expendable Property Card: the property card of a semi-expendable item (its full history), as for PPE"
+MP-10.4-11,"SPLC: per semi-expendable class, receipts (acquired, returned, voided ICS) and issues (ICS, disposals) with the balance in store and the amount, with the balance brought forward (PropertyOpsIT)"
+MP-10.4-19,"Lease register and the Report on Lease of Real Properties: leases with PCSO as lessor or lessee (property, location, area, party, contract, term, monthly and annual rental, deposit, escalation), in force on a date, ending within 90 days flagged, terminated early with a reason (PropertyOpsIT, E2E)"
+TOR-22.9.1-22,"RRSP: semi-expendable items returned in a period, by return document, with who returned them and their condition (PropertyOpsIT)"
+TOR-22.9.1-23,"RSPI: the ICS issued in a period by responsibility center and custodian, with unit cost and amount (PropertyOpsIT, E2E)"
+TOR-22.9.1-25,"RLSDDSP: the RLSDDP for semi-expendable property (PropertyOpsIT)"
+TOR-22.9.1-26,"IIRUSP: the IIRUP for semi-expendable property (PropertyOpsIT)"

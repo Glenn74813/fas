@@ -1,0 +1,3 @@
+req_id,note
+MP-2.3-02,"Inc-44: COA-prescribed chart (COA Circular 2020-002 Annex A, Revised Chart of Accounts for Government Corporations updated 2019) transcribed from docs/chart.pdf into docs/samples/coa-chart/chart-of-accounts-2019.csv for the ACCOUNTS import (1,332 accounts, 1,140 postable); demo runs on it; transcription and PCSO sub-accounts to confirm (CL-108) (CoaChartFileTest, E2E)"
+MP-5.3-01,"Inc-44: multi-level chart with the COA hierarchy class > group > sub-group > account (1/3/5/8 digits), parents derived from the code, control accounts for supplier and agent subledgers; loaded by import, never by migration (CoaChartFileTest, E2E)"

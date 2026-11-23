@@ -1,0 +1,2 @@
+req_id,note
+MP-10.3-04,"Inc-33: capitalized improvements (fa.asset_adjustment IMPROVEMENT: cost and optional life added; Dr FA/ASSET Cr FA/IMPROVEMENT_SOURCE; later depreciation spreads the carrying amount over the remaining life) and reclassification to another PPE class (cost, accumulated depreciation and impairment moved between the classes' accounts), prepared by the property officer, approved by the chief accountant (FA_ADJUSTMENT); depreciation must be current; history on the property card (PropertyOpsIT, E2E)"

@@ -1,0 +1,64 @@
+{
+  "PO_SUMMARY": {
+    "source": "PO_Summary_20260101-20261110.xlsx",
+    "cells": {
+      "A4": "{{periodLabel}}",
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A14": "TOTAL ({{count}})",
+      "F14": "{{total.amount}}",
+      "H14": "{{total.qtyOrdered}}",
+      "I14": "{{total.qtyDelivered}}",
+      "A19": "{{preparedBy}}",
+      "A21": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "deleteRows": [
+          10,
+          13
+        ],
+        "columns": {
+          "A": "poNo",
+          "B": "date",
+          "C": "prNo",
+          "D": "supplier",
+          "F": "amount",
+          "G": "status",
+          "H": "qtyOrdered",
+          "I": "qtyDelivered",
+          "J": "delivered"
+        }
+      }
+    ]
+  },
+  "SUPPLIER_MASTER_LIST": {
+    "source": "Supplier_Master_List_20261110.xlsx",
+    "cells": {
+      "A5": "Entity Name: {{taxpayerName}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 8,
+        "deleteRows": [
+          9,
+          13
+        ],
+        "columns": {
+          "A": "code",
+          "B": "name",
+          "C": "contact",
+          "D": "email",
+          "E": "phone",
+          "F": "address",
+          "G": "tin",
+          "H": "philgepsNo",
+          "I": "terms",
+          "L": "status"
+        }
+      }
+    ]
+  }
+}

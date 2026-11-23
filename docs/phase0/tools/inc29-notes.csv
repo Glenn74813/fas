@@ -1,0 +1,3 @@
+req_id,note
+MP-6.3-07,"Inc-29: reconciliations kept (brec.reconciliation with the statement and its items as prepared), sent for review (BREC_RECON, brec:recon:approve, not the preparer), history per bank account; approved = completed: its lines cannot be unmatched and the next must be dated later; a difference needs an explanation (BankReconAndPettyCashIT, E2E)"
+MP-6.3-08,"Inc-29: no silent force-matching: a bank credit is matched automatically only to the one deposit in transit of that amount, otherwise a person chooses; any match can be undone with a reason kept on the line and in the audit trail (check outstanding / deposit in transit again); import commit stays all-or-nothing. Not built: requeueing an import stuck after approval (BankReconAndPettyCashIT, E2E)"

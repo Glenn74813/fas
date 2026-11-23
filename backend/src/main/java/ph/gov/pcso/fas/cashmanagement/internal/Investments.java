@@ -1,0 +1,351 @@
+package ph.gov.pcso.fas.cashmanagement.internal;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.SqlParameterValue;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import ph.gov.pcso.fas.accounting.AccountDetermination;
+import ph.gov.pcso.fas.accounting.PostingApi;
+import ph.gov.pcso.fas.audit.AuditEntry;
+import ph.gov.pcso.fas.audit.AuditTrail;
+import ph.gov.pcso.fas.identity.CurrentUser;
+import ph.gov.pcso.fas.organization.OrgDirectory;
+import ph.gov.pcso.fas.shared.context.RequestContext;
+import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.time.BusinessClock;
+import ph.gov.pcso.fas.workflow.WorkflowApi;
+import ph.gov.pcso.fas.workflow.WorkflowEvents;
+
+/**
+ * The investments register (GAM Vol. I ch. 9): cash placed in time deposits, treasury bills and bonds. A placement is
+ * recorded from the bank account the cash leaves and approved by the treasurer ({@value #WORKFLOW}); approval posts
+ * Dr {@code INVESTMENT/<kind>} / Cr the bank account's cash account. Each month-end accrues the interest earned,
+ * Dr {@code INVESTMENT/INTEREST_RECEIVABLE} / Cr {@code INVESTMENT/INTEREST_INCOME} (actual days over 365 on the cost).
+ * At maturity the proceeds received are recorded: Dr the bank account / Cr the investment, the interest accrued, and
+ * interest income for the rest.
+ */
+@Service
+class Investments {
+
+    static final String WORKFLOW = "CASH_INVESTMENT";
+    static final String EVENT = "INVESTMENT";
+    static final String MANAGE = "cash:transfer:request";
+    private static final Set<String> KINDS = Set.of("TIME_DEPOSIT", "TREASURY_BILL", "TREASURY_BOND", "OTHER");
+
+    private final JdbcClient jdbc;
+    private final AccessGuard access;
+    private final CurrentUser currentUser;
+    private final BusinessClock clock;
+    private final AuditTrail audit;
+    private final WorkflowApi workflow;
+    private final PostingApi posting;
+    private final AccountDetermination rules;
+    private final OrgDirectory org;
+
+    Investments(JdbcClient jdbc, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, WorkflowApi workflow, PostingApi posting,
+            AccountDetermination rules, OrgDirectory org) {
+        this.jdbc = jdbc;
+        this.access = access;
+        this.currentUser = currentUser;
+        this.clock = clock;
+        this.audit = audit;
+        this.workflow = workflow;
+        this.posting = posting;
+        this.rules = rules;
+        this.org = org;
+    }
+
+    record PlaceInput(String kind, String issuer, String reference, String bankAccountCode, BigDecimal faceValue, BigDecimal cost, BigDecimal annualRate,
+            LocalDate placedOn, LocalDate maturesOn) {
+    }
+
+    record MatureInput(LocalDate maturedOn, BigDecimal proceeds) {
+    }
+
+    record InvestmentView(UUID id, String kind, String issuer, String reference, String bankAccount, String fundCode, BigDecimal faceValue, BigDecimal cost,
+            BigDecimal annualRate, LocalDate placedOn, LocalDate maturesOn, String status, LocalDate accruedTo, BigDecimal accruedInterest, BigDecimal proceeds,
+            LocalDate maturedOn, boolean mine, String decisionReason) {
+    }
+
+    @Transactional(readOnly = true)
+    public List<InvestmentView> list(String status) {
+        access.require("cash:report:read");
+        var s = status == null || status.isBlank() ? null : status.trim().toUpperCase();
+        return jdbc.sql(SELECT + " WHERE (:s IS NULL OR i.status = :s) ORDER BY i.matures_on, i.id").param("s", new SqlParameterValue(java.sql.Types.NVARCHAR, s))
+                .query((rs, n) -> view(rs)).list();
+    }
+
+    @Transactional
+    public InvestmentView place(PlaceInput in) {
+        access.require(MANAGE);
+        var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase();
+        if (!KINDS.contains(kind)) {
+            throw new Errors.RuleViolation("KIND", "The kind is TIME_DEPOSIT, TREASURY_BILL, TREASURY_BOND or OTHER");
+        }
+        if (blank(in.issuer()) || blank(in.reference())) {
+            throw new Errors.RuleViolation("REQUIRED", "Give the issuer (bank or Bureau of the Treasury) and the certificate or confirmation number");
+        }
+        if (in.cost() == null || in.cost().signum() <= 0 || in.faceValue() == null || in.faceValue().signum() <= 0) {
+            throw new Errors.RuleViolation("AMOUNT", "Give the face value and what was paid (both above zero)");
+        }
+        if (in.annualRate() == null || in.annualRate().signum() < 0 || in.annualRate().compareTo(BigDecimal.valueOf(100)) >= 0) {
+            throw new Errors.RuleViolation("RATE_INVALID", "Give the interest or yield as a percentage a year");
+        }
+        var placed = in.placedOn() == null ? clock.today() : in.placedOn();
+        if (in.maturesOn() == null || !in.maturesOn().isAfter(placed)) {
+            throw new Errors.RuleViolation("MATURITY", "The investment matures after it is placed");
+        }
+        var bank = jdbc.sql("SELECT id, fund_code, org_unit_id, status FROM cash.bank_account WHERE code = :c").param("c", in.bankAccountCode() == null ? ""
+                : in.bankAccountCode().trim()).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4)}).optional()
+                .orElseThrow(() -> new Errors.RuleViolation("BANK_ACCOUNT", "There is no bank account " + in.bankAccountCode()));
+        if (!"ACTIVE".equals(bank[3])) {
+            throw new Errors.RuleViolation("BANK_ACCOUNT", "The bank account is closed");
+        }
+        var id = UUID.randomUUID();
+        try {
+            jdbc.sql("""
+                    INSERT INTO cash.investment (public_id, kind, issuer, reference, bank_account_id, fund_code, face_value, cost, annual_rate, placed_on, matures_on,
+                                                 status, prepared_by, prepared_at)
+                    VALUES (:id, :k, :issuer, :ref, :bank, :fund, :face, :cost, :rate, :placed, :matures, 'PENDING', :by, :at)""").param("id", id).param("k", kind)
+                    .param("issuer", in.issuer().trim()).param("ref", in.reference().trim()).param("bank", bank[0]).param("fund", bank[1])
+                    .param("face", in.faceValue()).param("cost", in.cost()).param("rate", in.annualRate()).param("placed", placed).param("matures", in.maturesOn())
+                    .param("by", currentUser.requireId()).param("at", Timestamp.from(clock.now())).update();
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new Errors.Conflict("INVESTMENT_EXISTS", "Certificate " + in.reference().trim() + " of " + in.issuer().trim() + " is already registered");
+        }
+        workflow.start(new WorkflowApi.StartRequest(WORKFLOW, id.toString(), "Investment " + in.reference().trim() + " · " + in.issuer().trim(), in.cost(), "PHP",
+                (String) bank[1], (Long) bank[2], Set.of()));
+        audit.record(AuditEntry.of("cashmanagement", "investment", "INVESTMENT_PLACED").object("Investment", in.reference().trim())
+                .after(Map.of("kind", kind, "cost", in.cost().toPlainString(), "maturesOn", in.maturesOn().toString())).build());
+        return get(id);
+    }
+
+    void complete(WorkflowEvents.InstanceCompleted e) {
+        var id = UUID.fromString(e.documentRef());
+        if (e.outcome() == WorkflowEvents.Outcome.APPROVED) {
+            var i = get(id);
+            var bank = bankOf(id);
+            var text = "Investment " + i.reference() + " · " + i.issuer();
+            var journal = posting.post(new PostingApi.PostingRequest("cashmanagement", "INVESTMENT", i.reference(), "PLACED", "inv:" + id, i.placedOn(),
+                    clock.today(), false, text, List.of(
+                            new PostingApi.Line(rules.account(EVENT, i.kind(), i.fundCode(), null, i.placedOn()), i.fundCode(), (UUID) bank.get("unit"), i.cost(), null,
+                                    text, null, null),
+                            new PostingApi.Line((String) bank.get("gl"), i.fundCode(), (UUID) bank.get("unit"), null, i.cost(), text, null, null)))).journalId();
+            jdbc.sql("UPDATE cash.investment SET status = 'ACTIVE', placement_journal = :j, decided_by = :by, decision_reason = :why WHERE public_id = :id")
+                    .param("j", journal).param("by", e.actorUserId()).param("why", new SqlParameterValue(java.sql.Types.NVARCHAR, e.reason())).param("id", id).update();
+        } else {
+            jdbc.sql("UPDATE cash.investment SET status = :s, decided_by = :by, decision_reason = :why WHERE public_id = :id")
+                    .param("s", e.outcome() == WorkflowEvents.Outcome.REJECTED ? "REJECTED" : "CANCELLED").param("by", e.actorUserId())
+                    .param("why", new SqlParameterValue(java.sql.Types.NVARCHAR, e.reason())).param("id", id).update();
+        }
+    }
+
+    /** Interest earned from the last accrual (or the placement) up to {@code to}, on the cost, actual days over 365. */
+    static BigDecimal interest(BigDecimal cost, BigDecimal annualRate, LocalDate from, LocalDate to) {
+        var days = Math.max(0, ChronoUnit.DAYS.between(from, to));
+        return cost.multiply(annualRate).multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(36500), 2, RoundingMode.HALF_UP);
+    }
+
+    /** Accrues interest of active investments to each month-end that has passed; returns how many accruals were posted. */
+    @Transactional
+    public int accrue(LocalDate today) {
+        var count = 0;
+        for (var i : jdbc.sql(SELECT + " WHERE i.status = 'ACTIVE'").query((rs, n) -> view(rs)).list()) {
+            var from = i.accruedTo() == null ? i.placedOn() : i.accruedTo();
+            var monthEnd = from.withDayOfMonth(from.lengthOfMonth());
+            if (!monthEnd.isAfter(from)) {
+                monthEnd = from.plusMonths(1).withDayOfMonth(from.plusMonths(1).lengthOfMonth());
+            }
+            while (!monthEnd.isAfter(today) && monthEnd.isBefore(i.maturesOn())) {
+                var amount = interest(i.cost(), i.annualRate(), from, monthEnd);
+                if (amount.signum() > 0) {
+                    var bank = bankOf(i.id());
+                    var text = "Interest accrued on investment " + i.reference() + " to " + monthEnd;
+                    posting.post(new PostingApi.PostingRequest("cashmanagement", "INVESTMENT", i.reference() + "/" + monthEnd, "ACCRUED",
+                            "inv:" + i.id() + ":" + monthEnd, monthEnd, today, false, text, List.of(
+                                    new PostingApi.Line(rules.account(EVENT, "INTEREST_RECEIVABLE", i.fundCode(), null, monthEnd), i.fundCode(), (UUID) bank.get("unit"),
+                                            amount, null, text, null, null),
+                                    new PostingApi.Line(rules.account(EVENT, "INTEREST_INCOME", i.fundCode(), null, monthEnd), i.fundCode(), (UUID) bank.get("unit"), null,
+                                            amount, text, null, null))));
+                    count++;
+                }
+                jdbc.sql("UPDATE cash.investment SET accrued_to = :to, accrued_interest = accrued_interest + :a WHERE public_id = :id").param("to", monthEnd)
+                        .param("a", amount).param("id", i.id()).update();
+                from = monthEnd;
+                monthEnd = monthEnd.plusMonths(1).withDayOfMonth(monthEnd.plusMonths(1).lengthOfMonth());
+            }
+        }
+        return count;
+    }
+
+    @Transactional
+    public InvestmentView mature(UUID id, MatureInput in) {
+        access.require(MANAGE);
+        var i = get(id);
+        if (!"ACTIVE".equals(i.status())) {
+            throw new Errors.RuleViolation("INVESTMENT_STATUS", "Only an active investment matures");
+        }
+        var on = in.maturedOn() == null ? clock.today() : in.maturedOn();
+        if (on.isBefore(i.placedOn())) {
+            throw new Errors.RuleViolation("MATURITY", "It matures after it was placed");
+        }
+        if (in.proceeds() == null || in.proceeds().signum() <= 0) {
+            throw new Errors.RuleViolation("PROCEEDS", "Give what the bank credited (principal and interest, net of final tax withheld)");
+        }
+        var income = in.proceeds().subtract(i.cost()).subtract(i.accruedInterest());
+        var bank = bankOf(id);
+        var unit = (UUID) bank.get("unit");
+        var text = "Maturity of investment " + i.reference() + " · " + i.issuer();
+        var lines = new ArrayList<PostingApi.Line>();
+        lines.add(new PostingApi.Line((String) bank.get("gl"), i.fundCode(), unit, in.proceeds(), null, text, null, null));
+        lines.add(new PostingApi.Line(rules.account(EVENT, i.kind(), i.fundCode(), null, on), i.fundCode(), unit, null, i.cost(), text, null, null));
+        if (i.accruedInterest().signum() > 0) {
+            lines.add(new PostingApi.Line(rules.account(EVENT, "INTEREST_RECEIVABLE", i.fundCode(), null, on), i.fundCode(), unit, null, i.accruedInterest(), text,
+                    null, null));
+        }
+        if (income.signum() != 0) {
+            var account = rules.account(EVENT, "INTEREST_INCOME", i.fundCode(), null, on);
+            lines.add(new PostingApi.Line(account, i.fundCode(), unit, income.signum() < 0 ? income.negate() : null, income.signum() > 0 ? income : null, text,
+                    null, null));
+        }
+        var journal = posting.post(new PostingApi.PostingRequest("cashmanagement", "INVESTMENT", i.reference(), "MATURED", "inv:" + id + ":matured", on,
+                clock.today(), false, text, lines)).journalId();
+        jdbc.sql("UPDATE cash.investment SET status = 'MATURED', proceeds = :p, matured_on = :on, maturity_journal = :j WHERE public_id = :id")
+                .param("p", in.proceeds()).param("on", on).param("j", journal).param("id", id).update();
+        audit.record(AuditEntry.of("cashmanagement", "investment", "INVESTMENT_MATURED").object("Investment", i.reference())
+                .after(Map.of("proceeds", in.proceeds().toPlainString(), "maturedOn", on.toString())).build());
+        return get(id);
+    }
+
+    private Map<String, Object> bankOf(UUID id) {
+        return jdbc.sql("SELECT b.gl_account_code, b.org_unit_id FROM cash.investment i JOIN cash.bank_account b ON b.id = i.bank_account_id WHERE i.public_id = :id")
+                .param("id", id).query((rs, n) -> Map.<String, Object>of("gl", rs.getString(1), "unit", org.unit(rs.getLong(2)).orElseThrow().publicId())).single();
+    }
+
+    private InvestmentView get(UUID id) {
+        return jdbc.sql(SELECT + " WHERE i.public_id = :id").param("id", id).query((rs, n) -> view(rs)).optional()
+                .orElseThrow(() -> new Errors.NotFound("Investment " + id));
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private InvestmentView view(java.sql.ResultSet rs) throws java.sql.SQLException {
+        var me = RequestContext.current() == null ? null : RequestContext.current().actorUserId();
+        return new InvestmentView(rs.getObject("public_id", UUID.class), rs.getString("kind"), rs.getString("issuer"), rs.getString("reference"),
+                rs.getString("bank_code"), rs.getString("fund_code"), rs.getBigDecimal("face_value"), rs.getBigDecimal("cost"), rs.getBigDecimal("annual_rate"),
+                rs.getDate("placed_on").toLocalDate(), rs.getDate("matures_on").toLocalDate(), rs.getString("status"),
+                rs.getDate("accrued_to") == null ? null : rs.getDate("accrued_to").toLocalDate(), rs.getBigDecimal("accrued_interest"), rs.getBigDecimal("proceeds"),
+                rs.getDate("matured_on") == null ? null : rs.getDate("matured_on").toLocalDate(), me != null && me == rs.getLong("prepared_by"),
+                rs.getString("decision_reason"));
+    }
+
+    private static final String SELECT = """
+            SELECT i.*, b.code AS bank_code FROM cash.investment i JOIN cash.bank_account b ON b.id = i.bank_account_id""";
+}
+
+@RestController
+@RequestMapping("/api/v1/cash/investments")
+class InvestmentsController {
+
+    private final Investments investments;
+
+    InvestmentsController(Investments investments) {
+        this.investments = investments;
+    }
+
+    @GetMapping
+    public List<Investments.InvestmentView> list(@RequestParam(required = false) String status) {
+        return investments.list(status);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Investments.InvestmentView place(@RequestBody Investments.PlaceInput body) {
+        return investments.place(body);
+    }
+
+    @PostMapping("/{id}/maturity")
+    public Investments.InvestmentView mature(@PathVariable UUID id, @RequestBody Investments.MatureInput body) {
+        return investments.mature(id, body);
+    }
+}
+
+@Component
+class InvestmentsListener {
+
+    private final Investments investments;
+
+    InvestmentsListener(Investments investments) {
+        this.investments = investments;
+    }
+
+    @EventListener
+    void on(WorkflowEvents.InstanceCompleted e) {
+        if (Investments.WORKFLOW.equals(e.documentType())) {
+            investments.complete(e);
+        }
+    }
+}
+
+/** Accrues the interest of active investments at each month-end that has passed. */
+@Component
+class InvestmentsJob {
+
+    private static final Logger log = LoggerFactory.getLogger(InvestmentsJob.class);
+
+    private final Investments investments;
+    private final BusinessClock clock;
+    private final boolean enabled;
+
+    InvestmentsJob(Investments investments, BusinessClock clock, @Value("${fas.scheduling.enabled:true}") boolean enabled) {
+        this.investments = investments;
+        this.clock = clock;
+        this.enabled = enabled;
+    }
+
+    @Scheduled(cron = "${fas.cash.investment-cron:0 45 1 * * *}", zone = "Asia/Manila")
+    void scheduled() {
+        if (!enabled) {
+            return;
+        }
+        RequestContext.set(RequestContext.system("cash-investments"));
+        try {
+            var n = investments.accrue(clock.today());
+            if (n > 0) {
+                log.info("Accrued interest on {} investment month-end(s)", n);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Investment interest could not accrue: {}", e.getMessage());
+        } finally {
+            RequestContext.clear();
+        }
+    }
+}

@@ -1,0 +1,9 @@
+req_id,note
+MP-7.2-04,"Invoices are entered from the PO: its lines, prices and what was accepted and not yet invoiced are retrieved (POs with deliveries to invoice; ThreeWayMatchIT)"
+MP-7.2-05,"Automatic three-way match per line: PO price, accepted IAR quantities not yet invoiced (oldest first), supplier invoice; exceptions QTY_NOT_RECEIVED, PRICE_VARIANCE, TOTAL_MISMATCH, SUPPLIER_NOT_ACTIVE; tolerances from approved ap.match-tolerances (not seeded: exact match); exception report of unmatched invoices and of goods received not invoiced (MatchRulesTest, ThreeWayMatchIT)"
+MP-7.2-06,"Matched invoice approved posts Dr IAR/SUSPENSE (receipts' value) / Cr AP_MATCH/CLEARING by supplier, tolerated price variance to AP_MATCH/PRICE_VARIANCE; the voucher debits AP clearing"
+MP-7.2-07,"Department Manager approval of the matched entry (workflow AP_MATCH, role AP_DEPARTMENT_MANAGER, SOD with AP_CLERK) before it posts; the voucher prepared from it follows the AP_DV signing workflow"
+MP-7.2-08,"Vouchers for matched invoices are not charged to the budget again (charged at IAR acceptance); paying them moves actual to disbursed; a tolerated price variance is added to or released from actual on the PO line's budget line"
+MP-7.2-09,"Voucher from a matched invoice carries the invoice as its billing and one line per invoiced PO line"
+MP-10.2-01,"Three-way match of PO, DR/IAR and supplier invoice into the voucher built; exception report on unreconciled items"
+TOR-13.12,"Supplier billings tracked from the date PCSO received them until paid (billing age report)"

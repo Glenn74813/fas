@@ -1,0 +1,5 @@
+req_id,note
+TOR-1.22,"Inc-31: document template registry (doc.template_version, DOC_TEMPLATE maker-checker, versions kept, approval supersedes the one in use); safe logic-less templates (escaped fields, repeated sections, scripts refused); modules supply document data (DocumentDataSource SPI); every print logged and reprints marked (doc.print_log); sample COA-format templates in docs/samples/coa-templates (DocumentTemplatesIT, SampleTemplatesTest, E2E). Bills and e-invoices keep their own approved billing templates (MP-13.1-03)."
+MP-10.4-01,"Inc-31: the IAR prints through its approved template; sample in the COA IAR layout (GAM) with inspection and acceptance blocks; prints and reprints logged (DocumentTemplatesIT)"
+TOR-14.3,"Inc-31: supplier confirmation letter printable from the supplier ledger through its approved template (sample: audit confirmation of the approved unpaid vouchers as of a date, replying to COA); format to be confirmed by PCSO (CL-096); e-mailing not built"
+TOR-13.15,"Inc-31: transmittal slip of chosen vouchers (to, purpose, totals) printable through its approved template; sample built, fields to be confirmed by PCSO (CL-096, CL-017)"

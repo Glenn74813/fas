@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fas-backend-local",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "source /home/glenn/Documents/FAS/.tools/env.sh && cd /home/glenn/Documents/FAS/frontend && npm run build && cd ../backend && ./mvnw -o -q -Pspa spring-boot:test-run -Dspring-boot.run.main-class=localportal.LocalPortal -Dspring-boot.run.arguments=--server.port=8181"
+      ],
+      "port": 8181,
+      "autoPort": false
+    }
+  ]
+}

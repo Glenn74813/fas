@@ -1,0 +1,12 @@
+req_id,note
+MP-23-02,"Inc-46: system architecture diagram (docs/technical/uml/README.md): modular monolith, security filters, business and platform modules, SQL Server, file store, Entra ID, SMTP, ClamAV, gateways and partners"
+MP-23-03,"Inc-46: data flow diagrams (docs/technical/uml/README.md): context (level 0) with banks, gaming systems, BIR, COA, customers, suppliers, gateways; level 1 from source documents through budget, posting rules, ledger and subsidiary ledgers to reports and bank reconciliation"
+MP-23-04,"Inc-46: use case diagrams per module generated from a new installation's roles and permissions (docs/technical/uml/use-cases.md, SchemaDocsIT; fails when stale)"
+MP-23-05,"Inc-46: class diagrams of each module's published types generated from the code by reflection (docs/technical/uml/classes/*.md, UmlDocsTest; fails when stale)"
+MP-23-06,"Inc-46: sequence diagrams drawn from the code (docs/technical/uml/sequences.md): manual journal approval and posting, voucher to check release, collection to deposit, online bill payment with signed callback, outbox delivery with retries, bulk import"
+MP-23-07,"Inc-46: activity diagrams: every approval workflow generated from the database (docs/technical/uml/workflow-activities.md, SchemaDocsIT) and the procure-to-pay and collect-to-reconcile flows (docs/technical/uml/README.md)"
+MP-23-08,"Inc-46: state diagrams of journals, vouchers, checks, orders of payment and receipts, purchase requests and orders, bills, imports and budget proposals, taken from the code (docs/technical/uml/states.md)"
+MP-23-09,"Inc-46: deployment diagram (docs/technical/uml/README.md): load balancer, stateless nodes, SQL Server Always On, shared file store, backups, Entra ID, SMTP, ClamAV"
+MP-23-11,"Inc-46: component diagram of the modules and their dependencies generated from Spring Modulith's verified model (docs/technical/uml/components.md, UmlDocsTest; fails when stale)"
+MP-23-01,"Inc-46: report catalogue docs/technical/reports.md generated from the code by docs/phase0/tools/reports.py: all 68 reports with purpose, permission, filters, fields, totals, source tables, other modules used, screen and CSV export; the script fails when a report has no title, purpose or permission check"
+MP-23-15,"Inc-46: source-to-report lineage docs/technical/lineage.md generated with the catalogue: each table to the reports and screens that read them, including extension-point reports (accomplishment, cash forecast, ad hoc)"

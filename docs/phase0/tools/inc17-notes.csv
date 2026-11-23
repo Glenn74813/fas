@@ -1,0 +1,11 @@
+req_id,note
+MP-5.6-02,"Post-closing trial balance of a closed year (every period, adjustment periods included); flags income/expense still open from an unclosed earlier year (YearEndAndRecurringIT)"
+MP-5.6-03,"General Journal: posted journals in date order with lines, accounts, fund/office and subledger, filters by date, fund, type and source module, totals, print, drill-down to the journal (BooksIT)"
+MP-5.6-05,"Subsidiary ledgers by subledger type (supplier, agent, employee, customer …) and optional control account: opening, debits, credits, closing per party, total equal to the control account; per-party detail with running balance (BooksIT)"
+MP-5.6-06,"Statement of cash flows as an approved layout on the CASH_FLOW basis: direct method by counterpart account over PCSO's fr.cash-accounts (not seeded); lines may take opening and closing cash to reconcile with the books; movements between cash accounts net out (StatementBasesIT)"
+MP-5.6-09,"Statement of changes in equity as a layout mixing per-line bases (opening balance, the year's activity, closing balance); a single-column form, the COA matrix format awaits PCSO's layout (CL-082)"
+MP-5.6-14,"Account trend by period of the year (movement and cumulative balance) for any account and the accounts below it"
+MP-5.6-15,"Any statement compared with up to four earlier years (five in all), on the current layout, for the same period"
+MP-5.6-16,"Cumulative account balance at each period end in the account trend"
+MP-5.6-19,"Cost-centre trial balance: an office and every office below it (as structured at the period end), also as CSV (BooksIT)"
+MP-5.6-23,"New reports filter by date, fund and office/cost centre, print from the browser, and drill down to the journal"

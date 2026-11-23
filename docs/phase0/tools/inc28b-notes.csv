@@ -1,0 +1,7 @@
+req_id,note
+MP-6.2-03,"Register pass 2026-10-26: covered by configurable multi-step workflows (wf.workflow_step 1-10 with amount bands and fund, WorkflowIT.smallAmountsNeedOneLevelLargeAmountsTwo) on AP_DV, plus two check signatories with SoD preparer≠signatory (PayablesAndChecksIT); PCSO configures the levels"
+MP-11.1-03,"Register pass 2026-10-26: FIFO and weighted-average costing (Costing, CostingTest) and valuation reconciled to the GL (InventoryAnalysis, InventoryMovementsIT)"
+MP-21-08,"Register pass 2026-10-26: frontend totals are display-only; the server recomputes and enforces (journals, bills, tasks, revenue; accounting.test.ts)"
+TOR-20.2,"Register pass 2026-10-26: every journal line carries a fund (Operating, Charity, Prize seeded); vouchers and journals post actual charges per fund (AccountingIT, PayablesAndChecksIT)"
+TOR-27.3.5,"Register pass 2026-10-26: RESTful endpoints under /api/v1 documented in the exported OpenAPI spec (OpenApiSpecIT); financial records are reversed, not deleted"
+MP-4.4-08,"Register pass 2026-10-26: journals keep source module/ref and posting links; imported journals carry import:<jobId>; statement, sales and remittance rows keep import_job (ImportPipelineTest)"

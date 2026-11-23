@@ -1,0 +1,2 @@
+req_id,note
+MP-5.3-11,"Inc-28: cost allocation rules (acct.allocation_rule, ACCT_ALLOC_RULE maker-checker, replacements supersede) spread a pool (account, office, fund) over target offices and accounts by standard ratio (shares to 100%), variable figures entered per run, or a user-defined criterion (each target's balance of a basis account); runs preview, are approved by someone else (ACCT_ALLOC_RUN) and post one journal; one run per rule and period; approval refused if the pool changed; rounding difference to the largest share (CostAllocationIT, E2E)"

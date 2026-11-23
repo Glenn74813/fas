@@ -1,0 +1,35 @@
+req_id,note
+MP-5.1-01,JournalRules: total and per-fund balance checked before posting; DB check ck_journal_balanced; JournalRulesTest + AccountingIT
+MP-5.1-02,"Account active/postable/control, fund, org unit (as of posting date), period status, PHP only, precision; violations list per line"
+MP-5.1-03,DB triggers block changes to posted journals and their lines; corrections by approved reversal (AccountingIT)
+MP-5.1-04,Drafts editable only by their preparer while DRAFT; returned journals go back to DRAFT
+MP-5.3-01,Multi-level COA (parent = summary account of same type); tree UI
+MP-5.3-02,Alphanumeric codes (A-Z 0-9 . -); segmentation not yet configurable (CL-010)
+MP-5.3-03,Account title NVARCHAR(1000)
+MP-5.3-04,Active flag per effective-dated version; inactive accounts refuse postings
+MP-5.3-05,"Effective-dated account versions; changes from a date, history kept; chart as of any date"
+MP-5.3-06,Account picker by code or title in the journal editor; GL by code
+MP-5.3-07,Control accounts require a subledger reference; per-account configurable rules not yet built
+MP-5.3-08,PostingApi.post for subledgers inside their transaction; idempotent on key and source+event; posting_link drill-back
+MP-5.3-13,Copy any journal into a new draft
+MP-5.3-14,Reversal via ACCT_JOURNAL_REVERSAL approval; auto-reversal job for accruals (auto_reverse_on)
+MP-5.3-15,JEV series via NumberingApi in the posting transaction (gap-free); format is PCSO-approved config
+MP-5.3-16,Every COA/period/journal action audited; period status history table
+MP-5.4-01,"Manual, imported and system journals built; recurring journals not yet"
+MP-5.4-02,"Journal no, source module/ref, document/posting dates, period, preparer, approver, posted at, reversal links"
+MP-5.4-03,JOURNALS import type: lines grouped by journal_ref; per-journal and per-fund balance file check; duplicates by journal_ref; approval posts
+MP-5.5-01,12 monthly + accounting.adjustment-periods (approved config; 12+n>=15) per fiscal year
+MP-5.5-02,FUTURE/OPEN/SOFT_CLOSED/HARD_CLOSED; soft close admits only manual adjustments approved by holders of acct:period:post_soft_closed
+MP-5.5-03,Hard-closed period reopens only through ACCT_PERIOD_REOPEN approval by another person; audited HIGH
+MP-5.5-05,Period row locked during posting; closed periods refuse postings; approval rolls back if the period closed meanwhile
+MP-5.5-06,Hard close blocked while journals dated in the period are draft/pending; checklist not yet built
+MP-5.5-07,period_status_history keeps every transition with reason
+TOR-1.5,Subledger postings run in the source document's transaction (MANDATORY); failed posting leaves nothing (AccountingIT)
+TOR-3.5,Accounts cannot be deleted (no delete API); deactivate from a date
+TOR-4.1,Journal number assigned at posting
+TOR-4.4,Validation failures returned per line with reasons (RFC 9457 violations); shown live on drafts
+TOR-4.5,Copy journal (whole entry); copy by line item not yet
+TOR-4.9,Journal view with print
+TOR-7.1,Trial balance with drill to GL and from GL to the journal
+TOR-7.6,"Journal search by number, description/reference, account, status, type, source, dates"
+TOR-14.2,Trial balance and GL inquiry from posted data

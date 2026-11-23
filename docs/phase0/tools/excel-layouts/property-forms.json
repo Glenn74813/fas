@@ -1,0 +1,427 @@
+{
+ "PROPERTY_ACKNOWLEDGMENT_RECEIPT": {
+  "source": "PAR_REQ-2026-10-0009.xlsx",
+  "cells": {
+   "A6": "Entity Name : {{taxpayerName}}",
+   "A7": "Fund Cluster : {{fundCluster}}",
+   "D7": "PAR No. : {{parNo}}",
+   "B46": "{{receivedBy}}",
+   "B47": "{{position}}",
+   "B48": "{{date}}",
+   "E46": "{{issuedBy}}",
+   "E48": "{{issuedOn}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 10,
+    "deleteRows": [
+     11,
+     43
+    ],
+    "columns": {
+     "A": "quantity",
+     "B": "unit",
+     "C": "description",
+     "D": "propertyNo",
+     "E": "dateAcquired",
+     "F": "amount"
+    }
+   }
+  ]
+ },
+ "INVENTORY_CUSTODIAN_SLIP": {
+  "source": "ICS_ICS-2026-10-0005.xlsx",
+  "cells": {
+   "A5": "Entity Name : {{taxpayerName}}",
+   "A6": "Fund Cluster : {{fundCluster}}",
+   "E6": "ICS No. : {{icsNo}}",
+   "A28": "{{issuedBy}}",
+   "E28": "{{receivedBy}}",
+   "A31": "Date : {{issuedOn}}",
+   "E31": "Date : {{date}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 10,
+    "deleteRows": [
+     11,
+     25
+    ],
+    "columns": {
+     "A": "quantity",
+     "B": "unit",
+     "C": "unitCost",
+     "D": "totalCost",
+     "E": "description",
+     "F": "itemNo",
+     "G": "usefulLife"
+    }
+   }
+  ]
+ },
+ "PROPERTY_TRANSFER_REPORT": {
+  "source": "PTR_PRS-2026-10-0003.xlsx",
+  "cells": {
+   "A6": "Entity Name : {{taxpayerName}}",
+   "G6": "Fund Cluster : {{fundCluster}}",
+   "A8": "From Accountable Officer/Agency/Fund Cluster :  {{fromOfficer}}",
+   "H8": "PTR No. :  {{ptrNo}}",
+   "A9": "To Accountable Officer/Agency/Fund Cluster :  {{toOfficer}}",
+   "H9": "Date :  {{date}}",
+   "B13": "{{isDonation}}",
+   "E13": "{{isRelocate}}",
+   "B14": "{{isReassignment}}",
+   "E14": "{{isOthers}}",
+   "F14": "Others (Specify) {{othersLabel}}",
+   "A44": "{{reason}}",
+   "A45": "",
+   "A46": "",
+   "A47": "",
+   "A48": "",
+   "B53": "{{approvedBy}}",
+   "F53": "{{fromOfficer}}",
+   "H53": "{{toOfficer}}",
+   "B55": "{{approvedOn}}",
+   "F55": "{{date}}",
+   "H55": ""
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 18,
+    "deleteRows": [
+     19,
+     42
+    ],
+    "columns": {
+     "A": "dateAcquired",
+     "B": "propertyNo",
+     "D": "description",
+     "H": "amount",
+     "I": "condition"
+    }
+   }
+  ]
+ },
+ "PROPERTY_CARD": {
+  "source": "PropertyCard_PROP-2026-DT001.xlsx",
+  "cells": {
+   "A5": "Entity Name: {{taxpayerName}}",
+   "G5": "Fund Cluster: {{fundCluster}}",
+   "A6": "Property, Plant and Equipment: {{article}}",
+   "G6": "Property Number: {{propertyNo}}",
+   "A7": "Description: {{description}}",
+   "G7": "Est. Useful Life: {{usefulLife}}",
+   "A8": "Accountable Officer: {{custodian}}",
+   "G8": "Accum. Depreciation: {{accumulated}}",
+   "A9": "Status: {{condition}}",
+   "G9": "Book Value: {{bookValue}}",
+   "A30": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 13,
+    "deleteRows": [
+     14,
+     26
+    ],
+    "columns": {
+     "A": "date",
+     "B": "reference",
+     "C": "receiptQty",
+     "D": "unitCost",
+     "E": "totalCost",
+     "F": "issueQty",
+     "G": "officer",
+     "H": "balanceQty",
+     "I": "amount",
+     "J": "remarks"
+    }
+   }
+  ]
+ },
+ "PPE_LEDGER_CARD": {
+  "source": "PPELedgerCard_PROP-2026-DT001.xlsx",
+  "cells": {
+   "A5": "Entity Name: {{taxpayerName}}",
+   "H5": "Fund Cluster: {{fundCluster}}",
+   "A7": "Property, Plant and Equipment: {{article}}",
+   "A8": "Description: {{description}} — Property No. {{propertyNo}}",
+   "H8": "Estimated Useful Life: {{usefulLife}}",
+   "A9": "Accountable Officer: {{custodian}}",
+   "H9": "Rate of Depreciation: {{rate}}",
+   "A30": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 13,
+    "deleteRows": [
+     14,
+     26
+    ],
+    "columns": {
+     "A": "date",
+     "B": "reference",
+     "C": "receiptQty",
+     "D": "unitCost",
+     "E": "totalCost",
+     "F": "accumulatedDepreciation",
+     "G": "accumulatedImpairment",
+     "H": "adjustment",
+     "I": "adjustedCost",
+     "J": "repairNature",
+     "K": "repairAmount"
+    }
+   }
+  ]
+ },
+ "SEMI_EXPENDABLE_PROPERTY_CARD": {
+  "source": "SPC_ITEM-00007.xlsx",
+  "cells": {
+   "A5": "Entity Name: {{taxpayerName}}",
+   "H5": "Fund Cluster: _________________",
+   "A7": "Semi-expendable Property: {{className}}",
+   "H7": "Semi-expendable Property Number: {{classCode}}",
+   "A8": "Description: {{periodLabel}}",
+   "H8": "Unit of Measurement: ____________",
+   "I13": "{{openingQty}}",
+   "J13": "{{openingAmount}}",
+   "A34": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 14,
+    "deleteRows": [
+     15,
+     30
+    ],
+    "columns": {
+     "A": "date",
+     "B": "reference",
+     "C": "receiptQty",
+     "D": "unitCost",
+     "E": "receiptAmount",
+     "F": "itemNo",
+     "G": "issueQty",
+     "H": "officer",
+     "I": "balanceQty",
+     "J": "balanceAmount",
+     "K": "remarks"
+    }
+   }
+  ]
+ },
+ "SEMI_EXPENDABLE_LEDGER_CARD": {
+  "source": "SPLC_ITEM-00007.xlsx",
+  "cells": {
+   "A5": "Entity Name: {{taxpayerName}}",
+   "I5": "Fund Cluster: _________________",
+   "A7": "Semi-expendable Property: {{className}}",
+   "I7": "Semi-expendable Property Number: {{classCode}}",
+   "A8": "Description: {{periodLabel}}",
+   "I8": "Unit of Measurement: ____________",
+   "J13": "{{openingQty}}",
+   "K13": "{{openingAmount}}",
+   "A34": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 14,
+    "deleteRows": [
+     15,
+     30
+    ],
+    "columns": {
+     "A": "date",
+     "B": "reference",
+     "C": "receiptQty",
+     "D": "unitCost",
+     "E": "receiptAmount",
+     "F": "itemNo",
+     "G": "issueQty",
+     "H": "officer",
+     "I": "issueAmount",
+     "J": "balanceQty",
+     "K": "balanceAmount",
+     "L": "remarks"
+    }
+   }
+  ]
+ },
+ "RPCPPE": {
+  "source": "RPCPPE_20261110.xlsx",
+  "cells": {
+   "C6": "As at {{asOf}}",
+   "C9": "Fund Cluster: {{fundCluster}}",
+   "D26": "{{preparedBy}}",
+   "G26": "{{approvedBy}}",
+   "K26": "_______________________________"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 15,
+    "deleteRows": [
+     16,
+     21
+    ],
+    "columns": {
+     "C": "article",
+     "D": "description",
+     "E": "propertyNo",
+     "F": "unit",
+     "G": "unitValue",
+     "H": "perCard",
+     "I": "perCount",
+     "J": "shortageQty",
+     "K": "shortageValue",
+     "L": "remarks"
+    }
+   }
+  ]
+ },
+ "RPCSP": {
+  "source": "RPCSP_20261110.xlsx",
+  "cells": {
+   "B5": "As at {{asOf}}",
+   "B8": "Fund Cluster: {{fundCluster}}",
+   "C21": "{{preparedBy}}",
+   "G21": "{{approvedBy}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 15,
+    "deleteRows": [
+     16,
+     16
+    ],
+    "columns": {
+     "B": "article",
+     "C": "description",
+     "D": "propertyNo",
+     "E": "unit",
+     "F": "unitValue",
+     "G": "perCard",
+     "H": "perCount",
+     "I": "shortageQty",
+     "J": "shortageValue",
+     "K": "remarks"
+    }
+   }
+  ]
+ },
+ "IIRUP": {
+  "source": "IIRUP_20261110.xlsx",
+  "cells": {
+   "B3": "{{title}}",
+   "B4": "As at {{asOf}}",
+   "B6": "Entity Name: {{taxpayerName}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 15,
+    "deleteRows": [
+     16,
+     17
+    ],
+    "columns": {
+     "B": "acquired",
+     "C": "description",
+     "D": "propertyNo",
+     "E": "quantity",
+     "F": "unitCost",
+     "G": "totalCost",
+     "H": "accumulatedDepreciation",
+     "I": "accumulatedImpairment",
+     "J": "carryingAmount",
+     "K": "remarks",
+     "L": "isSale",
+     "M": "isTransfer",
+     "N": "isDestruction",
+     "O": "others",
+     "P": "disposalTotal",
+     "Q": "appraised",
+     "R": "orNo",
+     "S": "saleAmount"
+    }
+   }
+  ]
+ },
+ "WASTE_MATERIALS_REPORT": {
+  "source": "WMR_20261110.xlsx",
+  "cells": {
+   "A7": "Entity Name: {{taxpayerName}}",
+   "G8": "Date: {{date}}",
+   "A9": "ITEMS FOR DISPOSAL ({{periodLabel}})",
+   "I23": "{{total}}",
+   "B26": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 13,
+    "deleteRows": [
+     14,
+     22
+    ],
+    "columns": {
+     "A": "itemNo",
+     "B": "quantity",
+     "C": "unit",
+     "D": "description",
+     "G": "orNo",
+     "H": "orDate",
+     "I": "amount"
+    }
+   }
+  ]
+ },
+ "RLSDDP": {
+  "source": "RLSDDP_20261110.xlsx",
+  "cells": {
+   "B4": "{{title}}",
+   "B6": "Entity Name: {{taxpayerName}}",
+   "B8": "Department/Office: {{office}}",
+   "G8": "RLSDDP No.: {{rlsddpNo}}",
+   "B9": "Accountable Officer: {{custodian}}",
+   "G9": "RLSDDP Date: {{date}}",
+   "G10": "PAR No.: ____________",
+   "G11": "PAR Date: ____________",
+   "C11": "",
+   "D11": "Police Station: ____________",
+   "D12": "Date: ____________",
+   "C17": "{{isLost}}",
+   "E17": "{{isDamaged}}",
+   "C18": "{{isStolen}}",
+   "E18": "{{isDestroyed}}",
+   "B30": "{{circumstances}}",
+   "B31": "",
+   "B32": "",
+   "B33": "",
+   "B38": "{{custodian}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 22,
+    "deleteRows": [
+     23,
+     27
+    ],
+    "columns": {
+     "B": "propertyNo",
+     "C": "description",
+     "G": "cost"
+    }
+   }
+  ]
+ }
+}

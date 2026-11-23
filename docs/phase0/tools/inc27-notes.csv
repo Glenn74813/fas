@@ -1,0 +1,4 @@
+req_id,note
+MP-5.3-10,"Inc-27: currencies (ISO 4217 code, decimal places, active), PHP the functional currency; journal lines carry the foreign currency, foreign debit/credit and the rate, with the PHP book amount computed from the approved rate on the posting date; period-end revaluation of foreign-currency balances posts unrealized gain/loss through posting rules FX_REVALUATION (ForeignCurrencyIT, E2E)"
+TOR-2.1.14,"Inc-27: exchange rates (PHP per unit, date, source) entered by acct:fx:maintain and approved through workflow ACCT_FX_RATE by someone else (acct:fx:approve); corrections supersede the approved rate, journals keep the rate they used; every entry, approval, rejection and currency change is audited (ForeignCurrencyIT, E2E)"
+MP-5.4-02,"Inc-27: journal lines show currency, foreign amount and rate (ForeignCurrencyIT)"

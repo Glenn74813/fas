@@ -1,0 +1,442 @@
+{
+ "INSPECTION_ACCEPTANCE_REPORT": {
+  "source": "IAR_IAR-2026-0005.xlsx",
+  "cells": {
+   "A6": "Entity Name : {{taxpayerName}}",
+   "D6": "Fund Cluster : {{fundCluster}}",
+   "A8": " Supplier : {{supplier}}",
+   "D8": "IAR No. : {{iarNo}}",
+   "A9": " PO No./Date : {{poNo}} / {{poDate}}",
+   "D9": "Date : {{date}}",
+   "A10": " Requisitioning Office/Dept. : {{office}}",
+   "D10": "Invoice No. : {{invoiceNo}}",
+   "A28": "Date Inspected : {{inspectedOn}}",
+   "C28": "Date Received : {{dateAccepted}}\nAcceptance : {{status}}",
+   "A35": "{{approvedBy}}",
+   "C35": "{{preparedBy}}",
+   "C30": "[{{complete}}] Complete",
+   "C32": "[{{partial}}] Partial (pls. specify quantity)",
+   "A11": " Responsibility Center Code : {{rcCode}}",
+   "D11": "Date : {{invoiceDate}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 14,
+    "deleteRows": [
+     15,
+     25
+    ],
+    "columns": {
+     "A": "stockNo",
+     "B": "description",
+     "D": "unit",
+     "E": "quantityAccepted"
+    }
+   }
+  ]
+ },
+ "REQUISITION_ISSUE_SLIP": {
+  "source": "RIS_RIS-2026-10-0007.xlsx",
+  "cells": {
+   "A6": "Entity Name : {{taxpayerName}}",
+   "G6": "Fund Cluster : {{fundCluster}}",
+   "A8": "Division : {{division}}",
+   "F8": "Responsibility Center Code : {{rcCode}}",
+   "A9": "Office : {{office}}",
+   "F9": "RIS No. : {{risNo}}",
+   "B32": "{{purpose}}",
+   "C37": "{{preparedBy}}",
+   "D37": "{{approvedBy}}",
+   "F37": "{{issuedBy}}",
+   "C39": "{{preparedOn}}",
+   "D39": "{{approvedOn}}",
+   "F39": "{{issuedOn}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 12,
+    "deleteRows": [
+     13,
+     30
+    ],
+    "columns": {
+     "A": "stockNo",
+     "B": "unit",
+     "C": "description",
+     "D": "requested",
+     "G": "issued",
+     "H": "remarks",
+     "E": "isAvailable",
+     "F": "isUnavailable"
+    }
+   }
+  ]
+ },
+ "RSMI": {
+  "source": "RSMI_November_2026.xlsx",
+  "cells": {
+   "A6": "Entity Name: {{taxpayerName}}",
+   "G7": "Date : {{monthLabel}}",
+   "A52": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 12,
+    "deleteRows": [
+     13,
+     32
+    ],
+    "columns": {
+     "A": "risNo",
+     "B": "rcCode",
+     "C": "stockNo",
+     "D": "item",
+     "E": "unit",
+     "F": "quantity",
+     "G": "unitCost",
+     "H": "amount"
+    }
+   },
+   {
+    "name": "recap",
+    "row": 36,
+    "deleteRows": [
+     37,
+     49
+    ],
+    "columns": {
+     "B": "stockNo",
+     "C": "quantity",
+     "F": "unitCost",
+     "G": "totalCost"
+    }
+   }
+  ]
+ },
+ "STOCK_CARD": {
+  "source": "StockCard_ITEM-00002.xlsx",
+  "cells": {
+   "A6": "Entity Name: {{taxpayerName}}",
+   "A8": "Item: {{item}}",
+   "F8": "Stock No.: {{stockNo}}",
+   "A9": "Description: {{description}}",
+   "F9": "Re-order Point: {{reorderPoint}}",
+   "A10": "Unit of Measurement: {{unit}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 13,
+    "deleteRows": [
+     14,
+     16
+    ],
+    "columns": {
+     "A": "date",
+     "B": "reference",
+     "C": "receiptQty",
+     "D": "issueQty",
+     "E": "office",
+     "F": "balanceQty",
+     "G": "days"
+    }
+   }
+  ]
+ },
+ "SUPPLIES_LEDGER_CARD": {
+  "source": "SuppliesLedgerCard_ITEM-00002.xlsx",
+  "cells": {
+   "A5": "Entity Name: {{taxpayerName}}",
+   "A7": "Item: {{item}}",
+   "I7": "Item Code: {{stockNo}}",
+   "A8": "Description: {{description}}",
+   "I8": "Re-order Point: {{reorderPoint}}",
+   "A9": "Unit of Measurement: {{unit}}",
+   "A34": "{{preparedBy}}"
+  },
+  "lists": [
+   {
+    "name": "lines",
+    "row": 13,
+    "deleteRows": [
+     14,
+     28
+    ],
+    "columns": {
+     "A": "date",
+     "B": "reference",
+     "C": "receiptQty",
+     "D": "receiptUnitCost",
+     "E": "receiptCost",
+     "F": "issueQty",
+     "G": "issueUnitCost",
+     "H": "issueCost",
+     "I": "balanceQty",
+     "J": "balanceUnitCost",
+     "K": "balanceCost",
+     "L": "days"
+    }
+   }
+  ]
+ },
+ "RPCI": {
+  "source": "RPCI_20261110.xlsx",
+  "cells": {
+   "B6": "As at {{asOf}}",
+   "B8": "Fund Cluster: {{fundCluster}}",
+   "C27": "{{preparedBy}}",
+   "G27": "{{approvedBy}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 15,
+    "deleteRows": [
+     16,
+     22
+    ],
+    "columns": {
+     "B": "article",
+     "C": "description",
+     "D": "stockNo",
+     "E": "unit",
+     "F": "unitValue",
+     "G": "perCard",
+     "H": "perCount",
+     "I": "shortageQty",
+     "J": "shortageValue",
+     "K": "remarks"
+    }
+   }
+  ]
+ },
+ "ITEM_MASTER_LIST": {
+  "source": "Item_Master_List_20261110.xlsx",
+  "cells": {
+   "A5": "Entity Name: {{taxpayerName}}",
+   "D8": "",
+   "G8": "",
+   "L8": "",
+   "A18": "TOTAL ({{count}} items)",
+   "H18": "",
+   "I18": "",
+   "J18": "{{total}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 8,
+    "deleteRows": [
+     9,
+     17
+    ],
+    "columns": {
+     "A": "itemCode",
+     "B": "name",
+     "C": "category",
+     "E": "unit",
+     "F": "reorderPoint",
+     "H": "onHand",
+     "I": "unitCost",
+     "J": "value",
+     "K": "stockLevel"
+    }
+   }
+  ]
+ },
+ "AVAILABLE_SUPPLIES": {
+  "source": "Available_Supplies_20261110.xlsx",
+  "cells": {
+   "A4": "Stock on hand as at {{asOf}}",
+   "A5": "Usage: {{periodLabel}}",
+   "A7": "Entity Name: {{taxpayerName}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 10,
+    "deleteRows": [
+     11,
+     15
+    ],
+    "columns": {
+     "A": "itemCode",
+     "B": "name",
+     "C": "category",
+     "D": "unit",
+     "E": "onHand",
+     "F": "reorderPoint",
+     "G": "unitCost",
+     "H": "issuedQty",
+     "I": "timesIssued",
+     "J": "isCommon"
+    }
+   }
+  ]
+ },
+ "REORDERING_POINT": {
+  "source": "Reordering_Point_20260101-20261110.xlsx",
+  "cells": {
+   "A4": "Stock as of {{asOf}}",
+   "A6": "Entity Name: {{taxpayerName}}",
+   "E10": "",
+   "F10": "",
+   "G10": "",
+   "H10": "",
+   "I10": "",
+   "J10": "",
+   "K10": "",
+   "A15": "{{preparedBy}}",
+   "A17": "Date: {{preparedOn}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 9,
+    "columns": {
+     "A": "itemCode",
+     "B": "name",
+     "C": "category",
+     "D": "unit",
+     "E": "onHand",
+     "F": "reorderPoint",
+     "J": "unitCost"
+    }
+   }
+  ]
+ },
+ "STOCK_MOVEMENTS": {
+  "source": "Stock_Movements_20260101-20261110.xlsx",
+  "cells": {
+   "A4": "For the period {{periodLabel}}",
+   "A6": "Entity Name: {{taxpayerName}}",
+   "J9": ""
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 9,
+    "deleteRows": [
+     10,
+     40
+    ],
+    "columns": {
+     "A": "date",
+     "B": "stockNo",
+     "C": "item",
+     "D": "unit",
+     "E": "movement",
+     "F": "receiptQty",
+     "G": "issueQty",
+     "H": "balanceQty",
+     "I": "reference"
+    }
+   }
+  ]
+ },
+ "IAR_MONITORING": {
+  "source": "IAR_Monitoring_20260101-20261110.xlsx",
+  "cells": {
+   "A4": "For the period {{periodLabel}}",
+   "A6": "Entity Name: {{taxpayerName}}",
+   "E9": "",
+   "F9": "",
+   "G9": "",
+   "I9": "",
+   "A14": "TOTAL ({{count}} IARs)",
+   "J14": "{{total.qtyDelivered}}",
+   "K14": "{{total.qtyAccepted}}",
+   "L14": "{{total.qtyRejected}}",
+   "M14": "{{total.amount}}",
+   "A19": "{{preparedBy}}",
+   "A21": "Date: {{preparedOn}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 9,
+    "deleteRows": [
+     10,
+     13
+    ],
+    "columns": {
+     "A": "iarNo",
+     "B": "poNo",
+     "C": "supplier",
+     "D": "deliveryDate",
+     "H": "status",
+     "J": "qtyDelivered",
+     "K": "qtyAccepted",
+     "L": "qtyRejected",
+     "M": "amount"
+    }
+   }
+  ]
+ },
+ "RIS_MONITORING": {
+  "source": "RIS_Monitoring_20260101-20261110.xlsx",
+  "cells": {
+   "A4": "For the period {{periodLabel}}",
+   "A6": "Entity Name: {{taxpayerName}}",
+   "B9": "",
+   "D9": "",
+   "F9": "",
+   "A16": "TOTAL ({{count}} RIS)",
+   "I16": "",
+   "J16": "{{total}}",
+   "A21": "{{preparedBy}}",
+   "A23": "Date: {{preparedOn}}"
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 9,
+    "deleteRows": [
+     10,
+     15
+    ],
+    "columns": {
+     "A": "risNo",
+     "C": "office",
+     "E": "date",
+     "G": "issuedOn",
+     "H": "status",
+     "I": "lineCount",
+     "J": "amount",
+     "K": "purpose"
+    }
+   }
+  ]
+ },
+ "INVENTORY_COUNTS": {
+  "source": "Physical_Counts_20260101-20261110.xlsx",
+  "cells": {
+   "A4": "For the period {{periodLabel}}",
+   "A6": "Entity Name: {{taxpayerName}}",
+   "C9": "",
+   "G9": "",
+   "H9": ""
+  },
+  "lists": [
+   {
+    "name": "rows",
+    "row": 9,
+    "deleteRows": [
+     10,
+     13
+    ],
+    "columns": {
+     "A": "countNo",
+     "B": "date",
+     "D": "warehouse",
+     "E": "status",
+     "F": "lineCount",
+     "I": "remarks"
+    }
+   }
+  ]
+ }
+}

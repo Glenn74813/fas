@@ -1,0 +1,23 @@
+<!-- Sample template: the periodic review of user access (COA Circular 2021-009). PCSO approves its own form under
+     Document templates. -->
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 8.5pt; color: #000; }
+  .f .copy { text-align: right; font-size: 7pt; }
+  .f h1 { font-size: 11pt; text-align: center; margin: 0; }
+  .f .sub { text-align: center; margin: 0 0 8pt; }
+  .f table { width: 100%; border-collapse: collapse; }
+  .f th, .f td { border: 0.75pt solid #000; padding: 2pt 3pt; vertical-align: top; }
+  .f th { background: #f2f2f2; }
+  .f .sig td { border: none; text-align: center; padding-top: 30pt; }
+</style>
+<div class="f">
+  <div class="copy">{{copyLabel}}</div>
+  <h1>{{taxpayerName}}<br>USER ACCESS REVIEW</h1>
+  <div class="sub">Roles in force as of {{asOf}} · {{count}} grants, {{flagged}} to look at (no sign-in for {{idleDays}} days is flagged)</div>
+  <table>
+    <tr><th>User</th><th>Sign-in name</th><th>Role</th><th>Scope</th><th>From</th><th>To</th><th>Last sign-in</th><th>Look at</th><th>Keep / revoke</th></tr>
+    {{#rows}}<tr><td>{{user}}</td><td>{{upn}}</td><td>{{role}}</td><td>{{scope}}</td><td>{{from}}</td><td>{{to}}</td><td>{{lastSignIn}}</td><td>{{flag}}</td><td></td></tr>{{/rows}}
+  </table>
+  <table class="sig"><tr><td>______________________________<br>Reviewed by (office head)</td><td>______________________________<br>System administrator</td></tr></table>
+  <p style="font-size:7pt">Prepared by {{preparedBy}}, {{preparedOn}}.</p>
+</div>

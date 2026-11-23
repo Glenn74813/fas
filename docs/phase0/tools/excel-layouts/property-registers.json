@@ -1,0 +1,377 @@
+{
+  "RSPI": {
+    "source": "RSPI_20260101-20261110.xlsx",
+    "cells": {
+      "A4": "{{periodLabel}}",
+      "A6": "Entity Name: {{taxpayerName}}",
+      "F7": "Date: {{date}}",
+      "H26": "{{total}}",
+      "A31": "{{preparedBy}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 11,
+        "deleteRows": [
+          12,
+          25
+        ],
+        "columns": {
+          "A": "icsNo",
+          "B": "rcCode",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "unit",
+          "F": "quantity",
+          "G": "unitCost",
+          "H": "amount"
+        }
+      }
+    ]
+  },
+  "REGSPI": {
+    "source": "RegSPI_20260101-20261110.xlsx",
+    "cells": {
+      "A4": "{{periodLabel}}",
+      "A6": "Entity Name: {{taxpayerName}}",
+      "N26": "{{total}}",
+      "A32": "{{preparedBy}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 11,
+        "deleteRows": [
+          12,
+          25
+        ],
+        "columns": {
+          "A": "date",
+          "B": "reference",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "usefulLife",
+          "F": "issuedQty",
+          "G": "issuedTo",
+          "H": "returnedQty",
+          "I": "returnedFrom",
+          "L": "disposedQty",
+          "M": "balanceQty",
+          "N": "amount",
+          "O": "remarks"
+        }
+      }
+    ]
+  },
+  "LAPSING_SCHEDULE": {
+    "source": "LapsingSchedule_20261110.xlsx",
+    "cells": {
+      "A4": "Property, Plant and Equipment as at {{asOf}}",
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A9": "{{groups.className}}",
+      "A17": "Subtotal — {{groups.className}}",
+      "D17": "{{groups.subtotal.cost}}",
+      "E17": "{{groups.subtotal.residual}}",
+      "G17": "{{groups.subtotal.monthly}}",
+      "H17": "{{groups.subtotal.annual}}",
+      "I17": "{{groups.subtotal.thisYear}}",
+      "J17": "{{groups.subtotal.accumulated}}",
+      "K17": "{{groups.subtotal.bookValue}}",
+      "D18": "{{total.cost}}",
+      "E18": "",
+      "G18": "",
+      "H18": "",
+      "I18": "",
+      "J18": "{{total.accumulated}}",
+      "K18": "{{total.bookValue}}",
+      "A25": "{{preparedBy}}",
+      "A27": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "groups.rows",
+        "row": 10,
+        "deleteRows": [
+          11,
+          16
+        ],
+        "columns": {
+          "A": "propertyNo",
+          "B": "description",
+          "C": "acquired",
+          "D": "cost",
+          "E": "residual",
+          "F": "lifeYears",
+          "G": "monthly",
+          "H": "annual",
+          "I": "thisYear",
+          "J": "accumulated",
+          "K": "bookValue"
+        }
+      }
+    ]
+  },
+  "PROPERTY_INVENTORY_FORM": {
+    "source": "PIF_Carlo_Bautista_20261110.xlsx",
+    "cells": {
+      "A4": "Accountable Officer: {{officer}}",
+      "A5": "As at {{asOf}}",
+      "A7": "Entity Name: {{taxpayerName}}",
+      "A11": "TOTAL ({{count}} item/s)",
+      "E11": "{{total}}",
+      "A18": "{{officer}}",
+      "C18": "{{preparedBy}}",
+      "C20": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 10,
+        "columns": {
+          "A": "propertyNo",
+          "B": "description",
+          "C": "docNo",
+          "D": "acquired",
+          "E": "cost",
+          "F": "location",
+          "G": "status"
+        }
+      }
+    ]
+  },
+  "ASSET_MASTER_LIST": {
+    "source": "Asset_Master_List_20261110.xlsx",
+    "cells": {
+      "A5": "Entity Name: {{taxpayerName}}",
+      "A16": "TOTAL ({{count}} assets)",
+      "H16": "{{total.cost}}",
+      "I16": "{{total.bookValue}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 8,
+        "deleteRows": [
+          9,
+          15
+        ],
+        "columns": {
+          "A": "propertyNo",
+          "B": "description",
+          "C": "article",
+          "D": "kind",
+          "E": "serialNo",
+          "F": "model",
+          "G": "acquired",
+          "H": "cost",
+          "I": "bookValue",
+          "J": "lifeYears",
+          "K": "custodian",
+          "L": "office",
+          "M": "location",
+          "N": "docNo",
+          "O": "status"
+        }
+      }
+    ]
+  },
+  "PAR_REGISTER": {
+    "source": "PAR_Register_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}",
+      "A14": "TOTAL ({{count}} lines)",
+      "G14": "",
+      "H14": "",
+      "I14": "{{total}}",
+      "A19": "{{preparedBy}}",
+      "A21": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "docNo",
+          "B": "date",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "custodian",
+          "F": "office",
+          "G": "quantity",
+          "H": "unitCost",
+          "I": "amount"
+        },
+        "deleteRows": [
+          10,
+          13
+        ]
+      }
+    ]
+  },
+  "ICS_REGISTER": {
+    "source": "ICS_Register_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}",
+      "A14": "TOTAL ({{count}} lines)",
+      "G14": "",
+      "H14": "",
+      "I14": "{{total}}",
+      "A19": "{{preparedBy}}",
+      "A21": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "docNo",
+          "B": "date",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "custodian",
+          "F": "office",
+          "G": "quantity",
+          "H": "unitCost",
+          "I": "amount"
+        },
+        "deleteRows": [
+          10,
+          13
+        ]
+      }
+    ]
+  },
+  "PROPERTY_TRANSACTIONS": {
+    "source": "Property_Transactions_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "date",
+          "B": "propertyNo",
+          "C": "description",
+          "D": "transaction",
+          "E": "reference",
+          "H": "amount"
+        },
+        "deleteRows": [
+          10,
+          28
+        ]
+      }
+    ]
+  },
+  "RTA_REGISTER": {
+    "source": "RTA_Register_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}",
+      "A10": "TOTAL ({{count}})",
+      "I10": "{{total}}",
+      "A15": "{{preparedBy}}",
+      "A17": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "reference",
+          "B": "date",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "from",
+          "F": "to",
+          "G": "reason",
+          "I": "cost"
+        }
+      }
+    ]
+  },
+  "DISPOSAL_REGISTER": {
+    "source": "IIRUP_Register_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}",
+      "A10": "TOTAL ({{count}})",
+      "F10": "{{count}}",
+      "G10": "{{total.cost}}",
+      "H10": "{{total.cost}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "docNo",
+          "B": "date",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "mode",
+          "F": "quantity",
+          "G": "cost",
+          "H": "cost",
+          "I": "reason"
+        }
+      }
+    ]
+  },
+  "RLSDDP_REGISTER": {
+    "source": "RLSDDP_Register_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}",
+      "A10": "TOTAL ({{count}})",
+      "H10": "{{total}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "date",
+          "B": "propertyNo",
+          "C": "description",
+          "D": "custodian",
+          "E": "office",
+          "F": "reportedAs",
+          "H": "cost"
+        }
+      }
+    ]
+  },
+  "PROPERTY_COUNTS": {
+    "source": "Physical_Counts_20260101-20261110.xlsx",
+    "cells": {
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A4": "{{periodLabel}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "columns": {
+          "A": "countNo",
+          "B": "date",
+          "C": "report",
+          "D": "office",
+          "E": "status",
+          "F": "expected",
+          "G": "found",
+          "H": "missing"
+        },
+        "deleteRows": [
+          10,
+          13
+        ]
+      }
+    ]
+  }
+}

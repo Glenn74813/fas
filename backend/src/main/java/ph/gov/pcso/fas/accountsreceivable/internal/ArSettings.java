@@ -1,0 +1,78 @@
+package ph.gov.pcso.fas.accountsreceivable.internal;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.systemconfiguration.ConfigLookup;
+
+/** PCSO's approved AR settings (CL-068), read for the business date. */
+@Component
+class ArSettings {
+
+    static final String REMITTANCE_RULE = "ar.remittance-allocation";
+    static final String WRITE_OFF_THRESHOLD = "ar.writeoff-threshold";
+    static final String PENALTY_RULES = "ar.penalty-rules";
+    static final String LETTER_TEMPLATES = "ar.letter-templates";
+
+    record VersionedList<T>(List<T> items, UUID versionId) {
+    }
+
+    record VersionedRule(RemittanceSplit.Rule rule, UUID versionId) {
+    }
+
+    private final ConfigLookup config;
+    private final ObjectMapper mapper;
+    ArSettings(ConfigLookup config, ObjectMapper mapper) {
+        this.config = config;
+        this.mapper = mapper;
+    }
+
+    /** The approved rule for short and excess remittances on {@code date}, if PCSO has approved one. */
+    Optional<VersionedRule> remittanceRule(LocalDate date) {
+        return config.effective(REMITTANCE_RULE, date).map(v -> {
+            var problems = new ArrayList<String>();
+            var rule = RemittanceSplit.parse(v.value(), mapper, problems);
+            if (!problems.isEmpty()) {
+                throw new Errors.RuleViolation("REMITTANCE_RULE_INVALID", "The approved " + REMITTANCE_RULE + " setting is invalid: "
+                        + String.join("; ", problems));
+            }
+            return new VersionedRule(rule, v.versionId());
+        });
+    }
+
+    Optional<BigDecimal> writeOffThreshold(LocalDate date) {
+        return config.effective(WRITE_OFF_THRESHOLD, date).map(v -> new BigDecimal(v.value().trim()));
+    }
+
+    /** The approved penalty and fee rules on {@code date} (TOR 25.1.11), if any. */
+    Optional<VersionedList<PenaltyRules.Rule>> penaltyRules(LocalDate date) {
+        return config.effective(PENALTY_RULES, date).map(v -> {
+            var problems = new ArrayList<String>();
+            var rules = PenaltyRules.parse(v.value(), mapper, problems);
+            invalidIf(problems, PENALTY_RULES);
+            return new VersionedList<>(rules, v.versionId());
+        });
+    }
+
+    /** The approved letter templates on {@code date} (TOR 25.1.18), if any. */
+    Optional<VersionedList<LetterTemplates.Template>> letterTemplates(LocalDate date) {
+        return config.effective(LETTER_TEMPLATES, date).map(v -> {
+            var problems = new ArrayList<String>();
+            var list = LetterTemplates.parse(v.value(), mapper, problems);
+            invalidIf(problems, LETTER_TEMPLATES);
+            return new VersionedList<>(list, v.versionId());
+        });
+    }
+
+    private static void invalidIf(List<String> problems, String key) {
+        if (!problems.isEmpty()) {
+            throw new Errors.RuleViolation("SETTING_INVALID", "The approved " + key + " setting is invalid: " + String.join("; ", problems));
+        }
+    }
+}

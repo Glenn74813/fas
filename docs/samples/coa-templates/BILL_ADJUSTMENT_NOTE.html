@@ -1,0 +1,46 @@
+<style>
+  .c { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; }
+  .c table { width: 100%; border-collapse: collapse; }
+  .c .g td, .c .g th { border: 1px solid #000; padding: 2px 4px; vertical-align: top; }
+  .c .g th { font-weight: bold; text-align: center; vertical-align: middle; background: #f2f2f2; }
+  .c .g td { height: 13px; }
+  .c .r { text-align: right; } .c .ce { text-align: center; } .c .b { font-weight: bold; }
+  .c .nb td { border: none; padding: 2px 0; vertical-align: bottom; }
+  .c .app { text-align: right; font-style: italic; font-size: 9px; }
+  .c .title { font-size: 14px; font-weight: bold; text-align: center; letter-spacing: 0.5px; margin-top: 2px; }
+  .c .sub { text-align: center; font-size: 10px; }
+  .c .copy { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 4px; margin-left: 6px; }
+  .c .chk { display: inline-block; width: 9px; height: 9px; border: 1px solid #000; text-align: center; line-height: 9px; font-size: 9px; margin: 0 3px 0 8px; }
+  .c .sig td { border: none; text-align: center; vertical-align: bottom; padding: 22px 6px 0; font-size: 9px; }
+  .c .sig .line { border-top: 1px solid #000; padding-top: 1px; }
+  .c .sig .who { font-weight: bold; text-transform: uppercase; }
+  .c .lbl td { text-align: left; padding-top: 6px; }
+  .c .note { font-size: 8px; color: #444; margin-top: 4px; }
+  .c .tot td { font-weight: bold; background: #f2f2f2; }
+</style>
+<div class="c">
+  <span class="copy">{{copyLabel}}</span>
+  <div style="text-align: center"><b style="font-size: 13px">{{sellerName}}</b><br>{{sellerAddress}}<br>{{taxpayerTin}}</div>
+  <div class="title" style="margin-top: 6px">{{title}}</div>
+  <table class="nb" style="margin-top: 4px"><tr><td>No. <b style="font-size: 12px">{{noteNo}}</b></td><td class="r">Date: <b>{{date}}</b></td></tr></table>
+  <table class="g">
+    <tr><td style="width: 22%">Registered Name</td><td><b>{{buyerName}}</b></td></tr>
+    <tr><td>TIN</td><td>{{buyerTin}}</td></tr>
+    <tr><td>Address</td><td>{{buyerAddress}}</td></tr>
+    <tr><td>Bill adjusted</td><td>{{billNo}}{{#debitBillNo}} · charged on bill {{debitBillNo}}{{/debitBillNo}}</td></tr>
+    <tr><td>Reason</td><td>{{reason}}</td></tr>
+  </table>
+  <table class="g" style="margin-top: -1px; width: 45%; margin-left: 55%">
+    <tr><td>Amount net of VAT</td><td class="r">{{netAmount}}</td></tr>
+    <tr><td>VAT</td><td class="r">{{taxAmount}}</td></tr>
+    <tr class="tot"><td>TOTAL</td><td class="r">{{total}}</td></tr>
+  </table>
+  <div class="note">Status when printed: {{status}}.</div>
+  <table class="sig" style="margin-top: 6px"><tr class="lbl"><td>Prepared by:</td><td>Approved by:</td></tr><tr><td><span class="who">{{preparedBy}}</span></td><td><span class="who">{{approvedBy}}</span></td></tr><tr><td class="line">Billing Officer</td><td class="line">Billing Supervisor</td></tr><tr><td style="padding-top: 1px">Date: {{preparedOn}}</td><td style="padding-top: 1px">Date: {{approvedOn}}</td></tr></table>
+  <div style="margin-top: 8px; border-top: 1px solid #000; padding-top: 3px; font-size: 8.5px">
+    Acknowledgment Certificate No.: <b>{{acNumber}}</b> · Date Issued: <b>{{acDate}}</b><br>
+    <b>THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.</b>
+  </div>
+
+  <div class="note">{{taxpayerName}} · {{taxpayerAddress}} · {{taxpayerTin}} · {{softwareName}} version {{softwareVersion}} · generated {{printedAt}} by {{printedBy}}. Sample format after the COA Government Accounting Manual; for confirmation by PCSO.</div>
+</div>

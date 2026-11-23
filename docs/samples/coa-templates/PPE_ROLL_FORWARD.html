@@ -1,0 +1,25 @@
+<!-- Sample template: property, plant and equipment rolled forward from the start of the year (PPSAS 17 ¶88; GAM Vol. I
+     ch. 10), per asset account, read from the ledger. PCSO approves its own format under Document templates. -->
+<style>
+  .rf { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; color: #000; }
+  .rf .copy { text-align: right; font-size: 7pt; }
+  .rf h1 { font-size: 11pt; text-align: center; margin: 0; }
+  .rf .sub { text-align: center; margin: 0 0 8pt; }
+  .rf table { width: 100%; border-collapse: collapse; }
+  .rf th, .rf td { border: 0.75pt solid #000; padding: 2pt 3pt; }
+  .rf th { text-align: center; font-weight: bold; background: #f2f2f2; }
+  .rf td { text-align: right; white-space: nowrap; }
+  .rf td.l { text-align: left; white-space: normal; }
+  .rf tr.t td { font-weight: bold; }
+</style>
+<div class="rf">
+  <div class="copy">{{copyLabel}}</div>
+  <h1>{{taxpayerName}}<br>SCHEDULE OF PROPERTY, PLANT AND EQUIPMENT</h1>
+  <div class="sub">For the year ended {{asOf}} (In Philippine Peso)</div>
+  <table>
+    <tr><th rowspan="2">Account</th><th colspan="4">Cost</th><th colspan="4">Accumulated depreciation and impairment</th><th rowspan="2">Carrying amount, end</th></tr>
+    <tr><th>Start of year</th><th>Additions</th><th>Deductions</th><th>End of year</th><th>Start of year</th><th>For the year</th><th>Deductions</th><th>End of year</th></tr>
+    {{#rows}}<tr class="{{#isTotal}}t{{/isTotal}}"><td class="l">{{account}}</td><td>{{costOpening}}</td><td>{{additions}}</td><td>{{deductions}}</td><td>{{costClosing}}</td><td>{{accumulatedOpening}}</td><td>{{accumulatedAdditions}}</td><td>{{accumulatedDeductions}}</td><td>{{accumulatedClosing}}</td><td>{{carrying}}</td></tr>{{/rows}}
+  </table>
+  <p style="font-size:7pt;margin-top:6pt">Read from the general ledger: the accounts the posting rules give each property class. Prepared by {{preparedBy}}, {{preparedOn}}.</p>
+</div>

@@ -1,0 +1,35 @@
+req_id,note
+MP-6.1-01,"Receipts paid in cash, check or both; payments must equal the order of payment (CashIT)"
+MP-6.1-02,Orders of payment numbered from series ORDER_OF_PAYMENT; issuer cannot collect (SOD-03)
+MP-6.1-03,Receipts numbered from series CASH_RECEIPT (approved format); cancelled receipts keep their number as VOID
+MP-6.1-04,"Payor name, address, TIN, amount and nature of collection on the order and receipt"
+MP-6.1-05,Cashier page: find the order of payment and collect at the counter
+MP-6.1-06,One order of payment carries several charges (natures) each mapped to its revenue account by posting rule
+MP-6.1-07,Deposits of undeposited receipts to a bank account of the same fund; deposit slip number; cash/check split
+MP-6.1-08,Collections and deposits register for a date range with totals per fund and by cash/check
+MP-6.1-09,Fund transfers between bank accounts after approval; between funds via TRANSFER_OUT/TRANSFER_IN rules keep each fund balanced
+MP-6.2-01,Checks prepared for approved vouchers from registered booklets (numbers in order; never reused)
+MP-6.2-02,Countersignature and principal signature by two different people other than the preparer (DB check + SOD-04)
+MP-6.2-05,Check preparation serialized per bank account (booklet row lock); one live check per voucher (unique index)
+MP-6.2-06,"Statuses prepared, partly signed, available, released, cancelled, stale; history kept"
+MP-6.2-07,Cancelled checks reversed and stale checks posted (Dr bank / Cr stale-checks rule) only after approval
+MP-6.2-08,Cash position per bank account: book balance; unreleased and released-outstanding checks
+MP-6.2-11,"INSUFFICIENT_FUNDS hard stop on book balance, no override path (PayablesAndChecksIT)"
+MP-6.2-12,Check becomes AVAILABLE only when both signatures are on it; only AVAILABLE checks are released
+MP-7-01,DV series DISBURSEMENT_VOUCHER kept per FUND (scope dimension); voucher per fund
+MP-7.2-08,"Budget availability shown before submission, checked on submission (soft acknowledgement) and charged on approval (hard needs override)"
+MP-7.2-09,"Several billings per voucher; billings must equal charges; fund, office and payee on every voucher"
+MP-7.2-11,"Approved, unpaid voucher cancelled via AP_DV_CANCEL: journal reversed, budget released, number voided"
+MP-7.2-14,AP aging by days since voucher date (buckets as parameters); supplier subsidiary ledger
+MP-7.2-15,Withholding computed from the approved ap.withholding-taxes table (rate/base/rounding per entry) and supplier tax category
+MP-7.3-01,"Payment requires approved voucher, active supplier, same-fund bank account, sufficient funds"
+MP-7.3-02,"Voucher approval posts Dr charges / Cr withholding / Cr AP control with supplier subledger ref; check posts Dr AP / Cr bank"
+TOR-10.1.14-02,Collections and deposits register
+TOR-10.1.14-03,Check register filterable by status and bank account
+TOR-10.1.14-06,Cancelled checks listed by status filter
+TOR-10.1.14-07,Available checks listed by status filter
+TOR-10.1.14-09,All check statuses in the register
+TOR-10.1.15,Fund transfers between bank accounts with approval
+TOR-13.12,Billings (invoice no/date/amount) recorded per voucher; aging by voucher date
+TOR-13.17,Voucher print view lists the supplier billings
+TOR-1.20,Fund transfers approved through CASH_FUND_TRANSFER (configurable workflow levels)

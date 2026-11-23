@@ -1,0 +1,3 @@
+req_id,note
+MP-11-10,"Inc-34: item-level budget control on requisitions of the funds in inv.ris-budget-control: estimate at average cost pre-committed per expense account on submission (fund control mode: HARD refuses, SOFT needs a reason), actual at issue cost, released on rejection/return/cancellation; preview before submitting (InventoryIT)"
+MP-11-08,"Inc-34: stock reservations (approved, unissued RIS hold stock in approval order; a later RIS cannot be issued stock held for an earlier one; availability view on hand / held / free) and procurement demand: a draft PR from the reorder list (items, quantities, estimate or average cost, inventory account) saved in procurement through PurchaseRequestApi (InventoryIT, E2E)"

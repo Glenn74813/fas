@@ -1,0 +1,93 @@
+package ph.gov.pcso.fas.revenueallocation.internal;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.stereotype.Component;
+import ph.gov.pcso.fas.imports.ImportType;
+
+/**
+ * Sales upload, drawn and advance (TOR 25.1.1): one row per agency, game, sales date and draw date. A row whose draw
+ * is after its sales date is an advance sale. Loaded only after a checker approves the file; then allocated and
+ * posted all or nothing. The template is a proposed format until the systems provider's file is known (CL-069).
+ */
+@Component
+class SalesImport implements ImportType {
+
+    private final SalesService sales;
+
+    SalesImport(SalesService sales) {
+        this.sales = sales;
+    }
+
+    @Override
+    public String code() {
+        return "SALES";
+    }
+
+    @Override
+    public String name() {
+        return "Sales (drawn and advance)";
+    }
+
+    @Override
+    public String requiredPermission() {
+        return SalesService.UPLOAD;
+    }
+
+    @Override
+    public List<Column> columns() {
+        return List.of(
+                new Column("business_date", true, ColumnType.DATE, 10, "Sales date"),
+                new Column("draw_date", true, ColumnType.DATE, 10, "Draw the sales are for (later than the sales date for advance sales)"),
+                new Column("game_code", true, ColumnType.CODE, 30, "FAS game code"),
+                new Column("agency_code", true, ColumnType.CODE, 30, "Agency code"),
+                new Column("gross_sales", true, ColumnType.DECIMAL, 20, "Gross sales"),
+                new Column("deductions", false, ColumnType.DECIMAL, 20, "The agent's deductions as reported (e.g. commission); 0 if none"),
+                new Column("net_due", false, ColumnType.DECIMAL, 20, "Net amount due from the agent; if given, must equal gross less deductions"));
+    }
+
+    private static SalesService.SaleInput input(Map<String, String> r) {
+        var deductions = r.getOrDefault("deductions", "");
+        return new SalesService.SaleInput(LocalDate.parse(r.get("business_date")), LocalDate.parse(r.get("draw_date")), r.get("game_code"),
+                r.get("agency_code"), new BigDecimal(r.get("gross_sales")), deductions.isEmpty() ? BigDecimal.ZERO : new BigDecimal(deductions));
+    }
+
+    @Override
+    public List<String> validate(Map<String, String> row, ValidationContext ctx) {
+        var in = input(row);
+        var errors = new java.util.ArrayList<>(sales.problems(in));
+        var net = row.getOrDefault("net_due", "");
+        if (!net.isEmpty() && new BigDecimal(net).compareTo(in.gross().subtract(in.deductions())) != 0) {
+            errors.add("net_due " + net + " is not gross sales less deductions (" + in.gross().subtract(in.deductions()).toPlainString() + ")");
+        }
+        if (in.businessDate().isAfter(ctx.today())) {
+            errors.add("The sales date is in the future");
+        }
+        return errors;
+    }
+
+    @Override
+    public String duplicateKey(Map<String, String> row) {
+        return String.join("|", row.get("agency_code").toUpperCase(java.util.Locale.ROOT), row.get("game_code").toUpperCase(java.util.Locale.ROOT),
+                row.get("business_date"), row.get("draw_date"));
+    }
+
+    @Override
+    public boolean alreadyCommitted(String key) {
+        var p = key.split("\\|");
+        return sales.exists(p[0], p[1], LocalDate.parse(p[2]), LocalDate.parse(p[3]));
+    }
+
+    @Override
+    public Optional<String> controlTotalColumn() {
+        return Optional.of("gross_sales");
+    }
+
+    @Override
+    public void commit(List<Map<String, String>> rows, CommitContext ctx) {
+        sales.allocate(rows.stream().map(SalesImport::input).toList(), ctx.jobId());
+    }
+}

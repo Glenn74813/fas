@@ -1,0 +1,29 @@
+<!-- Sample template: the clearance of an outgoing accountable officer from money and property accountability
+     (PD 1445 s.101). PCSO approves its own clearance form under Document templates. -->
+<style>
+  .f { font-family: "Times New Roman", Times, serif; font-size: 12px; color: #000; width: 180mm; margin: 0 auto; }
+  .f .copy { text-align: right; font: 7pt Arial, sans-serif; }
+  .f h1 { font-size: 14px; text-align: center; margin: 4px 0 12px; }
+  .f table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 6px; vertical-align: top; }
+  .f th { text-align: center; background: #f2f2f2; } .f .r { text-align: right; }
+  .f .ok { border: 1px solid #000; padding: 10px; margin: 10px 0; font-weight: bold; text-align: center; }
+  .f .sig td { border: none; text-align: center; padding-top: 34px; }
+</style>
+<div class="f">
+  <div class="copy">{{copyLabel}}</div>
+  <div style="text-align:center"><b>{{taxpayerName}}</b></div>
+  <h1>CLEARANCE FROM MONEY AND PROPERTY ACCOUNTABILITY</h1>
+  <p>Name: <b>{{employeeName}}</b> · Employee No. {{employeeNo}}<br>Position: {{position}} · Office: {{office}}<br>As of: <b>{{asOf}}</b></p>
+  {{#cleared}}<div class="ok">The officer has no unliquidated cash advance, no property issued, no petty cash fund and no undeposited collection on the
+    records of the system as of this date.</div>{{/cleared}}
+  {{^cleared}}
+  <p>The officer is <b>not yet cleared</b>. These {{count}} accountabilities are still open:</p>
+  <table><tr><th>Area</th><th>Accountability</th><th>Document</th><th>Amount</th></tr>
+    {{#items}}<tr><td>{{area}}</td><td>{{what}}</td><td>{{reference}}</td><td class="r">{{amount}}</td></tr>{{/items}}
+    <tr><th colspan="3" class="r">Total</th><th class="r">{{total}}</th></tr></table>
+  {{/cleared}}
+  <table class="sig"><tr><td>______________________________<br>Chief Accountant</td><td>______________________________<br>Property and Supply Officer</td>
+    <td>______________________________<br>Treasurer</td></tr></table>
+  <p style="font:7pt Arial,sans-serif;margin-top:10px">Prepared by {{preparedBy}}, {{preparedOn}}.</p>
+</div>

@@ -1,0 +1,148 @@
+package ph.gov.pcso.fas.cashmanagement.internal;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ph.gov.pcso.fas.accounting.AccountDetermination;
+import ph.gov.pcso.fas.accounting.PostingApi;
+import ph.gov.pcso.fas.audit.AuditEntry;
+import ph.gov.pcso.fas.audit.AuditTrail;
+import ph.gov.pcso.fas.identity.CurrentUser;
+import ph.gov.pcso.fas.organization.OrgDirectory;
+import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.time.BusinessClock;
+import ph.gov.pcso.fas.workflow.WorkflowApi;
+import ph.gov.pcso.fas.workflow.WorkflowEvents;
+
+/**
+ * Transfers between bank accounts (TOR 10.1.15), posted only after approval ({@value #WORKFLOW}). Within one fund the
+ * journal is Dr destination bank / Cr source bank. Between funds each fund must still balance (G §1 P1), so the source
+ * fund records Dr {@code FUND_TRANSFER/TRANSFER_OUT} and the destination fund Cr {@code FUND_TRANSFER/TRANSFER_IN};
+ * PCSO's posting rules say which accounts those are.
+ */
+@Service
+class FundTransferService {
+
+    static final String REQUEST = "cash:transfer:request";
+    static final String WORKFLOW = "CASH_FUND_TRANSFER";
+    static final String EVENT = "FUND_TRANSFER";
+
+    private final FundTransferRepository transfers;
+    private final BankAccountRepository banks;
+    private final PostingApi posting;
+    private final AccountDetermination rules;
+    private final OrgDirectory org;
+    private final WorkflowApi workflow;
+    private final AccessGuard access;
+    private final CurrentUser currentUser;
+    private final BusinessClock clock;
+    private final AuditTrail audit;
+
+    FundTransferService(FundTransferRepository transfers, BankAccountRepository banks, PostingApi posting,
+            AccountDetermination rules, OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser,
+            BusinessClock clock, AuditTrail audit) {
+        this.transfers = transfers;
+        this.banks = banks;
+        this.posting = posting;
+        this.rules = rules;
+        this.org = org;
+        this.workflow = workflow;
+        this.access = access;
+        this.currentUser = currentUser;
+        this.clock = clock;
+        this.audit = audit;
+    }
+
+    record TransferInput(UUID fromAccountId, UUID toAccountId, BigDecimal amount, LocalDate transferDate, String reference,
+            String reason) {
+    }
+
+    record TransferView(UUID id, String fromAccount, String fromFund, String toAccount, String toFund, BigDecimal amount,
+            LocalDate transferDate, String reference, String reason, String status, UUID journalId, Instant requestedAt) {
+    }
+
+    @Transactional(readOnly = true)
+    public List<TransferView> list() {
+        access.require(CollectionService.REPORT);
+        return transfers.findAllByOrderByRequestedAtDesc().stream().map(this::view).toList();
+    }
+
+    @Transactional
+    public TransferView request(TransferInput in) {
+        access.require(REQUEST);
+        var from = banks.findByPublicId(in.fromAccountId()).orElseThrow(() -> new Errors.NotFound("Source bank account"));
+        var to = banks.findByPublicId(in.toAccountId()).orElseThrow(() -> new Errors.NotFound("Destination bank account"));
+        if (from.getId().equals(to.getId())) {
+            throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose two different bank accounts");
+        }
+        if (!from.active() || !to.active()) {
+            throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Both bank accounts must be active");
+        }
+        if (in.amount() == null || in.amount().signum() <= 0 || in.amount().stripTrailingZeros().scale() > 2) {
+            throw new Errors.RuleViolation("INVALID_AMOUNT", "A positive amount in centavos is required");
+        }
+        if (in.reason() == null || in.reason().isBlank()) {
+            throw new Errors.RuleViolation("REASON_REQUIRED", "State the purpose of the transfer");
+        }
+        var date = in.transferDate() == null ? clock.today() : in.transferDate();
+        var t = transfers.save(new FundTransfer(from.getId(), to.getId(), in.amount(), date,
+                in.reference() == null || in.reference().isBlank() ? null : in.reference().trim(), in.reason().trim(),
+                currentUser.requireId(), clock.now()));
+        audit.record(AuditEntry.of(CollectionService.MODULE, "transfers", "FUND_TRANSFER_REQUESTED").object("FundTransfer", t.getPublicId())
+                .reason(in.reason()).after(Map.of("from", from.getCode(), "to", to.getCode(), "amount", in.amount().toPlainString()))
+                .build());
+        workflow.start(new WorkflowApi.StartRequest(WORKFLOW, t.getPublicId().toString(), "Transfer " + in.amount().toPlainString()
+                + " from " + from.getCode() + " to " + to.getCode(), in.amount(), "PHP", from.getFundCode(), from.getOrgUnitId(), Set.of()));
+        return view(t);
+    }
+
+    @Transactional
+    void complete(WorkflowEvents.InstanceCompleted e) {
+        var t = transfers.findByPublicId(UUID.fromString(e.documentRef())).orElseThrow();
+        switch (e.outcome()) {
+            case APPROVED -> {
+                var from = banks.findById(t.getFromAccountId()).orElseThrow();
+                var to = banks.findById(t.getToAccountId()).orElseThrow();
+                if (!from.active() || !to.active()) {
+                    throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "A bank account was closed meanwhile");
+                }
+                var fromUnit = org.unit(from.getOrgUnitId()).orElseThrow().publicId();
+                var toUnit = org.unit(to.getOrgUnitId()).orElseThrow().publicId();
+                var d = t.getTransferDate();
+                var text = "Fund transfer " + from.getCode() + " → " + to.getCode();
+                var lines = new ArrayList<PostingApi.Line>();
+                lines.add(new PostingApi.Line(to.getGlAccountCode(), to.getFundCode(), toUnit, t.getAmount(), null, text, null, null));
+                lines.add(new PostingApi.Line(from.getGlAccountCode(), from.getFundCode(), fromUnit, null, t.getAmount(), text, null, null));
+                if (!from.getFundCode().equals(to.getFundCode())) {
+                    lines.add(new PostingApi.Line(rules.account(EVENT, "TRANSFER_OUT", from.getFundCode(), null, d), from.getFundCode(),
+                            fromUnit, t.getAmount(), null, text, null, null));
+                    lines.add(new PostingApi.Line(rules.account(EVENT, "TRANSFER_IN", to.getFundCode(), null, d), to.getFundCode(),
+                            toUnit, null, t.getAmount(), text, null, null));
+                }
+                var posted = posting.post(new PostingApi.PostingRequest(CollectionService.MODULE, "FUND_TRANSFER", t.getPublicId().toString(),
+                        "APPROVED", "fund-transfer:" + t.getPublicId(), d, d, false, text
+                        + (t.getReference() == null ? "" : " (" + t.getReference() + ")"), lines));
+                t.decide(FundTransfer.Status.POSTED, e.actorUserId(), clock.now(), posted.journalId());
+            }
+            case REJECTED, RETURNED -> t.decide(FundTransfer.Status.REJECTED, e.actorUserId(), clock.now(), null);
+            case CANCELLED -> t.decide(FundTransfer.Status.WITHDRAWN, null, clock.now(), null);
+        }
+        audit.record(AuditEntry.of(CollectionService.MODULE, "transfers", "FUND_TRANSFER_" + t.getStatus().name())
+                .object("FundTransfer", t.getPublicId()).severity(AuditEntry.Severity.MEDIUM).reason(e.reason()).build());
+    }
+
+    private TransferView view(FundTransfer t) {
+        var from = banks.findById(t.getFromAccountId()).orElseThrow();
+        var to = banks.findById(t.getToAccountId()).orElseThrow();
+        return new TransferView(t.getPublicId(), from.getCode(), from.getFundCode(), to.getCode(), to.getFundCode(), t.getAmount(),
+                t.getTransferDate(), t.getReference(), t.getReason(), t.getStatus().name(), t.getJournalId(), t.getRequestedAt());
+    }
+}

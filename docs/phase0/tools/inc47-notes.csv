@@ -1,0 +1,9 @@
+req_id,note
+MP-23-22,"Inc-47: user manual docs/manuals/user-manual (index and 7 chapters by menu section, about 34,000 words): every menu item and tab, tasks step by step with the screens' exact labels, the rules and refusals checked against the services; administration points to the administrator guide"
+MP-23-17,"Inc-47: trainer manual docs/manuals/trainer-manual.md: 19 courses by role, the onsite week, model session plans with exercises and expected results, training environment, assessment, parallel run, attendance/evaluation record layouts"
+MP-23-18,"Inc-47: train-the-trainer manual docs/manuals/train-the-trainer-manual.md: selection, programme, teaching method, running the training environment, qualification by observed teaching, first-line support after go-live, materials checklist"
+MP-23-20,"Inc-47: technical manual docs/manuals/technical-manual.md: architecture, source layout, coding rules and the tests that enforce them, shared kernel and platform services, request flow, data and migrations, security design, front end, build/test/documentation commands, change checklist"
+MP-23-27,"Inc-47: integration matrix as built docs/technical/integration-matrix.md: 20 interfaces with owner, method, format, authentication, frequency, volume, errors, reconciliation and status (built, built generic, simulator, waiting with CL numbers)"
+MP-17-08,"Inc-47: integration matrix as built (docs/technical/integration-matrix.md), extending docs/phase0/H with what the code does"
+MP-23-28,"Inc-47: test plan and evidence docs/manuals/test-plan.md: levels, tools, counts, traceability by @Tag, commands, test data, entry/exit criteria, who does UAT/VAPT/migration, defect handling"
+MP-23-35,"Inc-47: release notes and known-issues register docs/manuals/release-notes.md, with the review findings docs/phase1/review-findings.md (35 fixed, 3 for PCSO to decide: questions 113-115)"

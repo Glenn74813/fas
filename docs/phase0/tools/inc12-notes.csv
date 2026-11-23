@@ -1,0 +1,7 @@
+req_id,note
+MP-10.2-05,"Purchase returns of accepted goods not yet invoiced (workflow INV_RETURN, series PURCHASE_RETURN): stock out from the delivery's own layers, Dr IAR/SUSPENSE at the PO price / Cr inventory (difference to adjustment gain/loss), PO line undelivered again, budget actual back to commitment; returns of invoiced goods refused (debit memo not built). Purchase discounts per supplier-invoice line: payable less discount, Cr AP_MATCH/DISCOUNT, budget released (InventoryMovementsIT, ThreeWayMatchIT)"
+MP-11-03,"Transfers between warehouses (INV_TRANSFER) keep FIFO layers and post between offices; adjustments (INV_ADJUSTMENT) remove at cost or add at stated/average cost via INVENTORY/ADJUSTMENT_LOSS/GAIN; returns; all on the stock card"
+MP-11-04,"Physical count per warehouse and fund: system quantities when opened, counts entered (items found added), approval (INV_COUNT) posts the differences as one adjustment; refused if stock of a counted item moved after opening"
+MP-11.2-01,"Count sheet with system, counted, difference and value per item (basis of the RPCI); COA RPCI format not yet applied (CL-077)"
+MP-11.2-08,"Transfers listed with from/to warehouse, items, quantities and cost (printable view); dedicated warehouse transfer report format pending (CL-077)"
+TOR-23.20,"Perpetual inventory with physical count reconciliation built; barcode scanning not built (CL-077)"

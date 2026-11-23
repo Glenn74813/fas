@@ -1,0 +1,9 @@
+req_id,note
+MP-8.3-03,"Penalties (OVERDUE rules, assessed once per open sales receivable after grace days) and fees (MANUAL rules, by request with approval) from approved ar.penalty-rules; charges are open receivables (CollectionsAndEmployeesIT)"
+MP-8.3-04,"Dunning letters by age from approved ar.letter-templates (e.g. 30/60/90 days, once per template per oldest debt); demand letters by user-defined criteria (amount, oldest-debt dates, org unit); agents and employees"
+TOR-25.1.18,"Templates are an approved, versioned setting; letters drafted in a batch, reviewable (discard), released only after authorization (AR_LETTER_RELEASE), numbered on release"
+MP-8.3-06,"Collection cases per debtor with dated activities (call, visit, letter, payment arrangement) and supporting documents (scanned attachments); entries never edited"
+MP-8.3-08,"Wage/bank garnishment and endorsement for legal action only with ar:collection:legal (Legal/Collection Officer, AR Supervisor); a case under legal action closes only by them"
+MP-8.3-07,"Employee debtors; cash advances paid through a DV (advance account budget-exempt by approved ap.budget-exempt-accounts); liquidation with receipts and refund after approval, budget charged on liquidation; unliquidated tracked"
+MP-8.3-01,"Employee receivable ledger and schedule of unliquidated advances with days overdue (TOR 25.4.3)"
+MP-8.1-08,"Forfeiture report as of a date: prizes unclaimed after the approved rev.prize-claim-days; PRIZES and PRIZE_CLAIMS uploads with approval; late claims refused; accounting of forfeitures awaits PCSO (CL-073)"

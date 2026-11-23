@@ -1,0 +1,32 @@
+[
+  {
+    "id": "GHSA-pc63-qcmh-9cmg",
+    "package": "org.springframework:spring-webmvc",
+    "reason": "XsltView SSRF/RCE. The FAS renders no XSLT views (JSON API plus a static SPA); ArchitectureTest.noXsltViewsOrServerSentEvents keeps it so. Spring Framework 6.2 has no open-source fix: remove when moving to Spring Boot 4 / Spring Framework 7.0.9+ (CL-080).",
+    "expires": "2027-01-31"
+  },
+  {
+    "id": "GHSA-j9f9-w8pj-32f8",
+    "package": "org.springframework:spring-webmvc",
+    "reason": "Stream corruption with server-sent events and view fragments. The FAS uses neither; ArchitectureTest.noXsltViewsOrServerSentEvents keeps it so. Spring Framework 6.2 has no open-source fix: remove when moving to Spring Boot 4 / Spring Framework 7.0.9+ (CL-080).",
+    "expires": "2027-01-31"
+  },
+  {
+    "id": "GHSA-f72v-6w45-q472",
+    "package": "undici",
+    "reason": "undici is a dev-only dependency of jsdom (Vitest's browser environment); it is not shipped and only loads local test pages. The fix (8.12.2, 2026-10-15) is newer than the npm cooldown in frontend/.npmrc (before=2026-10-08): bump jsdom/undici once it passes, then remove this entry.",
+    "expires": "2026-11-30"
+  },
+  {
+    "id": "GHSA-xjj6-f33q-929c",
+    "package": "undici",
+    "reason": "undici is a dev-only dependency of jsdom (Vitest's browser environment); it is not shipped and only loads local test pages. The fix (8.12.2, 2026-10-15) is newer than the npm cooldown in frontend/.npmrc (before=2026-10-08): bump jsdom/undici once it passes, then remove this entry.",
+    "expires": "2026-11-30"
+  },
+  {
+    "id": "GHSA-4qv8-2p9j-2685",
+    "package": "undici",
+    "reason": "undici is a dev-only dependency of jsdom (Vitest's browser environment); it is not shipped and only loads local test pages. The fix (8.12.2, 2026-10-15) is newer than the npm cooldown in frontend/.npmrc (before=2026-10-08): bump jsdom/undici once it passes, then remove this entry.",
+    "expires": "2026-11-30"
+  }
+]

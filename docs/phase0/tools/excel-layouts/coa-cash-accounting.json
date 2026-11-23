@@ -1,0 +1,300 @@
+{
+  "DISBURSEMENT_VOUCHER": {
+    "source": "coa:Appendix 32 - DV.xlsx",
+    "merge": [
+      "A16:Q19",
+      "B24:AF24"
+    ],
+    "align": {
+      "A3": "center bottom",
+      "L9": "center center",
+      "W9": "center center",
+      "B24": "center bottom",
+      "E44": "center center",
+      "W44": "center center"
+    },
+    "wrap": [
+      "A16"
+    ],
+    "cells": {
+      "A3": "{{taxpayerName}}",
+      "AB3": "Fund Cluster : {{fundCluster}}",
+      "AB5": "Date : {{date}}",
+      "AB6": "DV No. : {{dvNo}}",
+      "L9": "{{modeCheck}}",
+      "W9": "{{modeOther}}",
+      "AA10": "{{modeOtherText}}",
+      "E11": "{{payee}}",
+      "S12": "{{tin}}",
+      "AB12": "{{orsBursNo}}",
+      "E13": "{{address}}",
+      "A16": "{{particulars}}",
+      "R16": "{{responsibilityCenter}}",
+      "W16": "{{mfoPap}}",
+      "AB16": "{{grossAmount}}",
+      "A20": "Less: taxes withheld",
+      "AB20": "{{taxAmount}}",
+      "A21": "Less: penalties",
+      "AB21": "{{penaltyAmount}}",
+      "AB22": "{{netAmount}}",
+      "B24": "{{submittedBy}}",
+      "E44": "{{checkedBy}}",
+      "E48": "{{checkedOn}}",
+      "W44": "{{approvedBy}}",
+      "W48": "{{approvedOn}}",
+      "E51": "{{checkNo}}",
+      "N51": "Date : {{paymentDate}}",
+      "S51": "Bank Name & Account Number: {{bankAccount}}",
+      "AE50": "{{jevNo}}"
+    },
+    "lists": [
+      {
+        "name": "entries",
+        "row": 31,
+        "deleteRows": [
+          32,
+          32
+        ],
+        "columns": {
+          "A": "accountTitle",
+          "S": "accountCode",
+          "X": "debit",
+          "AC": "credit"
+        }
+      }
+    ]
+  },
+  "JOURNAL_ENTRY_VOUCHER": {
+    "source": "coa:Appendix 36 - JEV.xlsx",
+    "align": {
+      "A49": "center bottom",
+      "E49": "center bottom"
+    },
+    "cells": {
+      "I4": "JEV No.: {{jevNo}}",
+      "A6": "Entity Name : {{taxpayerName}}",
+      "B6": "",
+      "I6": "Date : {{date}}",
+      "A7": "Fund Cluster : {{fundCluster}}",
+      "B7": "",
+      "B44": "{{particulars}}",
+      "G45": "{{totalDebit}}",
+      "J45": "{{totalCredit}}",
+      "A49": "{{preparedBy}}",
+      "E49": "{{approvedBy}}"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 13,
+        "columns": {
+          "A": "responsibilityCenter",
+          "B": "accountTitle",
+          "E": "accountCode",
+          "G": "debit",
+          "J": "credit"
+        }
+      }
+    ]
+  },
+  "REPORT_OF_CHECKS_ISSUED": {
+    "source": "coa:Appendix 35 - RCI.xlsx",
+    "sheet": "RCIRevised",
+    "align": {
+      "B34": "center bottom"
+    },
+    "cells": {
+      "A1": "",
+      "B5": "Period Covered: {{period}}",
+      "B8": "Entity Name : {{taxpayerName}}",
+      "B9": "Fund Cluster : {{fundCluster}}",
+      "J9": "Report No.: {{reportNo}}",
+      "B10": "Bank Name/Account No. : {{bankName}} {{bankAccount}}",
+      "I29": "Total",
+      "J29": "{{total}}",
+      "B34": "{{preparedBy}}",
+      "I36": "{{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 14,
+        "columns": {
+          "B": "date",
+          "C": "checkNo",
+          "D": "dvNo",
+          "G": "payee",
+          "I": "particulars",
+          "J": "amount"
+        }
+      }
+    ]
+  },
+  "REPORT_OF_COLLECTIONS": {
+    "source": "coa:Appendix 26 - RCD Form.xlsx",
+    "align": {
+      "G42": "center bottom"
+    },
+    "cells": {
+      "A1": "",
+      "B6": "{{period}}",
+      "B7": "Entity Name : {{taxpayerName}}",
+      "B8": "Fund Cluster : {{fundCluster}}",
+      "J22": "{{collected}}",
+      "H26": "{{collected}}",
+      "H27": "{{deposited}}",
+      "H30": "{{undeposited}}",
+      "G42": "{{preparedBy}}"
+    },
+    "lists": [
+      {
+        "name": "receipts",
+        "row": 14,
+        "columns": {
+          "B": "date",
+          "C": "orNo",
+          "F": "payor",
+          "G": "nature",
+          "J": "amount"
+        }
+      },
+      {
+        "name": "deposits",
+        "row": 28,
+        "deleteRows": [
+          29,
+          29
+        ],
+        "columns": {
+          "D": "date",
+          "F": "depositNo",
+          "G": "bankAccount",
+          "H": "amount"
+        }
+      }
+    ]
+  },
+  "LIQUIDATION_REPORT": {
+    "source": "coa:Appendix 44 - LR.xlsx",
+    "align": {
+      "A42": "center bottom",
+      "C42": "center bottom"
+    },
+    "cells": {
+      "C5": "Date: {{lrDate}}",
+      "A7": "Entity Name : {{taxpayerName}}",
+      "A8": "Fund Cluster : {{fundCluster}}",
+      "C8": "{{responsibilityCenter}}",
+      "A34": "Purpose: {{purpose}}",
+      "C35": "{{totalExpenses}}",
+      "A36": "AMOUNT OF CASH ADVANCE PER DV NO. {{caNo}} DTD. {{caDate}}",
+      "C36": "{{advanceAmount}}",
+      "A37": "AMOUNT REFUNDED PER OR NO. {{refundReference}}",
+      "C37": "{{refund}}",
+      "C38": "{{balance}}",
+      "A42": "{{employeeName}}",
+      "C42": "{{approvedBy}}",
+      "A47": "Date: {{lrDate}}",
+      "C47": "Date: {{approvedOn}}"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 12,
+        "columns": {
+          "A": "description",
+          "C": "amount"
+        }
+      }
+    ],
+    "wrap": [
+      "A36",
+      "A37"
+    ]
+  },
+  "PETTY_CASH_VOUCHER": {
+    "source": "coa:Appendix 48 - PCV.xlsx",
+    "align": {
+      "E30": "center bottom",
+      "A36": "center bottom",
+      "A41": "center bottom"
+    },
+    "wrap": [
+      "A15"
+    ],
+    "cells": {
+      "F3": "No. : {{pcvNo}}",
+      "A5": "Entity Name : {{taxpayerName}}",
+      "F5": "Date : {{date}}",
+      "A6": "Fund Cluster: {{fundCluster}}",
+      "A8": "Payee/Office : {{payee}}",
+      "A15": "{{purpose}}",
+      "C15": "{{amount}}",
+      "A17": "Account: {{accountCode}}",
+      "G15": "{{amount}}",
+      "E30": "{{custodian}}",
+      "A36": "{{custodian}}",
+      "A41": "{{payee}}"
+    }
+  },
+  "PAID_PETTY_CASH_VOUCHERS": {
+    "source": "coa:Appendix 49 - RPPCV.xlsx",
+    "align": {
+      "B37": "center bottom"
+    },
+    "cells": {
+      "A5": "Period Covered: {{period}}",
+      "A8": "Entity Name: {{taxpayerName}}",
+      "A9": "Fund Cluster: {{fundCluster}}",
+      "C32": "Total",
+      "E32": "{{total}}",
+      "B37": "{{custodian}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 13,
+        "columns": {
+          "A": "date",
+          "B": "pcvNo",
+          "C": "purpose",
+          "E": "amount"
+        }
+      }
+    ]
+  },
+  "ACCOUNTABLE_FORMS": {
+    "source": "coa:Appendix 67 - RAAF.xlsx",
+    "align": {
+      "B52": "center bottom"
+    },
+    "cells": {
+      "A1": "",
+      "B5": "{{period}}",
+      "B8": "Entity Name : {{taxpayerName}}",
+      "B52": "{{preparedBy}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 30,
+        "columns": {
+          "B": "form",
+          "D": "bankAccount",
+          "F": "beginningQty",
+          "G": "beginningFrom",
+          "H": "beginningTo",
+          "I": "receivedQty",
+          "J": "receivedFrom",
+          "K": "receivedTo",
+          "L": "issuedQty",
+          "M": "issuedFrom",
+          "N": "issuedTo",
+          "O": "endingQty",
+          "P": "endingFrom",
+          "Q": "endingTo"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; width: 190mm; margin: 0 auto; }
+  .f table { width: 100%; border-collapse: collapse; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 5px; }
+  .f th { text-align: center; } .f .r { text-align: right; } .f .c { text-align: center; } .f .nb td { border: none; }
+  .f .title { font-size: 15px; font-weight: bold; text-align: center; letter-spacing: 1px; }
+  .f .sig { height: 34px; vertical-align: bottom; text-align: center; }
+  .f .note { font-size: 8px; color: #444; margin-top: 4px; }
+</style>
+<div class="f">
+  <div style="text-align: center; font-weight: bold">PHILIPPINE CHARITY SWEEPSTAKES OFFICE</div>
+  <div class="title">TRANSMITTAL SLIP</div>
+  <table class="nb" style="margin: 6px 0">
+    <tr><td>To: <b>{{to}}</b></td><td class="r">Date: <b>{{slipDate}}</b></td></tr>
+    <tr><td>From: <b>Accounting Department</b></td><td class="r">Purpose: <b>{{purpose}}</b></td></tr>
+  </table>
+  <table>
+    <tr><th style="width: 5%">No.</th><th style="width: 22%">DV No.</th><th style="width: 11%">Date</th><th style="width: 22%">Payee</th><th>Particulars</th><th style="width: 13%">Amount</th></tr>
+    {{#items}}<tr><td class="c">{{no}}</td><td>{{dvNo}}</td><td class="c">{{date}}</td><td>{{payee}}</td><td>{{particulars}}</td><td class="r">{{amount}}</td></tr>{{/items}}
+    <tr><th colspan="5" class="r">{{count}} voucher(s), total</th><th class="r">{{total}}</th></tr>
+  </table>
+  <table style="margin-top: 10px">
+    <tr><td style="width: 50%">Transmitted by:<div class="sig"><b>{{preparedBy}}</b><br>Signature over printed name · Date/Time</div></td>
+      <td>Received by:<div class="sig">______________________________<br>Signature over printed name · Date/Time</div></td></tr>
+  </table>
+  <div class="note">Sample slip for TOR 13.15; the fields PCSO requires are to be confirmed by PCSO Accounting.</div>
+</div>

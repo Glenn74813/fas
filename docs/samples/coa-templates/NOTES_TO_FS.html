@@ -1,0 +1,33 @@
+<!-- Sample template: the notes to the financial statements of a year (PPSAS 1; GAM Vol. I ch. 19), each with its
+     schedule when it has one. PCSO approves its own format under Document templates. -->
+<style>
+  .nfs { font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11pt; color: #000; width: 180mm; margin: 0 auto; }
+  .nfs .copy { text-align: right; font: 7pt Arial, sans-serif; }
+  .nfs h1 { font-size: 12pt; text-align: center; margin: 0; text-transform: uppercase; }
+  .nfs .sub { text-align: center; margin: 2pt 0 12pt; }
+  .nfs h3 { font-size: 11pt; margin: 12pt 0 4pt; }
+  .nfs p { text-align: justify; margin: 0 0 6pt; }
+  .nfs .draft { font: 8pt Arial, sans-serif; color: #555; font-weight: normal; }
+  .nfs table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 9pt; }
+  .nfs th { border-bottom: 1px solid #000; text-align: right; padding: 2pt 3pt; font-weight: bold; }
+  .nfs th:first-child, .nfs td:first-child { text-align: left; }
+  .nfs td { padding: 1.5pt 3pt; text-align: right; }
+  .nfs tr:last-child td { border-top: 1px solid #000; font-weight: bold; }
+</style>
+<div class="nfs">
+  <div class="copy">{{copyLabel}}{{#draft}} · INCLUDES NOTES NOT YET APPROVED{{/draft}}</div>
+  <h1>{{taxpayerName}}</h1>
+  <div class="sub"><b>NOTES TO THE FINANCIAL STATEMENTS</b><br>For the year ended {{asOf}}</div>
+  {{#notes}}
+  <h3>{{noteNo}}. {{title}} <span class="draft">{{status}}</span></h3>
+  {{#paragraphs}}<p>{{text}}</p>{{/paragraphs}}
+  {{#hasSchedule}}
+  <table>
+    {{#scheduleTitle}}<caption style="text-align:left;font-style:italic">{{scheduleTitle}}</caption>{{/scheduleTitle}}
+    <tr>{{#headings}}<th>{{label}}</th>{{/headings}}</tr>
+    {{#scheduleRows}}<tr>{{#cells}}<td>{{value}}</td>{{/cells}}</tr>{{/scheduleRows}}
+  </table>
+  {{/hasSchedule}}
+  {{/notes}}
+  {{^notes}}<p>No notes have been written for {{year}}.</p>{{/notes}}
+</div>

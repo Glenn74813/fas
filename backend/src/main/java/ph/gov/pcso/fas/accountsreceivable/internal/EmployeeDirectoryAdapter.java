@@ -41,6 +41,6 @@ class EmployeeDirectoryAdapter implements EmployeeDirectory {
     }
 
     private static EmployeeRef ref(Employee e) {
-        return new EmployeeRef(e.getId(), e.getPublicId(), e.getEmployeeNo(), e.getName(), e.getOrgUnitId(), e.getPosition(), e.active());
+        return new EmployeeRef(e.getId(), e.getPublicId(), e.getEmployeeNo(), e.getName(), e.getOrgUnitId(), e.getPosition(), e.active(), e.getEmploymentType());
     }
 }

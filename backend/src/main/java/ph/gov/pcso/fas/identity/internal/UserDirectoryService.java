@@ -35,6 +35,20 @@ class UserDirectoryService implements UserDirectory, PermissionCatalog {
 
     @Override
     @Transactional(readOnly = true)
+    public List<String> rolesHolding(String permissionCode) {
+        return roles.findAllByOrderByCodeAsc().stream().filter(r -> r.isActive() && r.getPermissions().contains(permissionCode))
+                .map(Role::getName).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PermissionCatalog.Entry> all() {
+        return permissions.findAll().stream().map(p -> new PermissionCatalog.Entry(p.getCode(), p.getModule(), p.getDescription()))
+                .sorted(java.util.Comparator.comparing(PermissionCatalog.Entry::module).thenComparing(PermissionCatalog.Entry::code)).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<UserRef> find(long userId) {
         return users.findById(userId).map(UserDirectoryService::ref);
     }

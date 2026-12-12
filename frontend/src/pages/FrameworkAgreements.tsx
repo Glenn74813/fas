@@ -6,6 +6,8 @@ import type { FrameworkAgreement, PurchaseRequest, Supplier } from '../api/types
 import { ErrorAlert, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { CatalogItemField } from '../app/lookups'
 
 export const FRAMEWORK_STATUS: Record<FrameworkAgreement['status'], string> = {
   DRAFT: 'Draft', PENDING: 'Waiting for approval', ACTIVE: 'Approved', REJECTED: 'Not approved', TERMINATED: 'Ended early',
@@ -72,9 +74,9 @@ function NewAgreement({ onClose }: { onClose: () => void }) {
             <TextField size="small" label="Title" value={h.title} onChange={(e) => setH({ ...h, title: e.target.value })} sx={{ flex: 1, minWidth: 240 }} />
           </Stack>
           <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-            <TextField select size="small" label="Supplier" value={h.supplierId} onChange={(e) => setH({ ...h, supplierId: e.target.value })} sx={{ width: 260 }}>
+            <PickField size="small" label="Supplier" value={h.supplierId} onChange={(e) => setH({ ...h, supplierId: e.target.value })} sx={{ width: 260 }}>
               {(suppliers.data ?? []).map((s) => <MenuItem key={s.id} value={s.id}>{s.code} · {s.name}</MenuItem>)}
-            </TextField>
+            </PickField>
             <TextField size="small" type="date" label="From" value={h.startDate} onChange={(e) => setH({ ...h, startDate: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} sx={{ width: 170 }} />
             <TextField size="small" type="date" label="To" value={h.endDate} onChange={(e) => setH({ ...h, endDate: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} sx={{ width: 170 }} />
             <TextField size="small" label="Ceiling" value={h.ceiling} onChange={(e) => setH({ ...h, ceiling: e.target.value })} sx={{ width: 160 }} />
@@ -82,7 +84,7 @@ function NewAgreement({ onClose }: { onClose: () => void }) {
           <Typography variant="subtitle2">Items and agreed prices</Typography>
           {items.map((i, k) => (
             <Stack key={k} direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-              <TextField size="small" label="Item code" value={i.itemCode} onChange={(e) => setI(k, 'itemCode', e.target.value)} sx={{ width: 130 }} />
+              <CatalogItemField size="small" label="Item" value={i.itemCode} onChange={(e) => setI(k, 'itemCode', e.target.value)} sx={{ width: 220 }} />
               <TextField size="small" label="Description" value={i.description} onChange={(e) => setI(k, 'description', e.target.value)} sx={{ flex: 1, minWidth: 200 }} />
               <TextField size="small" label="Unit" value={i.unit} onChange={(e) => setI(k, 'unit', e.target.value)} sx={{ width: 90 }} />
               <TextField size="small" label="Unit price" value={i.unitPrice} onChange={(e) => setI(k, 'unitPrice', e.target.value)} sx={{ width: 120 }} />
@@ -138,10 +140,10 @@ function AgreementDialog({ id, onClose }: { id: string; onClose: () => void }) {
                         {f.inForce && can('proc:canvass:manage') && (
                           <TableCell>
                             <Stack direction="row" sx={{ gap: 1 }}>
-                              <TextField select size="small" label="Request line" value={picked[i.id] ?? ''} onChange={(e) => setPicked({ ...picked, [i.id]: e.target.value })} sx={{ width: 240 }}>
+                              <PickField size="small" label="Request line" value={picked[i.id] ?? ''} onChange={(e) => setPicked({ ...picked, [i.id]: e.target.value })} sx={{ width: 240 }}>
                                 {lines.map(({ pr, line }) => <MenuItem key={line.id} value={line.id}>{pr.prNo} line {line.lineNo} · {line.remaining} {line.unit}</MenuItem>)}
                                 {lines.length === 0 && <MenuItem value="" disabled>No approved line matches</MenuItem>}
-                              </TextField>
+                              </PickField>
                               <Button size="small" variant="outlined" disabled={!picked[i.id] || callOff.isPending}
                                 onClick={() => callOff.mutate({ itemId: i.id, prLineId: picked[i.id]! }, { onSuccess: () => setPicked({ ...picked, [i.id]: '' }) })}>Call off</Button>
                             </Stack>

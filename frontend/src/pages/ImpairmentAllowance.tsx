@@ -4,8 +4,10 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import type { Ref, UnitNode } from '../api/types'
 import { ErrorAlert, formatDate, today, useAction } from '../app/components'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 interface Preview {
   asOf: string; fundCode: string; buckets: { overDays: number; rate: number; receivables: number; allowance: number }[]
@@ -19,6 +21,7 @@ interface Run { id: string; asOf: string; fundCode: string; receivables: number;
  */
 export function ImpairmentAllowance() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') }).data ?? []
   const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units'), enabled: can('ar:allowance:prepare') }).data ?? []
   const [fund, setFund] = useState('OPERATING')
@@ -34,9 +37,9 @@ export function ImpairmentAllowance() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
           {funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         <TextField type="date" size="small" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
       <ErrorAlert error={preview.error} />
@@ -59,9 +62,9 @@ export function ImpairmentAllowance() {
           {can('ar:allowance:prepare') && p.adjustment !== 0 && (
             <Stack direction="row" sx={{ gap: 2, mt: 2, flexWrap: 'wrap', alignItems: 'center' }}>
               <ErrorAlert error={propose.error} />
-              <TextField select size="small" label="Recorded for office" value={office} onChange={(e) => setOffice(e.target.value)} sx={{ minWidth: 240 }}>
+              <PickField size="small" label="Recorded for office" value={office} onChange={(e) => setOffice(e.target.value)} sx={{ minWidth: 240 }}>
                 {units.map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
-              </TextField>
+              </PickField>
               <TextField size="small" label="Basis of the assessment" value={reason} onChange={(e) => setReason(e.target.value)} sx={{ minWidth: 320, flex: 1 }} />
               <Button variant="contained" disabled={propose.isPending || !office || !reason.trim()} onClick={() => propose.mutate(undefined, { onSuccess: () => setReason('') })}>
                 Submit for approval</Button>
@@ -76,7 +79,7 @@ export function ImpairmentAllowance() {
         <TableBody>
           {(runs.data ?? []).map((r) => (
             <TableRow key={r.id}>
-              <TableCell>{formatDate(r.asOf)}</TableCell><TableCell>{r.fundCode}</TableCell><TableCell align="right">{peso(r.required)}</TableCell>
+              <TableCell>{formatDate(r.asOf)}</TableCell><TableCell>{fundName(r.fundCode)}</TableCell><TableCell align="right">{peso(r.required)}</TableCell>
               <TableCell align="right">{peso(r.adjustment)}</TableCell><TableCell>{r.reason}</TableCell>
               <TableCell><Chip size="small" color={r.status === 'APPROVED' ? 'success' : r.status === 'PENDING' ? 'warning' : 'default'}
                 label={r.status === 'APPROVED' ? 'Posted' : r.status === 'PENDING' ? 'Awaiting approval' : r.status === 'REJECTED' ? 'Rejected' : 'Withdrawn'} /></TableCell>

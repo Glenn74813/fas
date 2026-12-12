@@ -150,10 +150,37 @@ class AnnualProcurementPlan {
 @Component
 class AppItemImport implements ImportType {
 
-    private final AnnualProcurementPlan app;
+    private ph.gov.pcso.fas.accounting.ChartApi chartNames;
+    private ph.gov.pcso.fas.organization.OrgDirectory orgNames;
 
-    AppItemImport(AnnualProcurementPlan app) {
+    @org.springframework.beans.factory.annotation.Autowired
+    void setNameSources(ph.gov.pcso.fas.accounting.ChartApi chartNames, ph.gov.pcso.fas.organization.OrgDirectory orgNames) {
+        this.chartNames = chartNames;
+        this.orgNames = orgNames;
+    }
+
+    /** The names beside the codes in the preview (TOR 2.1.10). */
+    @Override
+    public List<Map<String, String>> describe(List<Map<String, String>> rows) {
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Manila"));
+        var accounts = new java.util.HashMap<String, String>();
+        var offices = new java.util.HashMap<String, String>();
+        return ImportType.describeColumns(rows, Map.of("account_code", v -> accounts.computeIfAbsent(v.toUpperCase(java.util.Locale.ROOT), c -> chartNames.account(c, today).map(ph.gov.pcso.fas.accounting.ChartApi.AccountRef::name).orElse("")),
+                "org_unit_code", v -> offices.computeIfAbsent(v, c -> orgNames.unitByCodeOn(c, today).map(ph.gov.pcso.fas.organization.OrgDirectory.UnitRef::name).orElse(""))));
+    }
+
+    private final AnnualProcurementPlan app;
+    private final JdbcClient jdbc;
+
+    AppItemImport(AnnualProcurementPlan app, JdbcClient jdbc) {
         this.app = app;
+        this.jdbc = jdbc;
+    }
+
+    /** What the upload wrote, read back after commit (TOR 1.19). */
+    @Override
+    public java.util.Optional<Reconciliation> reconcile(String jobId) {
+        return java.util.Optional.of(jdbc.sql("SELECT COUNT(*), COALESCE(SUM(estimated_cost), 0) FROM procurement.app_item WHERE import_job_id = :j").param("j", java.util.UUID.fromString(jobId)).query((rs, n) -> new Reconciliation(rs.getLong(1), rs.getBigDecimal(2))).single());
     }
 
     @Override

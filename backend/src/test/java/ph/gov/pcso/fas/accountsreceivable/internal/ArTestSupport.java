@@ -23,13 +23,19 @@ public final class ArTestSupport {
     /** An active employee debtor at the org unit, paid as the given supplier-master payee. */
     public UUID employee(long actor, String no, String name, UUID orgUnit, UUID payeeSupplier) {
         return Actors.as(actor, () -> employees.saveEmployee(null, new EmployeeAdvanceService.EmployeeInput(no, name, orgUnit, "Field officer", null,
-                payeeSupplier, null, null))).id();
+                payeeSupplier, null, null, null))).id();
     }
 
     /** As {@link #employee(long, String, String, UUID, UUID)}, linked to a FAS sign-in (public ID) for self-service. */
     public UUID employee(long actor, String no, String name, UUID orgUnit, UUID payeeSupplier, UUID userId) {
         return Actors.as(actor, () -> employees.saveEmployee(null, new EmployeeAdvanceService.EmployeeInput(no, name, orgUnit, "Field officer", null,
-                payeeSupplier, null, userId))).id();
+                payeeSupplier, null, userId, null))).id();
+    }
+
+    /** An active employee of the given employment type (PLANTILLA, CONTRACT_OF_SERVICE, JOB_ORDER), with no payee. */
+    public UUID employee(long actor, String no, String name, UUID orgUnit, String position, String employmentType) {
+        return Actors.as(actor, () -> employees.saveEmployee(null, new EmployeeAdvanceService.EmployeeInput(no, name, orgUnit, position, null,
+                null, null, null, employmentType))).id();
     }
 
     /** The display name of the sign-in the employee master finds for {@code upn}. */

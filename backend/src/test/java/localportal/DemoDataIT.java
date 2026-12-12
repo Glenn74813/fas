@@ -46,6 +46,49 @@ class DemoDataIT {
     }
 
     @Test
+    void theCoaFinancialStatementsAgreeWithEachOther() {
+        var user = jdbc.sql("SELECT id FROM iam.fas_user WHERE display_name = :n").param("n", DemoContext.ALL_ROLES_USER).query(Long.class).single();
+        var coa = new ph.gov.pcso.fas.financialreporting.internal.CoaStatementsSupport(ctx);
+        int year = LocalDate.now().getYear();
+        int period = LocalDate.now().getMonthValue();
+        var sfp = Actors.as(user, () -> coa.run("COA_SFP", year, period));
+        var sci = Actors.as(user, () -> coa.run("COA_SCI", year, period));
+        var sce = Actors.as(user, () -> coa.run("COA_SCE", year, period));
+        var scf = Actors.as(user, () -> coa.run("COA_SCF", year, period));
+        assertThat(sfp.get("TOTAL ASSETS")).as("the statement of financial position balances").isEqualByComparingTo(sfp.get("TOTAL LIABILITIES AND EQUITY"));
+        assertThat(sfp.get("TOTAL ASSETS")).isPositive();
+        assertThat(sce.get("Balance at the end of the period")).as("equity agrees").isEqualByComparingTo(sfp.get("TOTAL EQUITY"));
+        assertThat(sce.get("Net income/(loss) for the period")).as("net income agrees").isEqualByComparingTo(sci.get("NET INCOME/(LOSS)"));
+        assertThat(scf.get("CASH AND CASH EQUIVALENTS, END OF THE PERIOD")).as("cash agrees").isEqualByComparingTo(sfp.get("Cash and cash equivalents"));
+        assertThat(sfp.get("#unmapped")).as("every account is on a line").isZero();
+        assertThat(sci.get("#unmapped")).isZero();
+        assertThat(scf.get("#unmapped")).isZero();
+        // PFRS demo: income tax shown on its own line; the minimum corporate income tax is due in a loss year; grant income and leave are booked
+        assertThat(sci.get("Income tax expense/(benefit)")).as("minimum corporate income tax of a loss year").isPositive();
+        assertThat(sci.get("NET INCOME/(LOSS)")).isEqualByComparingTo(sci.get("INCOME/(LOSS) BEFORE INCOME TAX").subtract(sci.get("Income tax expense/(benefit)")));
+        assertThat(sfp.get("Deferred tax assets")).as("not recognised while recovery is not probable (PAS 12 ¶24)").isNull();
+        assertThat(sfp.get("Provisions")).as("accrued leave").isPositive();
+        assertThat(sfp.get("Deferred credits/unearned income")).as("the unearned part of the grant").isGreaterThanOrEqualTo(new java.math.BigDecimal("900000"));
+    }
+
+    @Test
+    void reportsRunBySectorRegionAndBranch() {
+        // TOR 1.2: the agents of the NCR branch are under the Branch Operations Sector by placement, and under the NCR region by structure
+        var dims = ctx.getBean(ph.gov.pcso.fas.organization.ReportingDimensions.class);
+        java.util.function.Function<String, java.util.UUID> unit = code -> jdbc.sql("SELECT public_id FROM org.org_unit WHERE code = :c").param("c", code)
+                .query(java.util.UUID.class).single();
+        long branch = jdbc.sql("SELECT id FROM org.org_unit WHERE code = 'NCR-01'").query(Long.class).single();
+        assertThat(dims.filter(unit.apply("SEC-BO")).unitIds()).contains(branch);
+        assertThat(dims.filter(unit.apply("NCR")).unitIds()).contains(branch);
+        assertThat(dims.filter(unit.apply("SEC-CS")).unitIds()).doesNotContain(branch);
+        assertThat(dims.filter(unit.apply("SEC-CS")).unitIds()).as("the head office's own records").contains(
+                jdbc.sql("SELECT id FROM org.org_unit WHERE code = 'HO'").query(Long.class).single());
+        // the ad hoc builder's office view carries each dimension's name
+        assertThat(jdbc.sql("SELECT sector_name FROM org.v_unit WHERE code = 'NCR-01'").query(String.class).single()).isEqualTo("Branch Operations Sector (demo)");
+        assertThat(jdbc.sql("SELECT sector_name FROM org.v_unit WHERE code = 'HO-FIN'").query(String.class).single()).isEqualTo("Corporate Services Sector (demo)");
+    }
+
+    @Test
     void everyCoaSupplyAndPropertyReportPrintsFromTheDemoData() {
         var period = LocalDate.now().withDayOfYear(1) + ":" + LocalDate.now().plusDays(1);
         var asOf = LocalDate.now().toString();
@@ -65,7 +108,7 @@ class DemoDataIT {
         reports.put("IIRUSP", new Object[] {asOf, Map.of()});
         for (var t : new String[] {"AVAILABLE_SUPPLIES", "STOCK_MOVEMENTS", "IAR_MONITORING", "RIS_MONITORING", "INVENTORY_COUNTS", "WASTE_MATERIALS_REPORT", "RLSDDP", "RLSDDSP",
             "RSPI", "REGSPI", "PAR_REGISTER", "ICS_REGISTER", "PROPERTY_TRANSACTIONS", "RTA_REGISTER", "DISPOSAL_REGISTER", "RLSDDP_REGISTER", "PROPERTY_COUNTS",
-            "PO_SUMMARY"}) {
+            "PO_SUMMARY", "GATE_PASS_REGISTER"}) {
             reports.put(t, new Object[] {period, Map.of()});
         }
         reports.put("SEMI_EXPENDABLE_PROPERTY_CARD", new Object[] {period, Map.of("classCode", semiClass)});
@@ -87,6 +130,11 @@ class DemoDataIT {
             reports.put(t, new Object[] {period, Map.of()});
         }
         reports.put("BOOK_INVENTORY", new Object[] {asOf, Map.of()});
+        // the COA books (TOR 1.16): the cash journals and the subsidiary ledger of the agents' receivable
+        for (var t : new String[] {"BOOK_CASH_RECEIPTS_JOURNAL", "BOOK_CASH_DISBURSEMENTS_JOURNAL", "BOOK_CHECK_DISBURSEMENTS_JOURNAL"}) {
+            reports.put(t, new Object[] {period, Map.of()});
+        }
+        reports.put("BOOK_SUBSIDIARY_LEDGER", new Object[] {period, Map.of("type", "SUPPLIER")});
         reports.put("AUDIT_TRAIL", new Object[] {today + ":" + today, Map.of("module", "billing")});
         reports.put("BIR_INVOICE", new Object[] {one("SELECT TOP 1 public_id FROM bill.e_document WHERE kind = 'E_INVOICE' AND status = 'ISSUED' ORDER BY id"),
             Map.of()});
@@ -97,6 +145,10 @@ class DemoDataIT {
             Map.of()});
         reports.put("BIR_2307", new Object[] {one("SELECT TOP 1 public_id FROM sup.supplier WHERE code = 'SUP-0001'") + ":" + LocalDate.now().getYear() + quarter,
             Map.of()});
+        reports.put("COS_UNDERTAKING", new Object[] {one("SELECT TOP 1 public_id FROM ar.employee WHERE employment_type = 'CONTRACT_OF_SERVICE' ORDER BY id"),
+            Map.of("asOf", asOf)});
+        reports.put("USER_MASTER_LIST", new Object[] {asOf, Map.of()});
+        reports.put("CNAS", new Object[] {one("SELECT TOP 1 public_id FROM procurement.cnas ORDER BY id"), Map.of()});
         reports.put("PROPERTY_INVENTORY_FORM", new Object[] {one("SELECT TOP 1 public_id FROM ar.employee WHERE employee_no = 'EMP-1001'"), Map.of("asOf", asOf)});
         // COA cash and check forms (GAM Vol. II, increment 55)
         var yearToDate = LocalDate.now().withDayOfYear(1) + ":" + LocalDate.now();
@@ -107,7 +159,26 @@ class DemoDataIT {
         reports.put("PETTY_CASH_VOUCHER", new Object[] {one("SELECT TOP 1 public_id FROM cash.petty_cash_voucher ORDER BY id"), Map.of()});
         reports.put("PAID_PETTY_CASH_VOUCHERS", new Object[] {yearToDate, Map.of("fund", one(
                 "SELECT TOP 1 f.code FROM cash.petty_cash_fund f WHERE EXISTS (SELECT 1 FROM cash.petty_cash_voucher v WHERE v.fund_id = f.id) ORDER BY f.id"))});
+        // a cashier's receipt as an e-invoice, in the BIR format (increment 60)
+        reports.put("CASH_RECEIPT_BIR", new Object[] {one("SELECT TOP 1 r.public_id FROM cash.receipt r JOIN bill.e_delivery d ON d.doc_public_id = r.public_id "
+                + "WHERE r.status = 'ISSUED' ORDER BY r.id"), Map.of()});
+        // the deposit slip with its bills and coins and the bank's validation, and a cashier's closing count (increment 86)
+        reports.put("DEPOSIT_SLIP", new Object[] {one("SELECT TOP 1 d.public_id FROM cash.deposit d WHERE EXISTS (SELECT 1 FROM cash.deposit_denomination x "
+                + "WHERE x.deposit_id = d.id) ORDER BY d.id"), Map.of()});
+        reports.put("CASHIER_CASH_COUNT", new Object[] {one("SELECT TOP 1 public_id FROM cash.cashier_session WHERE status = 'CLOSED' ORDER BY id"), Map.of()});
         reports.put("LIQUIDATION_REPORT", new Object[] {one("SELECT TOP 1 public_id FROM ar.liquidation WHERE status = 'POSTED' ORDER BY id"), Map.of()});
+        // the COA cash records and the printed check with its signatories (increment 85, TOR 10.1.6, 10.1.14)
+        var pcf = one("SELECT TOP 1 f.code FROM cash.petty_cash_fund f WHERE EXISTS (SELECT 1 FROM cash.petty_cash_voucher v WHERE v.fund_id = f.id) ORDER BY f.id");
+        reports.put("CASH_RECEIPTS_RECORD", new Object[] {yearToDate, Map.of()});
+        reports.put("CASH_DISBURSEMENTS_RECORD", new Object[] {yearToDate, Map.of("book", pcf)});
+        reports.put("REPORT_OF_CASH_DISBURSEMENTS", new Object[] {yearToDate, Map.of()});
+        reports.put("PETTY_CASH_FUND_RECORD", new Object[] {yearToDate, Map.of("fund", pcf)});
+        reports.put("CHECK_DISBURSEMENTS_RECORD", new Object[] {yearToDate, Map.of("bank", "HO-DSB-01")});
+        // increment 110 (TOR 15.7, 15.12): the printed stale list and a report of checks disbursed
+        reports.put("STALE_CHECKS_LIST", new Object[] {"today", Map.of("bank", "HO-DSB-01")});
+        reports.put("CHECKS_DISBURSED_REPORT", new Object[] {one("SELECT TOP 1 public_id FROM chk.disbursement_report ORDER BY id"), Map.of()});
+        reports.put("CHECK", new Object[] {one("SELECT TOP 1 c.public_id FROM chk.[check] c JOIN iam.fas_user u ON u.id = c.signed2_by "
+                + "WHERE u.display_name = 'Rosa Principal Signatory' ORDER BY c.id"), Map.of()});
 
         var user = jdbc.sql("SELECT id FROM iam.fas_user WHERE display_name = :n").param("n", DemoContext.ALL_ROLES_USER).query(Long.class).single();
         var failures = new TreeMap<String, String>();
@@ -127,10 +198,20 @@ class DemoDataIT {
             }
         });
         assertThat(failures).isEmpty();
-        assertThat(reports).hasSize(58);
+        // At least the reports present when last checked; every printable type above is also checked to print without error.
+        assertThat(reports).hasSizeGreaterThanOrEqualTo(75);
+        assertThat(printed.get("DEPOSIT_SLIP")).contains("DEPOSIT SLIP").contains("VAL-DEMO-8601").contains("Demo Kiosk Lessee C").contains("12,350.50");
+        assertThat(printed.get("CASHIER_CASH_COUNT")).contains("CASH COUNT").contains("Shortage").contains("Leo Cashier").contains("Charged to the cashier as a receivable");
+        assertThat(printed.get("CASH_RECEIPT_BIR")).contains("INVOICE").contains("PTI-DEMO-0000").contains("data:image/png;base64,").contains("/e-invoice/");
+        assertThat(printed.get("BIR_INVOICE")).contains("Permit to Issue Electronic Invoices").contains("data:image/png;base64,");
+        // the three reports of PCSO's set added in increment 59
+        assertThat(printed.get("GATE_PASS_REGISTER")).contains("GATE PASSES ISSUED").contains("GP-").contains("Overdue");
+        assertThat(printed.get("COS_UNDERTAKING")).contains("LETTER OF UNDERTAKING").contains("Nina Castillo").contains("Office chair, mesh back (demo)");
+        assertThat(printed.get("CNAS")).contains("CERTIFICATE OF NON-AVAILABILITY OF STOCK").contains("CNAS-").contains("APR-");
+        assertThat(printed.get("USER_MASTER_LIST")).contains("USER MASTER LIST").contains("Pat Property Officer").contains("Property Officer").doesNotContain("{{");
         // BIR: every book shows the taxpayer, TIN and software; invoices carry the Acknowledgment Certificate; 2306 has the final tax
         for (var t : new String[] {"BOOK_GENERAL_JOURNAL", "BOOK_SALES_JOURNAL", "BOOK_PURCHASE_JOURNAL", "BOOK_INVENTORY", "AUDIT_TRAIL"}) {
-            assertThat(printed.get(t)).as(t).contains("Philippine Charity Sweepstakes Office (demo details)").contains("VAT REG TIN 000-000-000-00000 (demo)")
+            assertThat(printed.get(t)).as(t).contains("Philippine Charity Sweepstakes Office").contains("VAT REG TIN 000-000-000-00000 (demo)")
                     .contains("PCSO Financial Accounting System (FAS)");
         }
         assertThat(printed.get("BIR_INVOICE")).contains("AC-DEMO-0000-000000").contains("VALID FOR FIVE (5) YEARS");
@@ -138,8 +219,20 @@ class DemoDataIT {
         assertThat(printed.get("BIR_2306")).contains("Demo Realty Lessor Inc.").contains("4,000.00").contains("WF-DEMO");
         assertThat(printed.get("BIR_2307")).doesNotContain("WF-DEMO").contains("data:image/png;base64,");
         assertThat(printed.get("BOOK_SALES_JOURNAL")).contains("Credit note on bill");
+        // the cash journals hold the demo's receipts and deposits, cash and bank payments, and checks, with the recapitulation
+        for (var t : new String[][] {{"BOOK_CASH_RECEIPTS_JOURNAL", "CASH  RECEIPTS  JOURNAL"}, {"BOOK_CASH_DISBURSEMENTS_JOURNAL", "CASH  DISBURSEMENTS  JOURNAL"},
+            {"BOOK_CHECK_DISBURSEMENTS_JOURNAL", "CHECK DISBURSEMENTS JOURNAL"}}) {
+            assertThat(printed.get(t[0])).as(t[0]).contains(t[1]).contains("JEV-").contains("Recapitulation").contains("Philippine Charity Sweepstakes Office")
+                    .doesNotContain("{{");
+        }
+        assertThat(printed.get("BOOK_CHECK_DISBURSEMENTS_JOURNAL")).contains("DV-");
+        assertThat(printed.get("BOOK_SUBSIDIARY_LEDGER")).contains("SUBSIDIARY LEDGER").contains("Balance brought forward").contains("SUP-").doesNotContain("{{");
         assertThat(printed.get("REPORT_OF_CHECKS_ISSUED")).contains("REPORT OF CHECKS ISSUED").contains("DV-");
         assertThat(printed.get("REPORT_OF_COLLECTIONS")).contains("REPORT OF COLLECTIONS AND DEPOSITS").contains("AR-");
+        assertThat(printed.get("CHECK_DISBURSEMENTS_RECORD")).contains("Balance brought forward").contains("DV-").contains("HO-DSB-01");
+        assertThat(printed.get("STALE_CHECKS_LIST")).contains("LIST OF STALE CHECKS").contains("Placeholder layout").contains("Form FAS-CHK-S01");
+        assertThat(printed.get("CHECKS_DISBURSED_REPORT")).contains("REPORT OF CHECKS DISBURSED").contains("RCDISB-").contains("Ben Accountant");
+        assertThat(printed.get("CHECK")).contains("Quin Countersignatory").contains("Rosa Principal Signatory");
         assertThat(printed.get("LIQUIDATION_REPORT")).contains("TOTAL AMOUNT SPENT").contains("CA-");
         var csv = Actors.as(user, () -> ph.gov.pcso.fas.documents.internal.DocumentExports.csv(ctx, "BOOK_GENERAL_JOURNAL", period, Map.of()));
         assertThat(csv).contains("TIN,VAT REG TIN 000-000-000-00000 (demo)").contains("date,reference,explanation,accountTitle,accountCode,debit,credit");
@@ -175,9 +268,14 @@ class DemoDataIT {
             }
         });
         assertThat(excelFailures).isEmpty();
-        assertThat(excel).hasSize(45);
+        assertThat(excel).hasSize(61);
         assertThat(excel.get("REPORT_OF_CHECKS_ISSUED")).contains("REPORT OF CHECKS ISSUED ").anyMatch(t -> t.startsWith("Bank Name/Account No. : ") && t.length() > 26);
-        assertThat(excel.get("RPCPPE")).contains("Appendix 73", "REPORT ON THE PHYSICAL COUNT OF PROPERTY, PLANT AND EQUIPMENT");
+        assertThat(excel.get("RPCPPE")).contains("REPORT ON THE PHYSICAL COUNT OF PROPERTY, PLANT AND EQUIPMENT").anyMatch(t -> t.trim().equals("Appendix 73"))
+                .anyMatch(t -> t.startsWith("For which ") && t.contains("is accountable, having assumed such accountability on"));
+        assertThat(excel.get("RPCSP")).contains("Annex A.8", "Witnessed by:");
+        assertThat(excel.get("RLSDDP")).contains("Notary Public").anyMatch(t -> t.startsWith("Government Issued ID"));
+        assertThat(excel.get("INVENTORY_CUSTODIAN_SLIP")).contains("Annex A.3", "Position/Office");
+        assertThat(excel.get("SEMI_EXPENDABLE_LEDGER_CARD")).contains("Annex A.2", "Adjusted \nCost");
         assertThat(excel.get("PAR_REGISTER")).contains(DemoContext.ALL_ROLES_USER).anyMatch(t -> t.startsWith("Entity Name: Philippine Charity Sweepstakes Office"));
         assertThat(excel.get("PROPERTY_TRANSFER_REPORT")).anyMatch(t -> t.startsWith("PTR No. :") && !t.endsWith(":  "));
     }

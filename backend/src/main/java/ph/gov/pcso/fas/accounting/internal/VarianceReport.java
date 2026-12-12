@@ -34,14 +34,23 @@ class VarianceReport {
 
     private final JdbcClient jdbc;
     private final AccessGuard access;
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
 
-    VarianceReport(JdbcClient jdbc, AccessGuard access) {
+    VarianceReport(JdbcClient jdbc, AccessGuard access, ph.gov.pcso.fas.organization.ReportingDimensions dimensions) {
         this.jdbc = jdbc;
         this.access = access;
+        this.dimensions = dimensions;
     }
 
+    /** {@code dimension}: the offices under a unit of a reporting dimension (TOR 2.1.6), as the structure stood on {@code to} or stands now. */
     record Query(LocalDate from, LocalDate to, String basis, LocalDate compareFrom, LocalDate compareTo, String measure, String fundCode,
-            String accountCode, String accountType, BigDecimal minAmount, BigDecimal minPercent, boolean onlyFlagged) {
+            String accountCode, String accountType, BigDecimal minAmount, BigDecimal minPercent, boolean onlyFlagged,
+            ph.gov.pcso.fas.organization.ReportingDimensions.By dimension) {
+
+        Query(LocalDate from, LocalDate to, String basis, LocalDate compareFrom, LocalDate compareTo, String measure, String fundCode,
+                String accountCode, String accountType, BigDecimal minAmount, BigDecimal minPercent, boolean onlyFlagged) {
+            this(from, to, basis, compareFrom, compareTo, measure, fundCode, accountCode, accountType, minAmount, minPercent, onlyFlagged, null);
+        }
     }
 
     record Row(String accountCode, String accountName, String accountType, BigDecimal current, BigDecimal comparison, BigDecimal variance,
@@ -52,7 +61,7 @@ class VarianceReport {
     }
 
     record Report(LocalDate from, LocalDate to, LocalDate compareFrom, LocalDate compareTo, String basis, String measure, String fundCode,
-            String accountCode, List<Row> rows, List<TypeTotal> totals, int flaggedCount) {
+            String accountCode, List<Row> rows, List<TypeTotal> totals, int flaggedCount, String coverage) {
     }
 
     @Transactional(readOnly = true)
@@ -84,6 +93,9 @@ class VarianceReport {
         var params = new HashMap<String, Object>();
         params.put("fund", new SqlParameterValue(Types.NVARCHAR, fund));
         params.put("type", new SqlParameterValue(Types.NVARCHAR, type));
+        var by = dimensions.filter(q.dimension(), q.to());
+        params.put("allUnits", by.sqlAll());
+        params.put("units", by.sqlUnits());
         String current;
         String compared;
         String range;
@@ -113,6 +125,7 @@ class VarianceReport {
                 OUTER APPLY (SELECT TOP 1 av.name FROM acct.account_version av WHERE av.account_id = a.id ORDER BY av.valid_from DESC) an
                 WHERE j.status IN ('POSTED', 'REVERSED') AND %s
                   AND (:fund IS NULL OR l.fund_code = :fund) AND (:type IS NULL OR a.account_type = :type)
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
                   AND NOT EXISTS (SELECT 1 FROM acct.posting_link pl WHERE pl.journal_id = j.id AND pl.source_type = 'YEAR_END')
                 GROUP BY a.code, an.name, a.account_type
                 ORDER BY a.code
@@ -159,7 +172,7 @@ class VarianceReport {
                 totals.add(new TypeTotal(t, s[0], s[1], v, percent(v, s[1])));
             }
         }
-        return new Report(q.from(), q.to(), cmp[0], cmp[1], basis, measure, fund, root, rows, totals, flaggedCount);
+        return new Report(q.from(), q.to(), cmp[0], cmp[1], basis, measure, fund, root, rows, totals, flaggedCount, by.label());
     }
 
     /**

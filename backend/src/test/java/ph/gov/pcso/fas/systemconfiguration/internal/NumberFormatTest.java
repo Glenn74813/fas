@@ -26,6 +26,18 @@ class NumberFormatTest {
     }
 
     @Test
+    void aMonthlySeriesShowsItsYearAndMonth() {
+        assertThat(NumberFormat.validate("JEV-{FUNDPREFIX}-{BOOK}-{YYYY}-{MM}-{SEQ:4}", Set.of("FUNDPREFIX", "BOOK"), true, true)).isEmpty();
+        assertThat(NumberFormat.validate("JEV-{BOOK}-{YYYY}-{SEQ:4}", Set.of("BOOK"), true, true)).anyMatch(p -> p.contains("{MM}"));
+        assertThat(NumberFormat.validate("JEV-{BOOK}-{MM}-{SEQ:4}", Set.of("BOOK"), true, true)).anyMatch(p -> p.contains("monthly"));
+        assertThat(NumberFormat.render("JEV-{FUNDPREFIX}-{BOOK}-{YYYY}-{MM}-{SEQ:4}", 1, Map.of("FUNDPREFIX", "CF", "BOOK", "GJ"), D))
+                .isEqualTo("JEV-CF-GJ-2027-03-0001");
+        // a dimension with "_" (e.g. ORG_UNIT) is a token like any other
+        assertThat(NumberFormat.validate("AR-{ORG_UNIT}-{CASHIER}-{YYYY}-{SEQ:5}", Set.of("ORG_UNIT", "CASHIER"), true)).isEmpty();
+        assertThat(NumberFormat.render("AR-{ORG_UNIT}-{CASHIER}-{YYYY}-{SEQ:5}", 3, Map.of("ORG_UNIT", "HO", "CASHIER", "C01"), D)).isEqualTo("AR-HO-C01-2027-00003");
+    }
+
+    @Test
     void sequenceOverflowIsAnErrorNotATruncation() {
         assertThatThrownBy(() -> NumberFormat.render("X{SEQ:2}", 100, Map.of(), D)).isInstanceOf(IllegalStateException.class);
     }

@@ -44,6 +44,366 @@ Created in `V6_4__adhoc_reports.sql`.
 
 - unique: uq_arv_version (report_id, version_no)
 
+## rpt.adhoc_schedule
+
+A user's schedule for a saved ad hoc report (their own or one shared with them): how often it runs and the dates it covers each time. It runs as that user, so it shows only the records the user may read on the day it runs.
+
+Created in `V10_1__scheduled_adhoc_reports.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `report_id` | bigint | no | FK → `rpt.adhoc_report.id` |  |
+| `user_id` | bigint | no | FK → `iam.fas_user.id` | runs as, and is told |
+| `frequency` | nvarchar(12) | no |  | Allowed values: DAILY, MONTHLY, QUARTERLY, SEMI_ANNUAL, WEEKLY, YEARLY |
+| `date_range` | nvarchar(20) | no |  | Allowed values: MONTH_TO_DATE, PREVIOUS_DAY, PREVIOUS_HALF, PREVIOUS_MONTH, PREVIOUS_QUARTER, PREVIOUS_WEEK, PREVIOUS_YEAR, YEAR_TO_DATE |
+| `next_run_on` | date | no |  | the business date of the next run |
+| `active` | bit | no |  |  |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `last_run_at` | datetime2(3) | yes |  | Time of last run. |
+| `last_error` | nvarchar(500) | yes |  | why the last run failed (e.g. the user lost access), if it did |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_adhoc_schedule_public (public_id)
+- check ck_adhoc_schedule_frequency: `([frequency]='YEARLY' OR [frequency]='SEMI_ANNUAL' OR [frequency]='QUARTERLY' OR [frequency]='MONTHLY' OR [frequency]='WEEKLY' OR [frequency]='DAILY')`
+- check ck_adhoc_schedule_range: `([date_range]='YEAR_TO_DATE' OR [date_range]='MONTH_TO_DATE' OR [date_range]='PREVIOUS_YEAR' OR [date_range]='PREVIOUS_HALF' OR [date_range]='PREVIOUS_QUARTER' OR [date_range]='PREVIOUS_MONTH' OR [date_range]='PREVIOUS_WEEK' OR [date_range]='PREVIOUS_DAY')`
+- index ix_adhoc_schedule_due (next_run_on) filtered
+- index unique index: uq_adhoc_schedule_user (report_id, user_id) filtered
+
+## rpt.adhoc_schedule_output
+
+One scheduled run's result as a CSV file (UTF-8), kept for its user to download.
+
+Created in `V10_1__scheduled_adhoc_reports.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `schedule_id` | bigint | no | FK → `rpt.adhoc_schedule.id` |  |
+| `run_at` | datetime2(3) | no |  | Time of run. |
+| `range_from` | date | no |  |  |
+| `range_to` | date | no |  |  |
+| `file_name` | nvarchar(200) | no |  |  |
+| `content` | nvarchar(max) | no |  |  |
+| `row_count` | int | no |  |  |
+| `truncated` | bit | no |  | only the export limit's rows were kept |
+
+- unique: uq_adhoc_schedule_output_public (public_id)
+- index ix_adhoc_output_schedule (schedule_id, run_at)
+
+## rpt.cash_forecast_assumption
+
+15.16: one assumption of a scenario: a recurring receipt or payment of a fund, a yearly amount for the first year it applies, growing (or falling) by a rate each later year, spread evenly over the months of the years it covers.
+
+Created in `V11_1__cash_position_forecast_scenarios.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `scenario_id` | bigint | no | FK → `rpt.cash_forecast_scenario.id` | the scenario |
+| `line_no` | int | no |  | order on the scenario |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | the fund it applies to |
+| `direction` | nvarchar(3) | no |  | receipt or payment; Allowed values: IN, OUT |
+| `category` | nvarchar(120) | no |  | what it is, e.g. "Lotto sales share", "Prize payments", "Salaries" |
+| `basis` | nvarchar(500) | yes |  | where the figure comes from |
+| `annual_amount` | decimal(19,4) | no |  | pesos a year in from_year |
+| `growth_pct` | decimal(9,4) | no |  | default `((0))` |
+| `from_year` | int | no |  | first calendar year it applies |
+| `to_year` | int | no |  | last calendar year it applies |
+
+- unique: uq_cash_forecast_assumption (scenario_id, line_no)
+- check ck_cash_forecast_assumption_amount: `([annual_amount]>=(0))`
+- check ck_cash_forecast_assumption_dir: `([direction]='OUT' OR [direction]='IN')`
+- check ck_cash_forecast_assumption_growth: `([growth_pct]>=(-100) AND [growth_pct]<=(1000))`
+- check ck_cash_forecast_assumption_years: `([from_year]>=(2000) AND [from_year]<=(2200) AND [to_year]>=[from_year] AND ([to_year]-[from_year])<(10))`
+
+## rpt.cash_forecast_baseline
+
+15.16: a forecast saved as a baseline (what was expected, period by period and fund by fund, on the day it was run), so the actual receipts and payments posted later can be compared with it.
+
+Created in `V11_1__cash_position_forecast_scenarios.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `name` | nvarchar(120) | no |  | e.g. "Forecast for 2027, as of December 2026" |
+| `scenario_id` | bigint | yes | FK → `rpt.cash_forecast_scenario.id` | the scenario used; NULL = open documents only |
+| `fund_code` | nvarchar(30) | yes | FK → `org.fund.code` | NULL = every fund |
+| `granularity` | nvarchar(8) | no |  | period length; Allowed values: MONTH, QUARTER, YEAR |
+| `as_of` | date | no |  | the day the forecast was run (its opening cash) |
+| `saved_by` | bigint | no | FK → `iam.fas_user.id` | who saved it |
+| `saved_at` | datetime2(3) | no |  | when it was saved |
+
+- unique: uq_cash_forecast_baseline_public (public_id)
+- check ck_cash_forecast_baseline_gran: `([granularity]='YEAR' OR [granularity]='QUARTER' OR [granularity]='MONTH')`
+
+## rpt.cash_forecast_baseline_period
+
+15.16: the figures of one period and fund of a saved baseline.
+
+Created in `V11_1__cash_position_forecast_scenarios.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `baseline_id` | bigint | no | FK → `rpt.cash_forecast_baseline.id` | the baseline |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | the fund |
+| `period_no` | int | no |  | 1 = the first period |
+| `period_from` | date | no |  | first day of the period |
+| `period_to` | date | no |  | last day of the period |
+| `opening` | decimal(19,4) | no |  | cash expected at the start |
+| `receipts` | decimal(19,4) | no |  | receipts expected in the period |
+| `payments` | decimal(19,4) | no |  | payments expected in the period |
+| `closing` | decimal(19,4) | no |  | cash expected at the end |
+
+- unique: uq_cash_forecast_baseline_period (baseline_id, fund_code, period_no)
+
+## rpt.cash_forecast_scenario
+
+15.16: a forecast scenario: a named set of assumptions for future years (recurring receipts and payments per fund, with their yearly growth) and how the open documents are expected to be settled. Prepared by one person and approved by another before it is used; an approved scenario is never changed (a new one is prepared instead).
+
+Created in `V11_1__cash_position_forecast_scenarios.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `name` | nvarchar(120) | no |  | e.g. "Base case 2027-2029" |
+| `kind` | nvarchar(12) | no |  | the case it stands for; Allowed values: BASE, OPTIMISTIC, OTHER, PESSIMISTIC |
+| `description` | nvarchar(1000) | yes |  | the basis of the assumptions (approved budget, sales projections …) |
+| `receipts_pct` | decimal(9,4) | no |  | default `((100))` |
+| `receipt_delay_days` | int | no |  | default `((0))` |
+| `payment_delay_days` | int | no |  | default `((0))` |
+| `status` | nvarchar(18) | no |  | Allowed values: APPROVED, DRAFT, PENDING_APPROVAL, REJECTED, RETIRED |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | who prepared it |
+| `prepared_at` | datetime2(3) | no |  | when it was prepared or last changed |
+| `submitted_at` | datetime2(3) | yes |  | when it was submitted for approval |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | who approved, rejected or retired it |
+| `decided_at` | datetime2(3) | yes |  | when it was decided |
+| `decision_reason` | nvarchar(1000) | yes |  | the approver's remarks |
+| `row_version` | bigint | no |  | optimistic locking |
+| `is_placeholder` | bit | no |  | default `((0))` |
+| `is_default` | bit | no |  | default `((0))` |
+| `default_from` | date | yes |  |  |
+
+- unique: uq_cash_forecast_scenario_public (public_id)
+- check ck_cash_forecast_scenario_default: `([is_default]=(0) OR [default_from] IS NOT NULL)`
+- check ck_cash_forecast_scenario_kind: `([kind]='OTHER' OR [kind]='PESSIMISTIC' OR [kind]='OPTIMISTIC' OR [kind]='BASE')`
+- check ck_cash_forecast_scenario_pdelay: `([payment_delay_days]>=(0) AND [payment_delay_days]<=(365))`
+- check ck_cash_forecast_scenario_rdelay: `([receipt_delay_days]>=(0) AND [receipt_delay_days]<=(365))`
+- check ck_cash_forecast_scenario_rpct: `([receipts_pct]>=(0) AND [receipts_pct]<=(200))`
+- check ck_cash_forecast_scenario_sod: `([decided_by] IS NULL OR [decided_by]<>[prepared_by])`
+- check ck_cash_forecast_scenario_status: `([status]='RETIRED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING_APPROVAL' OR [status]='DRAFT')`
+- index unique index: ux_cash_forecast_scenario_name (name) filtered
+
+## rpt.disclosure
+
+A disclosure recorded for a fiscal year: a provision, contingent liability or asset (PAS 37), related-party relationship and transactions (PAS 24) or event after the reporting period (PAS 10), approved by another person before it prints in the notes.
+
+Created in `V8_3__pfrs_disclosures.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `year_no` | int | no |  |  |
+| `kind` | nvarchar(30) | no |  | Allowed values: CONTINGENT_ASSET, CONTINGENT_LIABILITY, PROVISION, RELATED_PARTY, SUBSEQUENT_EVENT |
+| `title` | nvarchar(200) | no |  |  |
+| `details` | nvarchar(4000) | no |  |  |
+| `party` | nvarchar(200) | yes |  | related party |
+| `relationship` | nvarchar(200) | yes |  | related party: e.g. key management personnel, the national government |
+| `amount` | decimal(19,2) | yes |  | provision carried / estimate / transactions in the year / effect of the event |
+| `balance` | decimal(19,2) | yes |  | related party: outstanding at year end |
+| `event_date` | date | yes |  | event after the reporting period |
+| `adjusting` | bit | yes |  | event after the reporting period: adjusting (booked) or not (disclosed only) |
+| `journal_no` | nvarchar(40) | yes |  | the journal that recognised a provision or an adjusting event |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, DRAFT |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+
+- unique: uq_disclosure_public (public_id)
+- check ck_disclosure_kind: `([kind]='SUBSEQUENT_EVENT' OR [kind]='RELATED_PARTY' OR [kind]='CONTINGENT_ASSET' OR [kind]='CONTINGENT_LIABILITY' OR [kind]='PROVISION')`
+- check ck_disclosure_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_disclosure_status: `([status]='APPROVED' OR [status]='DRAFT')`
+- index ix_disclosure_year (year_no, kind)
+
+## rpt.grant_award
+
+Government grants and donations received with conditions, held as deferred income until the conditions are met (PAS 20 ¶12).
+
+Created in `V8_4__pfrs_grants_leave_tax_policies.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `grantor` | nvarchar(200) | no |  |  |
+| `purpose` | nvarchar(1000) | no |  |  |
+| `conditions` | nvarchar(2000) | no |  |  |
+| `amount` | decimal(19,2) | no |  |  |
+| `received_on` | date | no |  |  |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | Fund the row belongs to. |
+| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `journal_id` | uniqueidentifier | yes |  | the receipt: Dr GRANT/RECEIPT, Cr GRANT/DEFERRED |
+| `journal_no` | nvarchar(40) | yes |  |  |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+
+- unique: uq_grant_public (public_id)
+- check ck_grant_amount: `([amount]>(0))`
+- check ck_grant_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_grant_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+
+## rpt.grant_recognition
+
+Part of a grant taken to income as its conditions are met: Dr GRANT/DEFERRED, Cr GRANT/INCOME.
+
+Created in `V8_4__pfrs_grants_leave_tax_policies.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `grant_id` | bigint | no | FK → `rpt.grant_award.id` |  |
+| `recognised_on` | date | no |  |  |
+| `amount` | decimal(19,2) | no |  |  |
+| `basis` | nvarchar(1000) | no |  | which condition was met, and the evidence |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `journal_id` | uniqueidentifier | yes |  |  |
+| `journal_no` | nvarchar(40) | yes |  |  |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+
+- unique: uq_grant_rec_public (public_id)
+- check ck_grant_rec_amount: `([amount]>(0))`
+- check ck_grant_rec_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_grant_rec_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+
+## rpt.income_tax
+
+Income tax of a fiscal year and fund: current tax on taxable income, deferred tax on temporary differences (PAS 12).
+
+Created in `V8_4__pfrs_grants_leave_tax_policies.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `year_no` | int | no |  |  |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | Fund the row belongs to. |
+| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `accounting_income` | decimal(19,2) | no |  | income before income tax, from the statement of comprehensive income |
+| `gross_income` | decimal(19,2) | no |  | total income, the base of the minimum corporate income tax |
+| `taxable_income` | decimal(19,2) | no |  |  |
+| `rate` | decimal(9,6) | no |  |  |
+| `mcit_rate` | decimal(9,6) | no |  |  |
+| `regular_tax` | decimal(19,2) | no |  |  |
+| `minimum_tax` | decimal(19,2) | no |  |  |
+| `current_tax` | decimal(19,2) | no |  |  |
+| `asset_recoverable` | bit | no |  | future taxable profit is probable, so a deferred tax asset may be recognised (PAS 12 ¶24, ¶34) |
+| `deferred_unrecognised` | decimal(19,2) | no |  | deferred tax asset left unrecognised because recovery is not probable (PAS 12 ¶81(e)) |
+| `deferred_required` | decimal(19,2) | no |  | net deferred tax the temporary differences require (asset positive) |
+| `deferred_current` | decimal(19,2) | no |  | net deferred tax already in the ledger |
+| `deferred_adjustment` | decimal(19,2) | no |  |  |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `journal_id` | uniqueidentifier | yes |  |  |
+| `journal_no` | nvarchar(40) | yes |  |  |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+| `nolco_applied` | decimal(19,2) | no |  | default `((0))` |
+| `mcit_credit` | decimal(19,2) | no |  | default `((0))` |
+| `carryover_asset` | decimal(19,2) | no |  | default `((0))` |
+
+- unique: uq_income_tax_public (public_id)
+- check ck_income_tax_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_income_tax_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+
+## rpt.income_tax_item
+
+The reconciling items from accounting income to taxable income.
+
+Created in `V8_4__pfrs_grants_leave_tax_policies.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `income_tax_id` | bigint | no | FK → `rpt.income_tax.id` |  |
+| `line_no` | int | no |  |  |
+| `description` | nvarchar(300) | no |  |  |
+| `kind` | nvarchar(10) | no |  | Allowed values: PERMANENT, TEMPORARY |
+| `amount` | decimal(19,2) | no |  | added to accounting income (negative deducts) |
+| `closing_difference` | decimal(19,2) | yes |  | temporary: the difference at year end; positive is deductible later |
+
+- unique: uq_tax_item (income_tax_id, line_no)
+- check ck_tax_item_kind: `([kind]='TEMPORARY' OR [kind]='PERMANENT')`
+
+## rpt.leave_accrual
+
+The accrued leave liability brought to what the balances require: Dr LEAVE/EXPENSE, Cr LEAVE/LIABILITY (or the reverse).
+
+Created in `V8_4__pfrs_grants_leave_tax_policies.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `as_of` | date | no |  |  |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | Fund the row belongs to. |
+| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `employees` | int | no |  |  |
+| `required` | decimal(19,2) | no |  |  |
+| `current_liability` | decimal(19,2) | no |  |  |
+| `adjustment` | decimal(19,2) | no |  |  |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `journal_id` | uniqueidentifier | yes |  |  |
+| `journal_no` | nvarchar(40) | yes |  |  |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+
+- unique: uq_leave_accrual_public (public_id)
+- check ck_leave_accrual_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_leave_accrual_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+
+## rpt.leave_balance
+
+Employees' unused vacation and sick leave credits as the HRIS gives them on a date, valued as terminal leave would be paid: credits x monthly salary x 0.0481927 (the CSC constant factor; CSC MC 41 s. 1998, Rule XVI) (PAS 19 ¶13-16).
+
+Created in `V8_4__pfrs_grants_leave_tax_policies.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `as_of` | date | no |  |  |
+| `employee_id` | bigint | no | FK → `ar.employee.id` |  |
+| `vacation_days` | decimal(9,3) | no |  |  |
+| `sick_days` | decimal(9,3) | no |  |  |
+| `monthly_salary` | decimal(19,2) | no |  |  |
+| `daily_rate` | decimal(19,2) | no |  | monthly salary x 0.0481927, the CSC constant factor |
+| `source` | nvarchar(200) | no |  |  |
+| `loaded_by` | bigint | no | FK → `iam.fas_user.id` | User who loaded it. |
+| `loaded_at` | datetime2(3) | no |  | When it was loaded. |
+| `import_job` | nvarchar(40) | yes |  |  |
+
+- unique: uq_leave_balance (as_of, employee_id)
+- check ck_leave_rate: `([daily_rate]>=(0))`
+- check ck_leave_salary: `([monthly_salary]>=(0))`
+- check ck_leave_sl: `([sick_days]>=(0))`
+- check ck_leave_vl: `([vacation_days]>=(0))`
+
 ## rpt.statement
 
 A financial statement layout (for example the statement of financial position) and its basis.
@@ -117,4 +477,40 @@ Created in `V2_4__financial_reporting.sql`.
 - check ck_sv_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
 - check ck_sv_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING_APPROVAL')`
 - index unique index: uq_sv_effective (statement_id, effective_from) filtered
+
+## rpt.tax_carryover
+
+A NOLCO or excess MCIT carried over from a year's income tax computation per fund, with the last year it may be used (NIRC Sec. 34(D)(3), 27(E)(2); RR 14-2001; RR 25-2020).
+
+Created in `V8_8__pfrs_measurement.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `income_tax_id` | bigint | no | FK → `rpt.income_tax.id` |  |
+| `kind` | nvarchar(5) | no |  | Allowed values: MCIT, NOLCO |
+| `year_no` | int | no |  | the year of the loss or of the excess MCIT |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | Fund the row belongs to. |
+| `amount` | decimal(19,2) | no |  |  |
+| `expires_year` | int | no |  | the last year it may be used: +3, or +5 for 2020 and 2021 losses |
+
+- unique: uq_tax_carryover (income_tax_id, kind)
+- check ck_tax_carryover_amount: `([amount]>(0))`
+- check ck_tax_carryover_kind: `([kind]='MCIT' OR [kind]='NOLCO')`
+
+## rpt.tax_carryover_use
+
+An amount of a NOLCO or excess MCIT carry-over applied in a later year's income tax computation.
+
+Created in `V8_8__pfrs_measurement.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `carryover_id` | bigint | no | FK → `rpt.tax_carryover.id` |  |
+| `income_tax_id` | bigint | no | FK → `rpt.income_tax.id` |  |
+| `amount` | decimal(19,2) | no |  |  |
+
+- unique: uq_tax_carryover_use (carryover_id, income_tax_id)
+- check ck_tax_use_amount: `([amount]>(0))`
 

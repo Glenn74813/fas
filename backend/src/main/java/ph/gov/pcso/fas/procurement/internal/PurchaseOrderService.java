@@ -60,9 +60,12 @@ class PurchaseOrderService {
     private final BusinessClock clock;
     private final AuditTrail audit;
 
-    PurchaseOrderService(PurchaseOrderRepository pos, PurchaseRequestRepository prs, PurchaseRequestService requests, ProcAttachments attachments,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    PurchaseOrderService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, PurchaseOrderRepository pos, PurchaseRequestRepository prs, PurchaseRequestService requests, ProcAttachments attachments,
             SupplierDirectory suppliers, BudgetApi budget, NumberingApi numbering, OrgDirectory org, WorkflowApi workflow, AccessGuard access,
             CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+        this.validation = validation;
         this.pos = pos;
         this.prs = prs;
         this.requests = requests;
@@ -143,7 +146,7 @@ class PurchaseOrderService {
     private PoView draft(PoInput in) {
         var t = terms(in.terms());
         var supplier = in.supplierId() == null ? null : suppliers.find(in.supplierId()).orElse(null);
-        if (supplier == null || !supplier.active()) {
+        if (supplier == null || !supplier.canTransact() || supplier.claimant()) { // TOR 12.5: on hold still orders; claimants never
             throw new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Choose an active supplier");
         }
         var input = in.lines() == null ? List.<LineInput>of() : in.lines();
@@ -248,9 +251,11 @@ class PurchaseOrderService {
         access.require(CREATE);
         var po = ownDraft(id);
         var supplier = suppliers.findById(po.getSupplierId()).orElseThrow();
-        if (!supplier.active()) {
+        if (!supplier.canTransact()) {
             throw new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.code() + " is now " + supplier.status());
         }
+        // TOR 1.11, 1.12: the user-defined rules for purchase orders
+        validation.enforce(ProcValidationTargets.ORDER, po.getPoDate(), ProcValidationTargets.order(po, supplier, org), "purchase order");
         var problems = new ArrayList<DomainException.Violation>();
         for (var c : checks(po)) {
             if (c.problem() != null) {

@@ -46,7 +46,7 @@ test('the procurement officer records a framework agreement and submits it', asy
   await page.getByRole('option').first().click()
   await d.getByLabel('To').fill('2030-12-31')
   await d.getByRole('textbox', { name: 'Ceiling' }).fill('50000')
-  await d.getByRole('textbox', { name: 'Item code' }).fill('PEN-BLK')
+  await d.getByRole('combobox', { name: 'Item' }).fill('PEN-BLK')
   await d.getByRole('textbox', { name: 'Description' }).fill('Ballpen, black, 12 per box')
   await d.getByRole('textbox', { name: 'Unit', exact: true }).fill('box')
   await d.getByRole('textbox', { name: 'Unit price' }).fill('110')

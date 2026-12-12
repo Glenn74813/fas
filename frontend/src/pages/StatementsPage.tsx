@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  FormControlLabel,
   Chip,
   Dialog,
   DialogActions,
@@ -24,11 +25,17 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
 import type { FiscalYear, Ref, StatementColumn, StatementDefinition, StatementLine, StatementLineBasis, StatementLineKind, StatementNote, StatementReport } from '../api/types'
+import { useSearchParams } from 'react-router'
 import { ErrorAlert, PageHeader, today, useAction } from '../app/components'
+import { CoaStatementsPage } from './CoaStatementsPage'
 import { ACCOUNTS, AccountsField } from '../app/AccountField'
 import { PrintButton } from '../app/PrintDocument'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { CoverageNote, useReportBy } from '../app/ReportBy'
+import { DrillAmount, LineComponentsDialog, changeAgainst, type DrillContext } from '../app/Drilldown'
 
 /** Parses "1,2, 3" into numbers / codes for the layout editor. */
 export function splitList(v: string): string[] {
@@ -37,6 +44,7 @@ export function splitList(v: string): string[] {
 
 export function StatementsPage() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const defs = useQuery({ queryKey: ['statements'], queryFn: () => api<StatementDefinition[]>('/api/v1/reports/statements') })
   const years = useQuery({ queryKey: ['fiscal-years'], queryFn: () => api<FiscalYear[]>('/api/v1/accounting/fiscal-years') })
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
@@ -46,38 +54,50 @@ export function StatementsPage() {
   const [compare, setCompare] = useState('0')
   const [editing, setEditing] = useState<StatementDefinition | 'new' | null>(null)
   const period = (years.data ?? []).flatMap((y) => y.periods).find((p) => p.id === periodId)
-  const report = useQuery({ queryKey: ['statement', code, periodId, fund, compare], enabled: !!code && !!period,
-    queryFn: () => api<StatementReport>(`/api/v1/reports/statements/${code}?year=${period!.yearNo}&period=${period!.periodNo}${fund ? `&fund=${fund}` : ''}&compareYears=${compare}`) })
-  const columns = report.data?.comparatives ?? []
-  const equity = report.data?.columns ?? []
-  const [tab, setTab] = useState<'statements' | 'notes'>('statements')
+  // TOR 1.2, 1.4: the statement of the offices under a sector, region, branch …, as the structure stood at the period end or stands now
+  const by = useReportBy(period?.endDate)
+  const report = useQuery({ queryKey: ['statement', code, periodId, fund, compare, by.param], enabled: !!code && !!period,
+    queryFn: () => api<StatementReport>(`/api/v1/reports/statements/${code}?year=${period!.yearNo}&period=${period!.periodNo}${fund ? `&fund=${fund}` : ''}&compareYears=${compare}${by.param}`) })
+  // COA's statements first (they need no set-up), then their disclosures, the layout-based statements and the notes
+  const TABS = ['coa', 'disclosures', 'statements', 'notes'] as const
+  type TabId = (typeof TABS)[number]
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('tab') as TabId | null
+  const tab: TabId = asked && TABS.includes(asked) ? asked : 'coa'
+  const setTab = (v: TabId) => setParams((p) => { p.set('tab', v); return p }, { replace: true })
   return (
     <>
       <PageHeader title="Financial statements"
-        subtitle="Statements laid out from approved, effective-dated layouts. Layouts follow the formats PCSO and COA prescribe; none is built in."
+        subtitle={tab === 'coa' || tab === 'disclosures'
+          ? 'The statements of financial position, comprehensive income, changes in equity and cash flows on the account groups of the Revised Chart of Accounts for Government Corporations (COA Circular 2020-002), read from the posted journals, and their PFRS disclosures.'
+          : 'Statements laid out from approved, effective-dated layouts. Layouts follow the formats PCSO and COA prescribe; none is built in.'}
         actions={can('rpt:statement:manage') && tab === 'statements' && <Button variant="contained" onClick={() => setEditing('new')}>New layout</Button>} />
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab value="statements" label="Statements" />
+      <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 2 }}>
+        <Tab value="coa" label="COA financial statements" />
+        <Tab value="disclosures" label="Disclosures (PAS 10, 24, 37)" />
+        <Tab value="statements" label="Statements from layouts" />
         <Tab value="notes" label="Notes to the statements" />
       </Tabs>
+      {(tab === 'coa' || tab === 'disclosures') && <CoaStatementsPage embedded={tab === 'coa' ? 'statements' : 'disclosures'} />}
       {tab === 'notes' && <NotesTab years={(years.data ?? []).map((y) => y.yearNo)} />}
       {tab === 'statements' && <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select label="Statement" value={code} onChange={(e) => setCode(e.target.value)} sx={{ minWidth: 260 }}>
+        <PickField label="Statement" value={code} onChange={(e) => setCode(e.target.value)} sx={{ minWidth: 260 }}>
           {(defs.data ?? []).map((d) => <MenuItem key={d.code} value={d.code}>{d.name} ({d.code})</MenuItem>)}
-        </TextField>
-        <TextField select label="Period" value={periodId} onChange={(e) => setPeriodId(e.target.value)} sx={{ minWidth: 220 }}>
+        </PickField>
+        <PickField label="Period" value={periodId} onChange={(e) => setPeriodId(e.target.value)} sx={{ minWidth: 220 }}>
           {(years.data ?? []).flatMap((y) => y.periods).map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
-        </TextField>
-        <TextField select label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
+        </PickField>
+        <PickField label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All funds</MenuItem>
           {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
-        <TextField select label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)} sx={{ minWidth: 180 }}>
+        </PickField>
+        <PickField label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)} sx={{ minWidth: 180 }}>
           <MenuItem value="0">This year only</MenuItem>
           {[1, 2, 3, 4].map((n) => <MenuItem key={n} value={String(n)}>{n} earlier year{n > 1 ? 's' : ''}</MenuItem>)}
-        </TextField>
-        {report.data && period && <PrintButton type="FINANCIAL_STATEMENT" docRef={report.data.asOf} params={{ statement: code, ...(fund ? { fund } : {}) }}
+        </PickField>
+        {by.field}
+        {report.data && period && <PrintButton type="FINANCIAL_STATEMENT" docRef={report.data.asOf} params={{ statement: code, ...(fund ? { fund } : {}), ...by.params }}
           label="Print" title={report.data.name} />}
         {code && can('rpt:statement:manage') && <Button onClick={() => setEditing(defs.data!.find((d) => d.code === code)!)}>New version of layout</Button>}
       </Stack>
@@ -87,43 +107,81 @@ export function StatementsPage() {
           <Typography variant="h6">{report.data.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {report.data.basis === 'BALANCE' ? `As of ${report.data.asOf}` : report.data.basis === 'CASH_FLOW' ? `Cash flows, year to date, ${report.data.periodName}` : `Year to date, ${report.data.periodName}`}
-            {report.data.fundCode ? ` · ${report.data.fundCode} fund` : ' · all funds'} · layout from {report.data.layoutEffectiveFrom}
+            {report.data.fundCode ? ` · ${fundName(report.data.fundCode)}` : ' · all funds'} · layout from {report.data.layoutEffectiveFrom}
           </Typography>
+          <CoverageNote coverage={report.data.coverage} />
           {report.data.unmappedAccounts.length > 0 && (
             <Alert severity="warning" sx={{ mb: 2 }}>Accounts with balances that no line includes: {report.data.unmappedAccounts.join(', ')}</Alert>
           )}
+          <StatementTable report={report.data} yearNo={period?.yearNo}
+            drill={period ? { year: period.yearNo, period: period.periodNo, fund: fund || undefined, params: by.params } : undefined} />
+        </>
+      )}
+      </>}
+      {editing && <LayoutDialog definition={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+    </>
+  )
+}
+
+/**
+ * A statement's lines: with a column per component of equity when it has them, else this year beside earlier years.
+ * With {@code drill}, each amount opens what makes it up (TOR 7.7), and the change against the year before can be shown
+ * in pesos and per cent (TOR 7.4).
+ */
+export function StatementTable({ report, yearNo, drill }: { report: StatementReport; yearNo?: number; drill?: Omit<DrillContext, 'code' | 'year'> & { year: number } }) {
+  const columns = report.comparatives ?? []
+  const equity = report.columns ?? []
+  const [open, setOpen] = useState<{ lineNo: number; year: number } | null>(null)
+  const [showChange, setShowChange] = useState(false)
+  const amount = (v: number | null | undefined, l: { lineNo: number; label: string; kind: string }, year: number) => {
+    if (v === null || v === undefined) return ''
+    if (!drill || l.kind === 'HEADER') return peso(v)
+    return <DrillAmount value={v} label={`${l.label}, ${year}`} bold={l.kind === 'TOTAL'} onOpen={() => setOpen({ lineNo: l.lineNo, year })} />
+  }
+  const prior = columns[0]
+  return (
+    <>
           {equity.length > 0 && (
             <Table size="small" aria-label="Statement by component">
               <TableHead><TableRow><TableCell />{equity.map((c) => <TableCell key={c} align="right">{c}</TableCell>)}<TableCell align="right">Total</TableCell></TableRow></TableHead>
               <TableBody>
-                {report.data.lines.map((l, i) => (
+                {report.lines.map((l, i) => (
                   <TableRow key={l.lineNo}>
-                    <TableCell sx={{ fontWeight: l.kind === 'ACCOUNTS' ? 400 : 700 }}>{l.label}</TableCell>
-                    {equity.map((c, k) => <TableCell key={c} align="right" sx={{ fontWeight: l.kind === 'TOTAL' ? 700 : 400 }}>{report.data!.columnAmounts[i]?.[k] == null ? '' : peso(report.data!.columnAmounts[i]![k]!)}</TableCell>)}
-                    <TableCell align="right" sx={{ fontWeight: 700 }}>{l.amount === null ? '' : peso(l.amount)}</TableCell>
+                    <TableCell sx={{ fontWeight: l.kind === 'ACCOUNTS' ? 400 : 700, pl: l.kind === 'ACCOUNTS' ? 4 : undefined }}>{l.label}</TableCell>
+                    {equity.map((c, k) => <TableCell key={c} align="right" sx={{ fontWeight: l.kind === 'TOTAL' ? 700 : 400 }}>{report.columnAmounts[i]?.[k] == null ? '' : peso(report.columnAmounts[i]![k]!)}</TableCell>)}
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>{amount(l.amount, l, drill?.year ?? yearNo ?? 0)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           )}
+          {equity.length === 0 && prior && (
+            <FormControlLabel sx={{ displayPrint: 'none' }} control={<Checkbox size="small" checked={showChange} onChange={(_, c) => setShowChange(c)} />}
+              label={`Show the change against ${prior.yearNo}`} />
+          )}
           {equity.length === 0 && <Table size="small" aria-label="Statement">
             {columns.length > 0 && (
-              <TableHead><TableRow><TableCell /><TableCell align="right">{period?.yearNo}</TableCell>{columns.map((c) => <TableCell key={c.yearNo} align="right">{c.yearNo}</TableCell>)}</TableRow></TableHead>
+              <TableHead><TableRow><TableCell /><TableCell align="right">{yearNo}</TableCell>{columns.map((c) => <TableCell key={c.yearNo} align="right">{c.yearNo}</TableCell>)}
+                {showChange && prior && <><TableCell align="right">Change</TableCell><TableCell align="right">Change %</TableCell></>}</TableRow></TableHead>
             )}
             <TableBody>
-              {report.data.lines.map((l, i) => (
-                <TableRow key={l.lineNo}>
-                  <TableCell sx={{ fontWeight: l.kind === 'ACCOUNTS' ? 400 : 700 }}>{l.label}</TableCell>
-                  <TableCell align="right" sx={{ fontWeight: l.kind === 'TOTAL' ? 700 : 400 }}>{l.amount === null ? '' : peso(l.amount)}</TableCell>
-                  {columns.map((c) => <TableCell key={c.yearNo} align="right" sx={{ fontWeight: l.kind === 'TOTAL' ? 700 : 400 }}>{c.amounts[i] === null || c.amounts[i] === undefined ? '' : peso(c.amounts[i]!)}</TableCell>)}
-                </TableRow>
-              ))}
+              {report.lines.map((l, i) => {
+                const ch = showChange && prior ? changeAgainst(l.amount, prior.amounts[i]) : null
+                return (
+                  <TableRow key={l.lineNo}>
+                    <TableCell sx={{ fontWeight: l.kind === 'ACCOUNTS' ? 400 : 700, pl: l.kind === 'ACCOUNTS' ? 4 : undefined }}>{l.label}</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: l.kind === 'TOTAL' ? 700 : 400 }}>{amount(l.amount, l, drill?.year ?? yearNo ?? 0)}</TableCell>
+                    {columns.map((c) => <TableCell key={c.yearNo} align="right" sx={{ fontWeight: l.kind === 'TOTAL' ? 700 : 400 }}>{amount(c.amounts[i], l, c.yearNo)}</TableCell>)}
+                    {showChange && prior && <>
+                      <TableCell align="right">{ch ? peso(ch.amount) : ''}</TableCell>
+                      <TableCell align="right">{ch?.percent == null ? '' : `${ch.percent.toFixed(2)}%`}</TableCell>
+                    </>}
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>}
-        </>
-      )}
-      </>}
-      {editing && <LayoutDialog definition={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+          {open && drill && <LineComponentsDialog context={{ ...drill, code: report.code, year: open.year }} lineNo={open.lineNo} onClose={() => setOpen(null)} />}
     </>
   )
 }
@@ -168,11 +226,11 @@ function LayoutDialog({ definition, onClose }: { definition: StatementDefinition
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
           <TextField label="Code" value={code} onChange={(e) => setCode(e.target.value)} disabled={!!definition} required />
           <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} disabled={!!definition} sx={{ flex: 1 }} required />
-          <TextField select label="Basis" value={basis} onChange={(e) => setBasis(e.target.value as 'BALANCE' | 'ACTIVITY' | 'CASH_FLOW')} disabled={!!definition}>
+          <PickField label="Basis" value={basis} onChange={(e) => setBasis(e.target.value as 'BALANCE' | 'ACTIVITY' | 'CASH_FLOW')} disabled={!!definition}>
             <MenuItem value="BALANCE">Balances as of the period end</MenuItem>
             <MenuItem value="ACTIVITY">Year-to-date activity</MenuItem>
             <MenuItem value="CASH_FLOW">Cash flows by counterpart account</MenuItem>
-          </TextField>
+          </PickField>
           <TextField type="date" label="Effective from" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         {latest && <Chip size="small" sx={{ mb: 1 }} label={`Starting from the ${latest.status.toLowerCase()} layout of ${latest.effectiveFrom}`} />}
@@ -183,19 +241,19 @@ function LayoutDialog({ definition, onClose }: { definition: StatementDefinition
               <TableRow key={i}>
                 <TableCell><TextField size="small" value={l.lineNo} onChange={(e) => setLine(i, { lineNo: e.target.value })} sx={{ width: 72, minWidth: 72 }} aria-label="Line number" /></TableCell>
                 <TableCell><TextField size="small" value={l.label} onChange={(e) => setLine(i, { label: e.target.value })} fullWidth multiline maxRows={3} sx={{ minWidth: 260 }} aria-label="Label" /></TableCell>
-                <TableCell><TextField select size="small" value={l.kind} onChange={(e) => setLine(i, { kind: e.target.value as StatementLineKind })} aria-label="Kind" sx={{ minWidth: 130 }}>
+                <TableCell><PickField size="small" value={l.kind} onChange={(e) => setLine(i, { kind: e.target.value as StatementLineKind })} aria-label="Kind" sx={{ minWidth: 130 }}>
                   <MenuItem value="HEADER">Header</MenuItem><MenuItem value="ACCOUNTS">Accounts</MenuItem><MenuItem value="TOTAL">Total</MenuItem>
-                </TextField></TableCell>
+                </PickField></TableCell>
                 <TableCell><AccountsField label="" ariaLabel="Accounts" value={l.accounts} disabled={l.kind !== 'ACCOUNTS'} onChange={(codes) => setLine(i, { accounts: codes })} rule={ACCOUNTS.report} width={300} /></TableCell>
                 <TableCell><TextField size="small" value={l.totalOf} disabled={l.kind !== 'TOTAL'} onChange={(e) => setLine(i, { totalOf: e.target.value })} placeholder="e.g. 10, 20" aria-label="Adds lines" sx={{ minWidth: 120 }} /></TableCell>
-                <TableCell><TextField select size="small" value={l.basis} disabled={l.kind !== 'ACCOUNTS'} onChange={(e) => setLine(i, { basis: e.target.value as StatementLineBasis | '' })} aria-label="Amount basis" sx={{ minWidth: 170 }}>
+                <TableCell><PickField size="small" value={l.basis} disabled={l.kind !== 'ACCOUNTS'} onChange={(e) => setLine(i, { basis: e.target.value as StatementLineBasis | '' })} aria-label="Amount basis" sx={{ minWidth: 170 }}>
                   <MenuItem value="">Statement's basis</MenuItem><MenuItem value="OPENING">Opening balance</MenuItem><MenuItem value="ACTIVITY">Year's activity</MenuItem>
                   <MenuItem value="CLOSING">Closing balance</MenuItem><MenuItem value="CASH_FLOW">Cash flow</MenuItem>
-                </TextField></TableCell>
-                {cols.length > 0 && <TableCell><TextField select size="small" value={l.column} disabled={l.kind !== 'ACCOUNTS'} onChange={(e) => setLine(i, { column: e.target.value })} aria-label="Column" sx={{ minWidth: 150 }}>
+                </PickField></TableCell>
+                {cols.length > 0 && <TableCell><PickField size="small" value={l.column} disabled={l.kind !== 'ACCOUNTS'} onChange={(e) => setLine(i, { column: e.target.value })} aria-label="Column" sx={{ minWidth: 150 }}>
                   <MenuItem value="">By account</MenuItem>
                   {cols.map((c, k) => <MenuItem key={k} value={String(k)}>{c.label || `Column ${k + 1}`}</MenuItem>)}
-                </TextField></TableCell>}
+                </PickField></TableCell>}
                 <TableCell><Checkbox checked={l.negate} onChange={(_, c) => setLine(i, { negate: c })} slotProps={{ input: { 'aria-label': 'Show credit as positive' } }} /></TableCell>
                 <TableCell><IconButton size="small" aria-label={`Remove line ${l.lineNo}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</IconButton></TableCell>
               </TableRow>
@@ -235,9 +293,9 @@ function NotesTab({ years }: { years: number[] }) {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <TextField select label="Year" value={year} onChange={(e) => setYear(e.target.value)} sx={{ minWidth: 120 }}>
+        <PickField label="Year" value={year} onChange={(e) => setYear(e.target.value)} sx={{ minWidth: 120 }}>
           {[...new Set([...years, Number(year)])].sort().map((y) => <MenuItem key={y} value={String(y)}>{y}</MenuItem>)}
-        </TextField>
+        </PickField>
         {can('rpt:statement:manage') && <Button variant="contained" onClick={() => setEditing('new')}>Write a note</Button>}
         <PrintButton type="NOTES_TO_FS" docRef={`${year}-12-31`} label="Print the notes" title={`Notes to the financial statements, ${year}`} />
         <PrintButton type="PPE_ROLL_FORWARD" docRef={`${year}-12-31`} label="Print the PPE schedule" title={`Property, plant and equipment schedule, ${year}`} />
@@ -290,10 +348,10 @@ function NoteDialog({ year, note, next, schedules, onClose }: { year: number; no
           <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} fullWidth required />
         </Stack>
         <TextField label="Note (a blank line starts a new paragraph)" value={body} onChange={(e) => setBody(e.target.value)} fullWidth multiline minRows={6} required />
-        <TextField select label="Schedule" value={schedule} onChange={(e) => setSchedule(e.target.value)} fullWidth sx={{ mt: 2 }}>
+        <PickField label="Schedule" value={schedule} onChange={(e) => setSchedule(e.target.value)} fullWidth sx={{ mt: 2 }}>
           <MenuItem value="">Balances of chosen accounts, this year and last</MenuItem>
           {schedules.map((s) => <MenuItem key={s.code} value={s.code}>{s.title}</MenuItem>)}
-        </TextField>
+        </PickField>
         {!schedule && <AccountsField label="Accounts to break down (optional)" value={accounts} onChange={setAccounts} rule={ACCOUNTS.report} width={600} />}
       </DialogContent>
       <DialogActions>

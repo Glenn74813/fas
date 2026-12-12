@@ -33,6 +33,19 @@ Created in `V6_6__scheduled_alerts.sql`.
 - index ix_alert_sub_due (active, last_run_on)
 - index ix_alert_sub_user (user_id)
 
+## ntf.digest_run
+
+3. Daily summary of waiting approvals: one per person per day (the key is the claim across nodes) -------------------
+
+Created in `V10_3__notification_preferences_sms_usage.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `user_id` | bigint | no | PK, FK → `iam.fas_user.id` |  |
+| `run_date` | date | no | PK |  |
+| `task_count` | int | no |  |  |
+| `sent_at` | datetime2(3) | no |  | Time of sent. |
+
 ## ntf.notification
 
 One notice on one channel. In-app notices go UNREAD → READ; e-mail and SMS go PENDING → SENDING → SENT, or back to PENDING with a later nextAttemptAt after a failure, and FAILED once retries are exhausted.
@@ -50,7 +63,7 @@ Created in `V1_6__notifications.sql`.
 | `body` | nvarchar(2000) | no |  |  |
 | `link` | nvarchar(400) | yes |  |  |
 | `address` | nvarchar(256) | yes |  | Address captured at queue time so later profile edits do not redirect an already-queued message. |
-| `status` | nvarchar(10) | no |  | Allowed values: FAILED, PENDING, READ, SENDING, SENT, UNREAD |
+| `status` | nvarchar(10) | no |  | Allowed values: CANCELLED, FAILED, PENDING, READ, SENDING, SENT, UNREAD |
 | `attempts` | int | no |  | default `((0))` |
 | `next_attempt_at` | datetime2(3) | yes |  | Time of next attempt. |
 | `claimed_at` | datetime2(3) | yes |  | When it was claimed. |
@@ -59,11 +72,85 @@ Created in `V1_6__notifications.sql`.
 | `sent_at` | datetime2(3) | yes |  | Time of sent. |
 | `read_at` | datetime2(3) | yes |  | Time of read. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `org_unit_id` | bigint | yes | FK → `org.org_unit.id` | The office the message is charged to (SMS usage by department, TOR 8.2). |
+| `provider` | nvarchar(40) | yes |  |  |
+| `provider_message_id` | nvarchar(100) | yes |  |  |
+| `segments` | int | yes |  |  |
+| `unit_cost` | decimal(19,4) | yes |  |  |
+| `delivery_status` | nvarchar(12) | yes |  |  |
+| `delivery_detail` | nvarchar(200) | yes |  |  |
+| `delivered_at` | datetime2(3) | yes |  | When it was delivered. |
+| `cancelled_by` | bigint | yes | FK → `iam.fas_user.id` | User who cancelled it. |
+| `cancel_reason` | nvarchar(500) | yes |  |  |
 
 - unique: uq_notification_public (public_id)
 - check ck_ntf_address: `([channel]='IN_APP' OR [address] IS NOT NULL)`
 - check ck_ntf_channel: `([channel]='SMS' OR [channel]='EMAIL' OR [channel]='IN_APP')`
-- check ck_ntf_status: `([status]='FAILED' OR [status]='SENT' OR [status]='SENDING' OR [status]='PENDING' OR [status]='READ' OR [status]='UNREAD')`
+- check ck_ntf_delivery: `([delivery_status] IS NULL OR ([delivery_status]='UNKNOWN' OR [delivery_status]='REJECTED' OR [delivery_status]='EXPIRED' OR [delivery_status]='UNDELIVERED' OR [delivery_status]='DELIVERED'))`
+- check ck_ntf_segments: `([segments] IS NULL OR [segments]>=(1) AND [segments]<=(10))`
+- check ck_ntf_status: `([status]='CANCELLED' OR [status]='FAILED' OR [status]='SENT' OR [status]='SENDING' OR [status]='PENDING' OR [status]='READ' OR [status]='UNREAD')`
+- check ck_ntf_unit_cost: `([unit_cost] IS NULL OR [unit_cost]>=(0))`
 - index ix_ntf_dispatch (status, next_attempt_at) filtered
 - index ix_ntf_inbox (recipient_user_id, channel, status, created_at)
+- index ix_ntf_log (created_at, +channel, +status, +category)
+- index ix_ntf_provider_message (provider_message_id) filtered
+- index ix_ntf_usage (channel, sent_at, +status, +org_unit_id, +segments, +unit_cost, +provider, +delivery_status)
+
+## ntf.preference
+
+2. Preferences, quiet hours, verified mobile number --------------------------------------------------------------
+
+Created in `V10_3__notification_preferences_sms_usage.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `user_id` | bigint | no | PK, FK → `iam.fas_user.id` |  |
+| `category` | nvarchar(40) | no | PK |  |
+| `channel` | nvarchar(10) | no | PK | Allowed values: EMAIL, SMS |
+| `enabled` | bit | no |  |  |
+| `updated_at` | datetime2(3) | no |  | When the row was last changed. |
+
+- check ck_ntfp_channel: `([channel]='SMS' OR [channel]='EMAIL')`
+
+## ntf.sms_quota_alert
+
+4. SMS quota alerts: once a month per level -----------------------------------------------------------------------
+
+Created in `V10_3__notification_preferences_sms_usage.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `month_start` | date | no | PK |  |
+| `alert_level` | nvarchar(10) | no | PK | Allowed values: BUDGET, BUDGET_PCT, QUOTA, THRESHOLD |
+| `sms_count` | int | no |  |  |
+| `quota` | int | no |  |  |
+| `raised_at` | datetime2(3) | no |  | When it was raised. |
+| `cost` | decimal(19,2) | yes |  | SMS cost of the month when a budget alert was raised |
+| `budget` | decimal(19,2) | yes |  | the monthly SMS budget in force then |
+
+- check ck_ntfq_level: `([alert_level]='BUDGET' OR [alert_level]='BUDGET_PCT' OR [alert_level]='QUOTA' OR [alert_level]='THRESHOLD')`
+
+## ntf.user_setting
+
+A user's notification settings: quiet hours for SMS, daily digest, the mobile number verified with a one-time code (only its SHA-256 kept) and the attempt count (TOR 8.1, 8.2).
+
+Created in `V10_3__notification_preferences_sms_usage.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `user_id` | bigint | no | PK, FK → `iam.fas_user.id` |  |
+| `quiet_start` | time(0) | yes |  | Philippine time; SMS falling in quiet hours wait until they end |
+| `quiet_end` | time(0) | yes |  |  |
+| `digest` | bit | no |  | default `((1))` |
+| `verified_mobile` | nvarchar(20) | yes |  | the number the user proved they hold; SMS stops if the number changes |
+| `verified_at` | datetime2(3) | yes |  | When it was verified. |
+| `code_hash` | nvarchar(100) | yes |  | SHA-256 of the one-time code, never the code |
+| `code_mobile` | nvarchar(20) | yes |  |  |
+| `code_sent_at` | datetime2(3) | yes |  | Time of code sent. |
+| `code_expires_at` | datetime2(3) | yes |  | When it code expires. |
+| `code_attempts` | int | no |  | default `((0))` |
+| `updated_at` | datetime2(3) | no |  | When the row was last changed. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused.; default `((0))` |
+
+- check ck_ntfs_quiet: `([quiet_start] IS NULL AND [quiet_end] IS NULL OR [quiet_start] IS NOT NULL AND [quiet_end] IS NOT NULL AND [quiet_start]<>[quiet_end])`
 

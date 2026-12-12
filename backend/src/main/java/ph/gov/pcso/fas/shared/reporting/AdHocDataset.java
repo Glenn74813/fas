@@ -42,6 +42,16 @@ public interface AdHocDataset {
         }
     }
 
+    /**
+     * The reporting dimensions of the office a record belongs to (TOR 1.2): its sector, department, division, area,
+     * region and branch, from {@code org.v_unit} joined as {@code alias}.
+     */
+    static List<Field> dimensionFields(String alias) {
+        return List.of(Field.text("sector", "Sector", alias + ".sector_name"), Field.text("department", "Department", alias + ".department_name"),
+                Field.text("division", "Division", alias + ".division_name"), Field.text("area", "Area", alias + ".area_name"),
+                Field.text("region", "Region", alias + ".region_name"), Field.text("branch", "Branch", alias + ".branch_name"));
+    }
+
     /** A stable code, e.g. {@code GL_LINES}. */
     String code();
 

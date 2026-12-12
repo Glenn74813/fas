@@ -1,0 +1,5 @@
+req_id,note
+MP-10.4-15,"Inc-59: gate passes (fa.gate_pass, GatePassService; Property › Gate passes and the property card's Gate pass): property out of the premises with carrier, purpose and expected return, one pass at a time, shown on the property card; GATE_PASS_REGISTER printed as PCSO's workbook Gate_Passes, overdue passes flagged"
+MP-10.4-03,"Inc-59: employee master employment type (PLANTILLA, CONTRACT_OF_SERVICE, JOB_ORDER); COS_UNDERTAKING letter of undertaking for property issued to contract-of-service and job-order workers (COA Circular 2022-004), printed as PCSO's workbook COS_Undertaking, refused for plantilla employees"
+MP-12.2-03,"Inc-59: Certificates of Non-Availability of Stock from PS-DBM (procurement.cnas, CnasService; Procurement › CNAS (PS-DBM)) recorded against an approved PR's lines with the APR; CNAS printed as PCSO's workbook CNAS"
+MP-16.2-05,"Inc-59: USER_MASTER_LIST (operations, read views iam.v_user_master and iam.v_user_role): every user with roles in force, offices covered, active, last sign-in and creation date, printed as PCSO's workbook User_Master_List from Administration › Users and access; two-factor left to Entra ID"

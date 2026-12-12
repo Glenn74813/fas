@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -19,6 +20,7 @@ import ph.gov.pcso.fas.accounting.internal.AccountingFixtures;
 import ph.gov.pcso.fas.billing.BillingApi;
 import ph.gov.pcso.fas.identity.internal.IdentityFixtures;
 import ph.gov.pcso.fas.organization.internal.OrgFixtures;
+import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.support.Actors;
 import ph.gov.pcso.fas.support.SqlServerIntegrationTest;
@@ -114,7 +116,7 @@ class BillingIT extends SqlServerIntegrationTest {
                     wf.approve(Bill.TEMPLATE_WORKFLOW, t.id(), supervisor);
                 }
             }
-            if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(BillingStatements.PENALTY_KEY, today).isEmpty()) {
+            if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(BillingStatements.PENALTY_KEY, today).filter(v -> v.versionId() != null).isEmpty()) {
                 // two percent of the unpaid principal a month after five days' grace (synthetic test rule)
                 cfg.approved(maker, checker, BillingStatements.PENALTY_KEY, "{\"ratePerMonth\":0.02,\"graceDays\":5,\"revenueCode\":\"PENALTY\"}",
                         AccountingFixtures.EPOCH);
@@ -158,20 +160,22 @@ class BillingIT extends SqlServerIntegrationTest {
         assertThat(link.amount()).isEqualByComparingTo(bill.balance());
         assertThat(link.checkoutUrl()).startsWith("https://gateway.simulated.invalid/pay/");
         // a forged callback is refused; a genuine one for an unpaid link changes nothing
-        assertThat(online.callback("SIMULATED", java.util.Map.of("x-simulated-signature", "forged"), "{\"reference\":\"" + link.providerRef() + "\"}")).isFalse();
+        assertThat(online.callback("SIMULATED", java.util.Map.of("x-simulated-signature", "forged"), "{\"reference\":\"" + link.providerRef() + "\"}", "127.0.0.1")).isFalse();
         var unpaid = gateway.callback(link.providerRef());
-        assertThat(online.callback("SIMULATED", unpaid.getValue(), unpaid.getKey())).isTrue();
+        assertThat(online.callback("SIMULATED", unpaid.getValue(), unpaid.getKey(), "127.0.0.1")).isTrue();
         assertThat(Actors.as(officer, () -> online.forBill(bill.id())).get(0).status()).isEqualTo("PENDING");
 
         // paid: without an approved payment order the link waits for a person; with one, the payment is recorded once
         gateway.pay(link.providerRef(), link.amount());
-        if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(Bill.PRIORITY_KEY, today).isEmpty()) {
+        if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(Bill.PRIORITY_KEY, today).filter(v -> v.versionId() != null).isEmpty()) {
             new ph.gov.pcso.fas.systemconfiguration.internal.ConfigTestSupport(ctx).approved(maker, checker, Bill.PRIORITY_KEY,
                     "[\"PENALTY\",\"INTEREST\",\"PRINCIPAL\"]", AccountingFixtures.EPOCH);
         }
         var paid = gateway.callback(link.providerRef());
-        assertThat(online.callback("SIMULATED", paid.getValue(), paid.getKey())).isTrue();
-        assertThat(online.callback("SIMULATED", paid.getValue(), paid.getKey())).isTrue(); // repeated
+        assertThat(online.callback("SIMULATED", paid.getValue(), paid.getKey(), "127.0.0.1")).isTrue();
+        assertThat(online.callback("SIMULATED", paid.getValue(), paid.getKey(), "127.0.0.1")).isFalse(); // replayed: refused (TOR 1.21)
+        var again = gateway.callback(link.providerRef());
+        assertThat(online.callback("SIMULATED", again.getValue(), again.getKey(), "127.0.0.1")).isTrue(); // a fresh one changes nothing
         var settled = Actors.as(officer, () -> online.forBill(bill.id())).get(0);
         assertThat(settled.status()).isEqualTo("PAID");
         assertThat(settled.paymentId()).isNotNull();
@@ -190,13 +194,92 @@ class BillingIT extends SqlServerIntegrationTest {
         });
         assertThat(Actors.as(officer, () -> bills.get(other.id())).paid()).isEqualByComparingTo("0");
 
-        // a refund goes back through the gateway and the payment goes for voiding
-        var refunded = Actors.as(officer, () -> online.refund(link.id(), "Paid twice (synthetic)"));
+        // a refund is requested, goes to the gateway only when another person approves it (BILL_REFUND), and voids the payment
+        var requested = Actors.as(officer, () -> online.refund(link.id(), "Paid twice (synthetic)"));
+        assertThat(requested.status()).isEqualTo("PAID");
+        assertThat(requested.pendingAction()).isEqualTo("REFUND");
+        assertThat(gateway.status(link.providerRef()).state()).isEqualTo(ph.gov.pcso.fas.billing.PaymentGateway.State.PAID);
+        assertThatThrownBy(() -> Actors.as(officer, () -> online.refund(link.id(), "again"))).isInstanceOf(Errors.Conflict.class);
+        var action = jdbc.sql("SELECT a.public_id FROM bill.gateway_action a JOIN bill.payment_intent i ON i.id = a.intent_id WHERE i.public_id = :id")
+                .param("id", link.id()).query(java.util.UUID.class).single();
+        wf.approve(OnlinePayments.REFUND_WORKFLOW, action, supervisor);
+        var refunded = Actors.as(officer, () -> online.forBill(bill.id())).get(0);
         assertThat(refunded.status()).isEqualTo("REFUNDED");
+        assertThat(jdbc.sql("SELECT status FROM bill.payment WHERE reference_no = :r").param("r", "SIMULATED " + link.providerRef()).query(String.class)
+                .single()).isEqualTo("VOIDED");
         assertThatThrownBy(() -> Actors.as(officer, () -> online.refund(link.id(), "again"))).isInstanceOf(Errors.Conflict.class);
         // no card data is kept: the link holds only the gateway's reference
         assertThat(jdbc.sql("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'bill' AND (COLUMN_NAME LIKE '%card%' OR COLUMN_NAME LIKE '%pan%' "
                 + "OR COLUMN_NAME LIKE '%cvv%')").query(Integer.class).single()).isZero();
+    }
+
+    /**
+     * TOR 1.22, CL-102c: billing templates are numbered versions with effective dates, approved by another person; a bill
+     * is issued with the version in force on its date; a scheduled version is compared, restored through approval and
+     * retired before it takes effect, every step audited.
+     */
+    @Test
+    @Tag("TOR-1.22")
+    @Tag("MP-13.1-03")
+    void billingTemplatesAreVersionedWithEffectiveDatesRestoreAndComparison() {
+        var current = master.inUse(Template.Kind.BILL);
+        var currentView = Actors.as(officer, () -> master.template(current.getPublicId())).orElseThrow();
+        assertThat(currentView.status()).isEqualTo("APPROVED");
+        var later = today.plusDays(30);
+        var proposed = Actors.as(officer, () -> master.requestTemplate("BILL", "Test BILL scheduled " + sfx, new MasterService.Layout("Synthetic BILL",
+                List.of("Test header", "Scheduled header " + sfx), List.of("Test footer"), List.of("TIN", "BARCODE")), later, "Header per synthetic memo " + sfx));
+        assertThat(proposed.status()).isEqualTo("PENDING");
+        assertThat(proposed.versionNo()).isGreaterThan(current.getVersionNo());
+        assertThat(proposed.effectiveFrom()).isEqualTo(later);
+        // maker and checker differ
+        assertThatThrownBy(() -> wf.approve(Bill.TEMPLATE_WORKFLOW, proposed.id(), officer)).isInstanceOf(DomainException.class);
+        wf.approve(Bill.TEMPLATE_WORKFLOW, proposed.id(), supervisor);
+        var scheduled = Actors.as(officer, () -> master.template(proposed.id())).orElseThrow();
+        assertThat(scheduled.status()).isEqualTo("SCHEDULED");
+        assertThat(scheduled.decidedBy()).isEqualTo("Billing Supervisor");
+
+        // a bill dated today is issued with the version in force today; documents dated from the effective date get the new one
+        var bill = finalizedBill(today, today.plusDays(30));
+        assertThat(bill.templateId()).isEqualTo(current.getPublicId());
+        assertThat(master.inUse(Template.Kind.BILL, later.plusDays(1)).getPublicId()).isEqualTo(proposed.id());
+        assertThat(master.inUse(Template.Kind.BILL, today).getPublicId()).isEqualTo(current.getPublicId());
+
+        // the two versions compared
+        var diff = Actors.as(officer, () -> master.compareTemplates(current.getPublicId(), proposed.id()));
+        assertThat(diff.left()).isEqualTo("Version " + current.getVersionNo());
+        assertThat(diff.fields()).filteredOn(f -> f.field().equals("Effective from")).singleElement().satisfies(f -> assertThat(f.changed()).isTrue());
+        assertThat(diff.lines()).anySatisfy(l -> {
+            assertThat(l.change()).isEqualTo("ADDED");
+            assertThat(l.text()).isEqualTo("Header: Scheduled header " + sfx);
+        });
+
+        // restoring the version in force today: a new proposal copying it, approved like any other
+        var restored = Actors.as(officer, () -> master.restoreTemplate(current.getPublicId(), later.plusDays(15), "Back to the earlier header (synthetic)"));
+        assertThat(restored.status()).isEqualTo("PENDING");
+        assertThat(restored.restoredFromVersion()).isEqualTo(current.getVersionNo());
+        assertThat(restored.layout()).isEqualTo(currentView.layout());
+        assertThat(restored.changeNote()).startsWith("Restores version " + current.getVersionNo());
+        assertThatThrownBy(() -> wf.approve(Bill.TEMPLATE_WORKFLOW, restored.id(), officer)).isInstanceOf(DomainException.class);
+        wf.approve(Bill.TEMPLATE_WORKFLOW, restored.id(), supervisor);
+        assertThat(master.inUse(Template.Kind.BILL, later.plusDays(20)).getPublicId()).isEqualTo(restored.id());
+        assertThat(Actors.as(officer, () -> master.compareTemplates(current.getPublicId(), restored.id())).added()).isZero();
+
+        // scheduled versions are retired before they take effect, by an approver, with a reason; the version in force cannot be
+        assertThatThrownBy(() -> Actors.as(officer, () -> master.retireTemplate(proposed.id(), "x"))).isInstanceOf(Errors.Forbidden.class);
+        assertThatThrownBy(() -> Actors.as(supervisor, () -> master.retireTemplate(current.getPublicId(), "x"))).isInstanceOf(Errors.RuleViolation.class);
+        for (var id : List.of(proposed.id(), restored.id())) {
+            var retired = Actors.as(supervisor, () -> master.retireTemplate(id, "Superseded by a later memo (synthetic)"));
+            assertThat(retired.status()).isEqualTo("RETIRED");
+            assertThat(retired.retiredBy()).isEqualTo("Billing Supervisor");
+        }
+        assertThat(master.inUse(Template.Kind.BILL, later.plusDays(20)).getPublicId()).isEqualTo(current.getPublicId());
+        // history is kept: every version listed with its number; deleting a version is refused by the database
+        assertThat(Actors.as(officer, () -> master.templates())).extracting(MasterService.TemplateView::id).contains(proposed.id(), restored.id(), current.getPublicId());
+        assertThatThrownBy(() -> jdbc.sql("DELETE FROM bill.template WHERE public_id = :id").param("id", proposed.id()).update()).hasMessageContaining("kept on record");
+        for (var action : List.of("TEMPLATE_PROPOSED", "TEMPLATE_RESTORE_PROPOSED", "TEMPLATE_APPROVED", "TEMPLATE_RETIRED")) {
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM aud.audit_event WHERE action = :a AND module = 'billing'").param("a", action).query(Long.class).single())
+                    .as(action).isPositive();
+        }
     }
 
     private static BillService.LineInput line(String kind, String component, String code, String desc, String qty, String price, String discount, String tax) {
@@ -232,7 +315,7 @@ class BillingIT extends SqlServerIntegrationTest {
         assertThat(Actors.as(officer, () -> bills.send(bill.id(), null)).status()).isEqualTo("SENT");
 
         // without a priority and no approved default, the cashier must give one
-        if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(Bill.PRIORITY_KEY, today).isEmpty()) { // set by the online-payment test
+        if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(Bill.PRIORITY_KEY, today).filter(v -> v.versionId() != null).isEmpty()) { // set by the online-payment test
             assertThatThrownBy(() -> Actors.as(officer, () -> payments.record(pay(List.of(bill.id()), "1000.00", null)))).isInstanceOf(Errors.RuleViolation.class);
         }
         // 1,000: the penalty first, then the rent
@@ -244,6 +327,9 @@ class BillingIT extends SqlServerIntegrationTest {
         assertThat(gl(CASH)).isEqualByComparingTo("1000.00");
         assertThat(gl(RECEIVABLE)).isEqualByComparingTo("10950.00");
         assertThat(eisStatus(p1.documentNo(), "ISSUE")).isEqualTo("ACCEPTED");
+        // an e-receipt is a supplementary document (RR 7-2024): its print says it is not valid for claim of input tax
+        assertThat(Actors.as(officer, () -> ctx.getBean(BillingDocuments.class).data("BIR_INVOICE", p1.documentId().toString(), Map.of())))
+                .containsEntry("isSupplementary", true).containsEntry("title", "ACKNOWLEDGMENT RECEIPT");
         // a partly paid bill cannot be cancelled
         assertThatThrownBy(() -> Actors.as(officer, () -> bills.requestCancel(bill.id(), "Wrong customer"))).isInstanceOf(Errors.Conflict.class);
 
@@ -337,6 +423,10 @@ class BillingIT extends SqlServerIntegrationTest {
             assertThat(l.total()).isEqualByComparingTo("300.00");
         });
         assertThat(penalty.narrative()).contains("computed 400.00").contains("Partial waiver");
+        // an amount other than the computed is approved by another person first (TOR 16.1, increment 94)
+        assertThat(penalty.chargeAdjustmentStatus()).isEqualTo("PENDING");
+        wf.approve(BillingChargeAdjustments.WORKFLOW, Actors.as(officer, () -> ctx.getBean(BillingChargeAdjustments.class).forBill(penalty.id())).id(),
+                supervisor);
         Actors.as(officer, () -> bills.finalizeBill(penalty.id()));
         var again = Actors.as(officer, () -> statements.assessPenalties(today)).stream().filter(x -> x.billNo().equals(late.billNo())).findFirst().orElseThrow();
         assertThat(again.alreadyBilled()).isEqualByComparingTo("300.00");
@@ -393,7 +483,7 @@ class BillingIT extends SqlServerIntegrationTest {
 
         var consolidated = Actors.as(officer, () -> statements.statements(new BillingStatements.StatementQuery(customer, null, null, null, false, null, today, true)));
         assertThat(consolidated).singleElement().satisfies(st -> {
-            assertThat(st.accounts()).extracting(BillingStatements.AccountTotal::customerNo).containsExactly("C" + sfx, "CA" + sfx);
+            assertThat(st.accounts()).extracting(AccountStatements.AccountTotal::customerNo).containsExactly("C" + sfx, "CA" + sfx);
             assertThat(st.balance()).isEqualByComparingTo("3500.00");
             assertThat(st.overdue()).isEqualByComparingTo("1000.00");
             assertThat(st.maxDaysOverdue()).isEqualTo(35);
@@ -401,9 +491,9 @@ class BillingIT extends SqlServerIntegrationTest {
         // delinquent accounts over 30 days, in a range of customer numbers (this test's one; others' customers share the prefix)
         var delinquent = Actors.as(officer, () -> statements.statements(new BillingStatements.StatementQuery(null, "C" + sfx, "C" + sfx, null, true, 30, today,
                 false)));
-        assertThat(delinquent).extracting(BillingStatements.Statement::customerNo).containsExactly("C" + sfx);
+        assertThat(delinquent).extracting(AccountStatements.Statement::customerNo).containsExactly("C" + sfx);
         var byOffice = Actors.as(officer, () -> statements.statements(new BillingStatements.StatementQuery(null, null, null, office, false, null, today, false)));
-        assertThat(byOffice).extracting(BillingStatements.Statement::customerNo).containsExactlyInAnyOrder("C" + sfx, "CA" + sfx);
+        assertThat(byOffice).extracting(AccountStatements.Statement::customerNo).containsExactlyInAnyOrder("C" + sfx, "CA" + sfx);
     }
 
     @Test
@@ -484,5 +574,372 @@ class BillingIT extends SqlServerIntegrationTest {
         assertThat(reports.remindOverdue()).isZero(); // once a day
         assertThat(jdbc.sql("SELECT COUNT(*) FROM ntf.notification WHERE recipient_user_id = :u AND category = 'BILLING'").param("u", officer)
                 .query(Long.class).single()).isPositive();
+    }
+
+    /** RMC 98-2026: an e-invoice is in the BIR's structured format, reaches its buyer electronically, and its data can be extracted. */
+    @Test
+    void anEInvoiceIsInTheBirFormatAndReachesItsBuyerByEMailLinkAndQrCode() throws Exception {
+        var sale = Actors.as(officer, () -> payments.cashSale(new PaymentService.CashSaleInput(customer, today, "CASH", null, "OPERATING", office,
+                "Sale of bid documents " + sfx, List.of(line("ITEM", "PRINCIPAL", "RENT", "Bid documents", "2", "500.00", null, "VAT"),
+                        line("ITEM", "PRINCIPAL", "RENT", "Exempt form", "1", "80.00", null, null)))));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        // the BIR's format: one JSON per transaction classification, each with its own EIS unique ID
+        var row = jdbc.sql("SELECT bir_json, eis_unique_ids FROM bill.eis_submission WHERE doc_no = :n AND event = 'ISSUE'").param("n", sale.documentNo())
+                .query().singleRow();
+        var docs = json.readTree((String) row.get("bir_json"));
+        assertThat(docs).hasSize(2);
+        assertThat(docs.get(0).path("CompInvoiceId").asText()).isEqualTo(sale.documentNo());
+        assertThat(docs.get(0).path("DocType").asText()).isEqualTo("01");
+        assertThat(docs.get(0).path("TransClass").asText()).isEqualTo("01");
+        assertThat(docs.get(0).path("SellerInfo").path("Tin").asText()).isEqualTo("000111222");
+        assertThat(docs.get(0).path("BuyerInfo").path("Tin").asText()).isEqualTo("123456789");
+        assertThat(docs.get(0).path("ItemList").get(0).path("NetSales").decimalValue()).isEqualByComparingTo("1000");
+        assertThat(docs.get(0).path("VATAmt").decimalValue()).isEqualByComparingTo("120");
+        assertThat(docs.get(0).path("NetAmtPay").decimalValue()).isEqualByComparingTo("1120");
+        assertThat(docs.get(1).path("TransClass").asText()).isEqualTo("03");
+        assertThat(docs.get(1).path("NetAmtPay").decimalValue()).isEqualByComparingTo("80");
+        var ids = ((String) row.get("eis_unique_ids")).split(",");
+        assertThat(ids).hasSize(2).allMatch(id -> id.length() == 24);
+        assertThat(docs.get(0).path("EisUniqueId").asText()).isEqualTo(ids[0]);
+
+        // the buyer: e-mailed a private link as soon as the invoice committed
+        var delivery = ctx.getBean(EDeliveryService.class);
+        var d = Actors.as(officer, () -> delivery.find("E_INVOICE", sale.documentId())).orElseThrow();
+        assertThat(d.status()).isEqualTo("SENT");
+        assertThat(d.simulated()).isTrue();
+        assertThat(d.email()).isEqualTo("lessee" + sfx + "@example.test");
+        assertThat(d.url()).matches("http://localhost:8181/e-invoice/[A-Za-z0-9_-]{43}");
+        // the link opens the invoice without an account, and gives its data in the BIR's format
+        var view = ctx.getBean(EInvoiceViewController.class);
+        var token = d.url().substring(d.url().lastIndexOf('/') + 1);
+        var page = view.page(token);
+        assertThat(page.getStatusCode().value()).isEqualTo(200);
+        assertThat(page.getBody()).contains("INVOICE").contains(sale.documentNo()).contains("Synthetic Seller (test)").contains("Synthetic Lessee " + sfx)
+                .contains("Bid documents").contains("1,000.00").contains("120.00").contains("1,200.00").contains("data:image/png;base64,").contains(ids[0])
+                .doesNotContain("<script").doesNotContain("CANCELLED");
+        assertThat(json.readTree(view.data(token).getBody()).get(0).path("EisUniqueId").asText()).isEqualTo(ids[0]);
+        assertThat(view.page("x".repeat(43)).getStatusCode().value()).isEqualTo(404);
+        assertThat(Actors.as(officer, () -> delivery.find("E_INVOICE", sale.documentId())).orElseThrow().viewCount()).isEqualTo(1);
+        // the printed invoice carries the same link as a QR code
+        assertThat(Actors.as(officer, () -> ctx.getBean(BillingDocuments.class).data("BIR_INVOICE", sale.documentId().toString(), Map.of())))
+                .containsEntry("viewUrl", d.url()).containsEntry("isSupplementary", false).extractingByKey("qrImage").asString().startsWith("data:image/png;base64,");
+        // it can be sent again, to another address; a wrong address is refused
+        assertThat(Actors.as(officer, () -> delivery.sendAgain("E_INVOICE", sale.documentId(), "accounts" + sfx + "@example.test")).email())
+                .isEqualTo("accounts" + sfx + "@example.test");
+        assertThat(Actors.as(officer, () -> delivery.find("E_INVOICE", sale.documentId())).orElseThrow().status()).isEqualTo("SENT");
+        assertThatThrownBy(() -> Actors.as(officer, () -> delivery.sendAgain("E_INVOICE", sale.documentId(), "not an address"))).isInstanceOf(Errors.RuleViolation.class);
+
+        // voided: the BIR gets a credit memo naming the invoice, and the buyer's copy says it was cancelled
+        Actors.as(officer, () -> payments.requestVoid(sale.id(), "Customer returned the documents"));
+        wf.approve(Bill.CANCEL_WORKFLOW, "PAYMENT:" + sale.id(), supervisor);
+        var cancel = json.readTree(jdbc.sql("SELECT bir_json FROM bill.eis_submission WHERE doc_no = :n AND event = 'CANCEL'").param("n", sale.documentNo())
+                .query(String.class).single());
+        assertThat(cancel.get(0).path("DocType").asText()).isEqualTo("03");
+        assertThat(cancel.get(0).path("CorrYN").asText()).isEqualTo("Y");
+        assertThat(cancel.get(0).path("PrevUniqueId").asText()).isEqualTo(ids[0]);
+        assertThat(cancel.get(1).path("PrevUniqueId").asText()).isEqualTo(ids[1]);
+        assertThat(view.page(token).getBody()).contains("THIS DOCUMENT WAS CANCELLED").contains("Customer returned the documents");
+
+        // a bill gets its link when finalized; "Send" e-mails it
+        var bill = finalizedBill(today, today.plusDays(30));
+        assertThat(Actors.as(officer, () -> delivery.find("BILL", bill.id())).orElseThrow().status()).isEqualTo("NOT_SENT");
+        Actors.as(officer, () -> bills.send(bill.id(), null));
+        var sent = Actors.as(officer, () -> delivery.find("BILL", bill.id())).orElseThrow();
+        assertThat(sent.status()).isEqualTo("SENT");
+        assertThat(view.page(sent.url().substring(sent.url().lastIndexOf('/') + 1)).getBody()).contains("BILLING INVOICE").contains(bill.billNo());
+    }
+
+    /** TOR 1.14: a bill in a foreign currency, booked at the approved rate and collected in that currency at another rate. */
+    @Test
+    void aForeignCurrencyBillIsBookedAtTheApprovedRateAndItsPaymentPostsTheRealizedDifference() {
+        var ids = new IdentityFixtures(ctx);
+        var accountant = user(ids, "Accountant", "ACCOUNTANT");
+        var chief = user(ids, "Chief Accountant", "CHIEF_ACCOUNTANT");
+        var controller = user(ids, "Controller", "CONTROLLER");
+        var acct = new AccountingFixtures(ctx);
+        var n = System.nanoTime();
+        var code = "B" + (char) ('A' + n % 26) + (char) ('A' + (n / 26) % 26);
+        while (jdbc.sql("SELECT COUNT(*) FROM acct.currency WHERE code = :c").param("c", code).query(Long.class).single() > 0) {
+            n++;
+            code = "B" + (char) ('A' + n % 26) + (char) ('A' + (n / 26) % 26);
+        }
+        var cur = code;
+        acct.currency(accountant, cur, "Test dollar", 2);
+        acct.rate(accountant, chief, cur, today, "50.00", "Reference rate (test)");
+        var cash = acct.account(controller, "1BF" + sfx, "ASSET", null, true, false, null);
+        var gain = acct.account(controller, "4BG" + sfx, "INCOME", null, true, false, null);
+        var loss = acct.account(controller, "5BL" + sfx, "EXPENSE", null, true, false, null);
+        acct.rule(chief, controller, "BILLING", "CASH_FOREIGN", "OPERATING", cur, cash);
+        acct.rule(chief, controller, "FX_REALIZED", "GAIN", "OPERATING", cur, gain);
+        acct.rule(chief, controller, "FX_REALIZED", "LOSS", "OPERATING", cur, loss);
+        // revaluation rules too, so a later fund-wide revaluation by another test can revalue this currency
+        acct.rule(chief, controller, "FX_REVALUATION", "UNREALIZED_GAIN", "OPERATING", cur, gain);
+        acct.rule(chief, controller, "FX_REVALUATION", "UNREALIZED_LOSS", "OPERATING", cur, loss);
+        var billing = new ForeignBillingSupport(ctx);
+        var receivableBefore = gl(RECEIVABLE);
+
+        // 100.00 plus 12% VAT = 112.00 at 50.00: 5,600.00 receivable, 5,000.00 revenue and 600.00 output tax
+        var bill = billing.finalizedBill(officer, customer, "OPERATING", office, today, 30, "Studio rental " + sfx, "RENT", "VAT", cur, "100.00", null, null);
+        assertThat(bill.currency()).isEqualTo(cur);
+        assertThat(bill.fcTotal()).isEqualByComparingTo("112.00");
+        assertThat(bill.total()).isEqualByComparingTo("5600.00");
+        assertThat(gl(RECEIVABLE).subtract(receivableBefore)).isEqualByComparingTo("5600.00");
+        assertThat(gl(RENT)).isEqualByComparingTo("-5000.00");
+
+        // a payment in another currency, or in cash at the counter, is refused
+        assertThatThrownBy(() -> billing.pay(officer, customer, today, "OPERATING", office, List.of(bill.id()), "PHP", "1000.00", "TT-" + sfx, null, null))
+                .isInstanceOf(Errors.RuleViolation.class);
+        // half received at the bank's rate of 52.00 (with its reason): 2,912.00 for 2,800.00 carried, a gain of 112.00
+        var first = billing.pay(officer, customer, today, "OPERATING", office, List.of(bill.id()), cur, "56.00", "TT-" + sfx, "52.00",
+                "Bank's buying rate on the day received (test)");
+        assertThat(first.amount()).isEqualByComparingTo("2912.00");
+        assertThat(first.foreignAmount()).isEqualByComparingTo("56.00");
+        assertThat(first.realizedFx()).isEqualByComparingTo("112.00");
+        assertThat(gl(cash)).isEqualByComparingTo("2912.00");
+        assertThat(gl(gain)).isEqualByComparingTo("-112.00");
+        assertThat(gl(RECEIVABLE).subtract(receivableBefore)).isEqualByComparingTo("2800.00");
+        var half = billing.get(officer, bill.id());
+        assertThat(half.fcPaid()).isEqualByComparingTo("56.00");
+        assertThat(half.paid()).isEqualByComparingTo("2800.00");
+        var receipt = Actors.as(officer, () -> payments.documents(customer)).stream().filter(x -> x.docNo().equals(first.documentNo())).findFirst().orElseThrow();
+        assertThat(receipt.foreignNote()).contains(cur).contains("56.00").contains("52");
+
+        // the rest at the approved rate: no difference, the bill is paid in both currencies
+        var rest = billing.pay(officer, customer, today, "OPERATING", office, List.of(bill.id()), cur, "56.00", "TT2-" + sfx, null, null);
+        assertThat(rest.realizedFx()).isEqualByComparingTo("0");
+        assertThat(rest.amount()).isEqualByComparingTo("2800.00");
+        var paid = billing.get(officer, bill.id());
+        assertThat(paid.status()).isEqualTo("PAID");
+        assertThat(paid.fcPaid()).isEqualByComparingTo("112.00");
+        assertThat(gl(RECEIVABLE).subtract(receivableBefore)).isEqualByComparingTo("0");
+        assertThat(jdbc.sql("""
+                SELECT COALESCE(SUM(l.fc_debit - l.fc_credit), 0) FROM acct.journal_line l JOIN acct.account a ON a.id = l.account_id
+                WHERE a.code = :a AND l.fc_currency = :c""").param("a", cash).param("c", cur).query(BigDecimal.class).single()).isEqualByComparingTo("112.00");
+    }
+
+    /**
+     * TOR 1.21: gateway callbacks only from allowed addresses and within the replay window; the settlement report
+     * matched to the payments and the bank credit with the fees posted; mismatched and reversed payments resolved, and
+     * refunds made, only with another person's approval.
+     */
+    @Test
+    @Tag("TOR-1.21")
+    void gatewayCallbacksSettlementsAndResolutionsAreControlled() throws Exception {
+        var fx = new IdentityFixtures(ctx);
+        var reconciler = user(fx, "Bank Reconciler", "BANK_RECONCILER");
+        var treasurer = user(fx, "Treasurer", "TREASURER");
+        var treasuryOfficer = user(fx, "Treasury Officer", "TREASURY_OFFICER");
+        var chief = user(fx, "Chief Accountant", "CHIEF_ACCOUNTANT");
+        var controller = user(fx, "Controller", "CONTROLLER");
+        var acct = new AccountingFixtures(ctx);
+        synchronized (BillingIT.class) {
+            if (jdbc.sql("SELECT COUNT(*) FROM acct.account WHERE code = '5G-FEEIT'").query(Long.class).single() == 0) {
+                acct.rule(chief, controller, "GATEWAY_SETTLEMENT", "FEE", null, null, acct.account(controller, "5G-FEEIT", "EXPENSE", null, true, false, null));
+                acct.rule(chief, controller, "GATEWAY_SETTLEMENT", "SUSPENSE", null, null,
+                        acct.account(controller, "2G-SUSIT", "LIABILITY", null, true, false, null));
+            }
+            if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(Bill.PRIORITY_KEY, today).filter(v -> v.versionId() != null).isEmpty()) {
+                new ConfigTestSupport(ctx).approved(maker, checker, Bill.PRIORITY_KEY, "[\"PENALTY\",\"INTEREST\",\"PRINCIPAL\"]", AccountingFixtures.EPOCH);
+            }
+        }
+        var bankGl = acct.account(controller, "1G" + sfx, "ASSET", null, true, false, null);
+        var bankCode = "GW" + sfx;
+        new ph.gov.pcso.fas.cashmanagement.internal.CashFixtures(ctx).bankAccount(treasuryOfficer, treasurer, bankCode, "Synthetic Bank", "73" + sfx,
+                "OPERATING", office, bankGl);
+
+        // callbacks: refused from an address not on the allow-list, or sent outside the replay window; each refusal kept
+        var bill = finalizedBill(today, today.plusDays(30));
+        var link = Actors.as(officer, () -> online.create(bill.id(), "SIMULATED"));
+        gateway.pay(link.providerRef(), link.amount());
+        var fromElsewhere = gateway.callback(link.providerRef());
+        assertThat(online.callback("SIMULATED", fromElsewhere.getValue(), fromElsewhere.getKey(), "198.51.100.7")).isFalse();
+        var stale = gateway.callback(link.providerRef(), java.time.Instant.now().minusSeconds(900), "evt-stale-" + sfx);
+        assertThat(online.callback("SIMULATED", stale.getValue(), stale.getKey(), "127.0.0.1")).isFalse();
+        assertThat(online.callback("SIMULATED", fromElsewhere.getValue(), fromElsewhere.getKey(), "::ffff:127.0.0.1")).isTrue();
+        assertThat(Actors.as(officer, () -> online.rejections())).extracting(OnlinePayments.RejectionView::reasonCode)
+                .contains("ADDRESS_NOT_ALLOWED", "OUTSIDE_WINDOW");
+        assertThat(Actors.as(officer, () -> online.forBill(bill.id())).get(0).status()).isEqualTo("PAID");
+        var cashBefore = gl(CASH);
+
+        // the settlement report: card numbers are refused; the payment is matched, the unknown one listed, the fee posted
+        var header = "gateway,gateway_ref,settlement_date,gross_amount,fee_amount,net_amount,payout_ref,bank_account_code\n";
+        var withCard = header + "SIMULATED,4111 1111 1111 1111," + today + ",100.00,0.00,100.00,PC-" + sfx + "," + bankCode + "\n";
+        var refused = Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.upload(ctx, "GATEWAY_SETTLEMENT", "card-" + sfx + ".csv",
+                new java.io.ByteArrayInputStream(withCard.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        assertThat(refused.status()).isEqualTo("HAS_ERRORS");
+        var gross = link.amount();
+        var net = gross.subtract(new BigDecimal("25.00"));
+        var report = header + "SIMULATED," + link.providerRef() + "," + today + "," + gross + ",25.00," + net + ",PO-" + sfx + "," + bankCode + "\n"
+                + "SIMULATED,UNKNOWN-" + sfx + "," + today + ",500.00,0.00,500.00,PO-" + sfx + "," + bankCode + "\n";
+        var job = Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.upload(ctx, "GATEWAY_SETTLEMENT", "settle-" + sfx + ".csv",
+                new java.io.ByteArrayInputStream(report.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        assertThat(job.status()).as(() -> Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.errors(ctx, job.id())))
+                .isEqualTo("VALIDATED");
+        Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.submit(ctx, job.id()));
+        assertThatThrownBy(() -> wf.approve("IMPORT_GATEWAY_SETTLEMENT", job.id(), reconciler)).isInstanceOf(DomainException.class);
+        wf.approve("IMPORT_GATEWAY_SETTLEMENT", job.id(), treasurer);
+        assertThat(Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.controls(ctx, job.id())).reconciliation())
+                .isEqualTo("MATCHED");
+        var gs = new ph.gov.pcso.fas.bankreconciliation.internal.GatewaySettlementTestSupport(ctx);
+        var settled = gs.settlements(reconciler, null).stream().filter(x -> x.providerRef().equals(link.providerRef())).findFirst().orElseThrow();
+        assertThat(settled.matchStatus()).isEqualTo("MATCHED");
+        assertThat(settled.fee()).isEqualByComparingTo("25");
+        var unknown = gs.settlements(reconciler, "OPEN").stream().filter(x -> x.providerRef().equals("UNKNOWN-" + sfx)).findFirst().orElseThrow();
+        assertThat(unknown.matchStatus()).isEqualTo("UNMATCHED");
+        var payout = gs.payouts(reconciler).stream().filter(p -> p.payoutRef().equals("PO-" + sfx)).findFirst().orElseThrow();
+        assertThat(payout.net()).isEqualByComparingTo(net.add(new BigDecimal("500")));
+        assertThat(payout.journalId()).isNotNull();
+        assertThat(payout.bankRef()).isNull(); // not on a bank statement yet
+        assertThat(gl(CASH).subtract(cashBefore)).isEqualByComparingTo(gross.negate());
+        assertThat(gl("5G-FEEIT")).isEqualByComparingTo("25");
+        assertThat(gl("2G-SUSIT")).isEqualByComparingTo("-500");
+        assertThat(gl(bankGl)).isEqualByComparingTo(net.add(new BigDecimal("500")));
+        assertThat(jdbc.sql("SELECT settled_fee FROM bill.payment_intent WHERE public_id = :id").param("id", link.id()).query(BigDecimal.class).single())
+                .isEqualByComparingTo("25");
+        // the bank statement with the payout's credit: matched to the payout and booked
+        var statement = "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance,opening_balance,closing_balance\n" + bankCode + ","
+                + today + ",BK-" + sfx + ",Gateway payout PO-" + sfx + ",,," + payout.net() + "," + payout.net() + ",0.00," + payout.net() + "\n";
+        var st = Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.upload(ctx, "BANK_STATEMENT", "gw-st-" + sfx + ".csv",
+                new java.io.ByteArrayInputStream(statement.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        Actors.as(reconciler, () -> ph.gov.pcso.fas.imports.internal.ImportTestSupport.submit(ctx, st.id()));
+        wf.approve("IMPORT_BANK_STATEMENT", st.id(), treasurer);
+        assertThat(gs.payouts(reconciler).stream().filter(p -> p.payoutRef().equals("PO-" + sfx)).findFirst().orElseThrow().bankRef())
+                .isEqualTo("BK-" + sfx);
+        assertThat(jdbc.sql("SELECT status + '/' + match_kind FROM brec.statement_line WHERE bank_ref = :r").param("r", "BK-" + sfx).query(String.class)
+                .single()).isEqualTo("MATCHED/BOOKED");
+        // the payment not matched is cleared with a note
+        assertThatThrownBy(() -> gs.resolve(reconciler, unknown.id(), " ")).isInstanceOf(Errors.RuleViolation.class);
+        var cleared = gs.resolve(reconciler, unknown.id(), "Belongs to another merchant; refunded by the gateway, journal out of suspense (synthetic)");
+        assertThat(cleared.resolved()).isTrue();
+        assertThat(cleared.resolvedBy()).isEqualTo("Bank Reconciler");
+        assertThatThrownBy(() -> gs.resolve(reconciler, settled.id(), "matched ones are not resolved")).isInstanceOf(Errors.Conflict.class);
+
+        // a mismatched amount: accepted for the amount paid, only when another person approves
+        var other = finalizedBill(today, today.plusDays(30));
+        var link2 = Actors.as(officer, () -> online.create(other.id(), "SIMULATED"));
+        gateway.pay(link2.providerRef(), new BigDecimal("1.00"));
+        online.reconcile();
+        assertThat(Actors.as(officer, () -> online.forBill(other.id())).get(0).status()).isEqualTo("MISMATCH");
+        assertThatThrownBy(() -> Actors.as(officer, () -> online.resolve(link2.id(), "VOID", "no payment to void"))).isInstanceOf(Errors.Conflict.class);
+        var accepting = Actors.as(officer, () -> online.resolve(link2.id(), "ACCEPT", "Customer paid part; the rest stays on the bill (synthetic)"));
+        assertThat(accepting.pendingAction()).isEqualTo("ACCEPT");
+        var action2 = jdbc.sql("SELECT a.public_id FROM bill.gateway_action a JOIN bill.payment_intent i ON i.id = a.intent_id WHERE i.public_id = :id")
+                .param("id", link2.id()).query(UUID.class).single();
+        assertThatThrownBy(() -> wf.approve(OnlinePayments.RESOLUTION_WORKFLOW, action2, officer)).isInstanceOf(DomainException.class);
+        wf.approve(OnlinePayments.RESOLUTION_WORKFLOW, action2, supervisor);
+        var accepted = Actors.as(officer, () -> online.forBill(other.id())).get(0);
+        assertThat(accepted.status()).isEqualTo("PAID");
+        assertThat(accepted.resolution()).isEqualTo("ACCEPT");
+        assertThat(Actors.as(officer, () -> bills.get(other.id())).paid()).isEqualByComparingTo("1.00");
+        assertThat(Actors.as(officer, () -> online.actions())).filteredOn(a -> a.id().equals(action2)).singleElement().satisfies(a -> {
+            assertThat(a.status()).isEqualTo("DONE");
+            assertThat(a.requestedBy()).isEqualTo("Billing Officer");
+            assertThat(a.decidedBy()).isEqualTo("Billing Supervisor");
+            assertThat(a.decidedAt()).isNotNull();
+        });
+
+        // another one written off: nothing recorded
+        var third = finalizedBill(today, today.plusDays(30));
+        var link3 = Actors.as(officer, () -> online.create(third.id(), "SIMULATED"));
+        gateway.pay(link3.providerRef(), new BigDecimal("2.00"));
+        online.reconcile();
+        Actors.as(officer, () -> online.resolve(link3.id(), "WRITE_OFF", "Test payment by the gateway's support team (synthetic)"));
+        var action3 = jdbc.sql("SELECT a.public_id FROM bill.gateway_action a JOIN bill.payment_intent i ON i.id = a.intent_id WHERE i.public_id = :id")
+                .param("id", link3.id()).query(UUID.class).single();
+        wf.approve(OnlinePayments.RESOLUTION_WORKFLOW, action3, supervisor);
+        assertThat(Actors.as(officer, () -> online.forBill(third.id())).get(0).status()).isEqualTo("WRITTEN_OFF");
+        assertThat(Actors.as(officer, () -> bills.get(third.id())).paid()).isEqualByComparingTo("0");
+
+        // a chargeback found by the polling of paid links: held as reversed until the payment is voided with approval
+        gateway.chargeback(link.providerRef());
+        online.reconcile();
+        assertThat(Actors.as(officer, () -> online.exceptions())).anySatisfy(x -> {
+            assertThat(x.id()).isEqualTo(link.id());
+            assertThat(x.status()).isEqualTo("REVERSED");
+        });
+        Actors.as(officer, () -> online.resolve(link.id(), "VOID", "Card holder disputed the payment (synthetic)"));
+        var action1 = jdbc.sql("""
+                SELECT a.public_id FROM bill.gateway_action a JOIN bill.payment_intent i ON i.id = a.intent_id WHERE i.public_id = :id AND a.action = 'VOID'""")
+                .param("id", link.id()).query(UUID.class).single();
+        wf.approve(OnlinePayments.RESOLUTION_WORKFLOW, action1, supervisor);
+        assertThat(jdbc.sql("SELECT status FROM bill.payment WHERE reference_no = :r").param("r", "SIMULATED " + link.providerRef()).query(String.class)
+                .single()).isEqualTo("VOIDED");
+        assertThat(Actors.as(officer, () -> online.exceptions())).noneSatisfy(x -> assertThat(x.id()).isEqualTo(link.id()));
+    }
+
+    /**
+     * TOR 16.4, 16.5: a long narrative with paragraphs; collection instructions from the bill, the customer or PCSO's
+     * default, fixed at finalization; an issued bill's wording revised with a reason and reprinted as a revised copy;
+     * a replacement bill printed with the bill it corrects.
+     */
+    @Test
+    @Tag("TOR-16.4")
+    @Tag("TOR-16.5")
+    void billWordingInstructionsRevisionsAndReprints() throws Exception {
+        synchronized (BillingIT.class) {
+            if (ctx.getBean(ph.gov.pcso.fas.systemconfiguration.ConfigLookup.class).effective(Bill.COLLECTION_KEY, today).filter(v -> v.versionId() != null).isEmpty()) {
+                new ConfigTestSupport(ctx).approved(maker, checker, Bill.COLLECTION_KEY, "Pay at the cashier (synthetic default)", AccountingFixtures.EPOCH);
+            }
+            if (jdbc.sql("SELECT COUNT(*) FROM doc.template_version WHERE document_type = 'BILLING_STATEMENT' AND status = 'APPROVED'").query(Long.class).single() == 0) {
+                var fx = new IdentityFixtures(ctx);
+                fx.activeGrant(maker, "CONFIG_MAKER");
+                fx.activeGrant(checker, "CONFIG_APPROVER");
+                new ph.gov.pcso.fas.documents.internal.DocumentFixtures(ctx).approved(maker, checker, "BILLING_STATEMENT", "Billing statement (test)",
+                        java.nio.file.Files.readString(ph.gov.pcso.fas.documents.internal.DocumentFixtures.SAMPLES.resolve("BILLING_STATEMENT.html")), "test");
+            }
+        }
+        var line = line("ITEM", "PRINCIPAL", "RENT", "Function hall", "1", "15000.00", null, null);
+        var narrative = "Paragraph one of the services.\n\n" + "x".repeat(5000);
+        // a narrative longer than the old 4,000 characters is kept; one over 20,000 is refused
+        var draft = Actors.as(officer, () -> bills.create(new BillService.BillInput(customer, "OPERATING", office, today, today.plusDays(30), "Venue " + sfx,
+                List.of(line), null, null, null, narrative, null, null)));
+        assertThat(draft.narrative()).hasSize(narrative.length());
+        assertThat(draft.collectionInstructionsSource()).isEqualTo("DEFAULT");
+        assertThatThrownBy(() -> Actors.as(officer, () -> bills.setNarrative(draft.id(), "y".repeat(20_001)))).hasMessageContaining("20,000");
+        // the customer's own instructions win over the default; the bill's own over both; finalizing fixes them on the bill
+        var c = Actors.as(officer, () -> master.customers("C" + sfx)).getFirst();
+        Actors.as(officer, () -> master.saveCustomer(c.id(), new MasterService.CustomerInput(c.customerNo(), c.name(), c.tin(), c.address(), c.email(), c.phone(),
+                c.customerType(), true, "Deposit to the synthetic bank account")));
+        assertThat(Actors.as(officer, () -> bills.get(draft.id())).collectionInstructions()).isEqualTo("Deposit to the synthetic bank account");
+        var issued = Actors.as(officer, () -> bills.finalizeBill(draft.id()));
+        assertThat(issued.collectionInstructionsSource()).isEqualTo("BILL");
+        Actors.as(officer, () -> master.saveCustomer(c.id(), new MasterService.CustomerInput(c.customerNo(), c.name(), c.tin(), c.address(), c.email(), c.phone(),
+                c.customerType(), true, "Changed later")));
+        assertThat(Actors.as(officer, () -> bills.get(draft.id())).collectionInstructions()).isEqualTo("Deposit to the synthetic bank account");
+
+        // the first print is the original; the next a reprint; paragraphs are kept (pre-wrap) and instructions printed
+        var first = Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", issued.id().toString(), Map.of()));
+        assertThat(first).contains("ORIGINAL").contains(issued.billNo()).contains("Paragraph one of the services.").contains("Deposit to the synthetic bank account")
+                .contains("pre-wrap").doesNotContain("REVISED COPY");
+        assertThat(Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", issued.id().toString(), Map.of())))
+                .contains("REPRINT — COPY 2");
+
+        // revising the wording: a reason, a change, kept with before and after; a draft is not revised this way
+        assertThatThrownBy(() -> Actors.as(officer, () -> bills.revise(issued.id(), issued.particulars(), issued.narrative(), issued.collectionInstructions(), "no-op")))
+                .hasMessageContaining("Nothing was changed");
+        var revised = Actors.as(officer, () -> bills.revise(issued.id(), "Venue " + sfx + ", corrected", issued.narrative(), "Pay at the cashier only", "Wrong venue name"));
+        assertThat(revised.revisionNo()).isEqualTo(1);
+        assertThat(revised.total()).isEqualByComparingTo(issued.total());
+        var history = Actors.as(officer, () -> bills.revisions(issued.id()));
+        assertThat(history).singleElement().satisfies(r -> {
+            assertThat(r.reason()).isEqualTo("Wrong venue name");
+            assertThat(r.before().get("particulars")).isEqualTo("Venue " + sfx);
+            assertThat(r.after().get("collectionInstructions")).isEqualTo("Pay at the cashier only");
+        });
+        assertThat(Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", issued.id().toString(), Map.of())))
+                .contains("REVISED COPY — REVISION 1").contains("Wrong venue name").contains("Pay at the cashier only").contains("REPRINT — COPY 3");
+        var other = Actors.as(officer, () -> bills.create(new BillService.BillInput(customer, "OPERATING", office, today, today.plusDays(30), "Draft " + sfx, List.of(line))));
+        assertThatThrownBy(() -> Actors.as(officer, () -> bills.revise(other.id(), "Changed", null, null, "draft"))).hasMessageContaining("issued bill");
+        assertThat(Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", other.id().toString(), Map.of())))
+                .contains("DRAFT — NOT FINALIZED");
+
+        // a correction: the replacement prints the bill it corrects once the original's cancellation is approved
+        var correction = Actors.as(officer, () -> statements.correct(issued.id(), "Wrong rate"));
+        wf.approve(Bill.CANCEL_WORKFLOW, "BILL:" + issued.id(), supervisor);
+        var replacement = Actors.as(officer, () -> bills.finalizeBill(correction.id()));
+        assertThat(Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", replacement.id().toString(), Map.of())))
+                .contains("corrects and replaces bill " + issued.billNo());
+        assertThat(Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", issued.id().toString(), Map.of())))
+                .contains("CANCELLED").contains("Replaced by bill " + replacement.billNo());
     }
 }

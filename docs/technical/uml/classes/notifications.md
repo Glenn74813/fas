@@ -32,6 +32,17 @@ classDiagram
     +String body
     +String link
   }
+  class OutboundMail["OutboundMail"] {
+    <<interface>>
+    +send(String, String, String) Outcome
+  }
+  class OutboundMail_Outcome["OutboundMail.Outcome"] {
+    <<record>>
+    +boolean sent
+    +boolean simulated
+    +String error
+  }
   AlertSource *-- AlertSource_Item
   NotificationApi *-- NotificationApi_Notice
+  OutboundMail *-- OutboundMail_Outcome
 ```

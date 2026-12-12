@@ -34,9 +34,15 @@ class SupplierDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> masterList(Request r) {
-        var rows = suppliers.search(null, r.param("status")).stream().map(s -> row("code", s.code(), "name", s.name(), "contact", s.contactPerson(), "email",
-                s.email(), "phone", s.phone(), "address", s.address(), "tin", s.tin(), "philgepsNo", s.philgepsNo(), "terms",
-                s.paymentTermsDays() == null ? "" : s.paymentTermsDays() + " days", "vatStatus", words(s.vatStatus()), "status", words(s.status()))).toList();
+        // TOR 12.8: as of a past date, each supplier's name, TIN, address and VAT status are those of the version then in force
+        var asOf = r.asOf();
+        var rows = suppliers.search(null, r.param("status")).stream().map(s -> {
+            var v = asOf == null ? java.util.Optional.<ph.gov.pcso.fas.suppliers.SupplierDirectory.SupplierRef>empty() : suppliers.findAsOf(s.id(), asOf);
+            return row("code", s.code(), "name", v.map(x -> x.name()).orElse(s.name()), "contact", s.contactPerson(), "email",
+                s.email(), "phone", s.phone(), "address", v.map(x -> x.address()).orElse(s.address()), "tin", v.map(x -> x.tin()).orElse(s.tin()),
+                "philgepsNo", s.philgepsNo(), "terms", s.paymentTermsDays() == null ? "" : s.paymentTermsDays() + " days", "vatStatus",
+                words(v.map(x -> x.vatStatus()).orElse(s.vatStatus())), "status", words(s.status()));
+        }).toList();
         var m = new HashMap<String, Object>();
         m.put("asOf", date(r.asOf()));
         m.put("rows", rows);

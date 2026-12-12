@@ -71,15 +71,16 @@ class ArController {
     // --- reports (TOR 25.1.12, 25.1.13, 25.1.15) ---
 
     @GetMapping("/balance")
-    public ReceivableService.Balance balance(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
-        return receivables.balance(asOf);
+    public ReceivableService.Balance balance(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            @RequestParam(required = false) java.util.UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return receivables.balance(asOf, dimensionUnitId, dimensionAsOf);
     }
 
     @GetMapping("/aging")
     public ReceivableService.Aging aging(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
-            @RequestParam(defaultValue = "") String buckets) {
+            @RequestParam(defaultValue = "") String buckets, @RequestParam(required = false) java.util.UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
         var limits = Arrays.stream(buckets.split(",")).map(String::trim).filter(s -> !s.isEmpty()).map(Integer::valueOf).toList();
-        return receivables.aging(asOf, limits);
+        return receivables.aging(asOf, limits, dimensionUnitId, dimensionAsOf);
     }
 
     @GetMapping("/monitoring")

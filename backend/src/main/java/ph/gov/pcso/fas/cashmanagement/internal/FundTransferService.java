@@ -14,6 +14,7 @@ import ph.gov.pcso.fas.accounting.AccountDetermination;
 import ph.gov.pcso.fas.accounting.PostingApi;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
+import ph.gov.pcso.fas.cashmanagement.TransferControls;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
@@ -45,10 +46,14 @@ class FundTransferService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+    private final TransferControls limits;
 
-    FundTransferService(FundTransferRepository transfers, BankAccountRepository banks, PostingApi posting,
+    FundTransferService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, FundTransferRepository transfers, BankAccountRepository banks, PostingApi posting,
             AccountDetermination rules, OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser,
-            BusinessClock clock, AuditTrail audit) {
+            BusinessClock clock, AuditTrail audit, TransferControls limits) {
+        this.limits = limits;
+        this.validation = validation;
         this.transfers = transfers;
         this.banks = banks;
         this.posting = posting;
@@ -66,7 +71,8 @@ class FundTransferService {
     }
 
     record TransferView(UUID id, String fromAccount, String fromFund, String toAccount, String toFund, BigDecimal amount,
-            LocalDate transferDate, String reference, String reason, String status, UUID journalId, Instant requestedAt) {
+            LocalDate transferDate, String reference, String reason, String status, UUID journalId, Instant requestedAt, Instant decidedAt,
+            String journalNo, Instant postedAt) {
     }
 
     @Transactional(readOnly = true)
@@ -78,21 +84,46 @@ class FundTransferService {
     @Transactional
     public TransferView request(TransferInput in) {
         access.require(REQUEST);
-        var from = banks.findByPublicId(in.fromAccountId()).orElseThrow(() -> new Errors.NotFound("Source bank account"));
-        var to = banks.findByPublicId(in.toAccountId()).orElseThrow(() -> new Errors.NotFound("Destination bank account"));
-        if (from.getId().equals(to.getId())) {
-            throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose two different bank accounts");
+        // TOR 1.20: every refusal is kept in the transfer exception log, and the approved limits are enforced
+        LocalDate date;
+        BankAccount from;
+        BankAccount to;
+        try {
+            from = banks.findByPublicId(in.fromAccountId()).orElseThrow(() -> new Errors.NotFound("Source bank account"));
+            to = banks.findByPublicId(in.toAccountId()).orElseThrow(() -> new Errors.NotFound("Destination bank account"));
+            if (from.getId().equals(to.getId())) {
+                throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose two different bank accounts");
+            }
+            if (!from.active() || !to.active()) {
+                throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Both bank accounts must be active");
+            }
+            if (!"PHP".equals(from.getCurrencyCode()) || !"PHP".equals(to.getCurrencyCode())) {
+                // buying or selling foreign currency changes the foreign balance at a rate: a journal with the foreign amounts
+                // (booked at the approved rate) records it, so the foreign-currency account keeps its foreign balance (TOR 1.14)
+                throw new Errors.RuleViolation("FOREIGN_CURRENCY_ACCOUNT", "Transfers involve peso accounts only; record a transfer into or out of the "
+                        + (!"PHP".equals(from.getCurrencyCode()) ? from.getCurrencyCode() + " account " + from.getCode() : to.getCurrencyCode() + " account " + to.getCode())
+                        + " as a journal with its foreign amount (Accounting, Journals)");
+            }
+            if (in.amount() == null || in.amount().signum() <= 0 || in.amount().stripTrailingZeros().scale() > 2) {
+                throw new Errors.RuleViolation("INVALID_AMOUNT", "A positive amount in centavos is required");
+            }
+            if (in.reason() == null || in.reason().isBlank()) {
+                throw new Errors.RuleViolation("REASON_REQUIRED", "State the purpose of the transfer");
+            }
+            date = in.transferDate() == null ? clock.today() : in.transferDate();
+            // TOR 1.11, 1.12: the user-defined rules for fund transfers
+            validation.enforce(CashValidationTargets.TRANSFER, date, ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject.of(
+                    ph.gov.pcso.fas.systemconfiguration.DataValidation.values("fromAccount", from.getCode(), "fromFund", from.getFundCode(), "toAccount", to.getCode(),
+                            "toFund", to.getFundCode(), "amount", in.amount(), "transferDate", date, "reference", in.reference() == null || in.reference().isBlank()
+                                    ? null : in.reference().trim(), "reason", in.reason().trim())), "fund transfer");
+            limits.enforce(new TransferControls.Attempt(TransferControls.Kind.FUND_TRANSFER, from.getId(), to.getId(), in.amount(), date));
+        } catch (ph.gov.pcso.fas.shared.error.DomainException refusal) {
+            if (!TransferControls.logged(refusal)) {
+                limits.refused(new TransferControls.Attempt(TransferControls.Kind.FUND_TRANSFER,
+                        accountId(in.fromAccountId()), accountId(in.toAccountId()), in.amount(), in.transferDate()), refusal);
+            }
+            throw refusal;
         }
-        if (!from.active() || !to.active()) {
-            throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Both bank accounts must be active");
-        }
-        if (in.amount() == null || in.amount().signum() <= 0 || in.amount().stripTrailingZeros().scale() > 2) {
-            throw new Errors.RuleViolation("INVALID_AMOUNT", "A positive amount in centavos is required");
-        }
-        if (in.reason() == null || in.reason().isBlank()) {
-            throw new Errors.RuleViolation("REASON_REQUIRED", "State the purpose of the transfer");
-        }
-        var date = in.transferDate() == null ? clock.today() : in.transferDate();
         var t = transfers.save(new FundTransfer(from.getId(), to.getId(), in.amount(), date,
                 in.reference() == null || in.reference().isBlank() ? null : in.reference().trim(), in.reason().trim(),
                 currentUser.requireId(), clock.now()));
@@ -102,6 +133,10 @@ class FundTransferService {
         workflow.start(new WorkflowApi.StartRequest(WORKFLOW, t.getPublicId().toString(), "Transfer " + in.amount().toPlainString()
                 + " from " + from.getCode() + " to " + to.getCode(), in.amount(), "PHP", from.getFundCode(), from.getOrgUnitId(), Set.of()));
         return view(t);
+    }
+
+    private Long accountId(UUID id) {
+        return id == null ? null : banks.findByPublicId(id).map(BankAccount::getId).orElse(null);
     }
 
     @Transactional
@@ -127,10 +162,12 @@ class FundTransferService {
                     lines.add(new PostingApi.Line(rules.account(EVENT, "TRANSFER_IN", to.getFundCode(), null, d), to.getFundCode(),
                             toUnit, null, t.getAmount(), text, null, null));
                 }
+                var now = clock.now();
                 var posted = posting.post(new PostingApi.PostingRequest(CollectionService.MODULE, "FUND_TRANSFER", t.getPublicId().toString(),
                         "APPROVED", "fund-transfer:" + t.getPublicId(), d, d, false, text
-                        + (t.getReference() == null ? "" : " (" + t.getReference() + ")"), lines));
-                t.decide(FundTransfer.Status.POSTED, e.actorUserId(), clock.now(), posted.journalId());
+                        + (t.getReference() == null ? "" : " (" + t.getReference() + ")"), lines)
+                        .approvedBy(t.getRequestedBy(), t.getRequestedAt(), e.actorUserId(), now));
+                t.decide(FundTransfer.Status.POSTED, e.actorUserId(), now, posted.journalId());
             }
             case REJECTED, RETURNED -> t.decide(FundTransfer.Status.REJECTED, e.actorUserId(), clock.now(), null);
             case CANCELLED -> t.decide(FundTransfer.Status.WITHDRAWN, null, clock.now(), null);
@@ -142,7 +179,9 @@ class FundTransferService {
     private TransferView view(FundTransfer t) {
         var from = banks.findById(t.getFromAccountId()).orElseThrow();
         var to = banks.findById(t.getToAccountId()).orElseThrow();
+        var posted = t.getJournalId() == null ? null : posting.posted(java.util.List.of(t.getJournalId())).get(t.getJournalId());
         return new TransferView(t.getPublicId(), from.getCode(), from.getFundCode(), to.getCode(), to.getFundCode(), t.getAmount(),
-                t.getTransferDate(), t.getReference(), t.getReason(), t.getStatus().name(), t.getJournalId(), t.getRequestedAt());
+                t.getTransferDate(), t.getReference(), t.getReason(), t.getStatus().name(), t.getJournalId(), t.getRequestedAt(), t.getDecidedAt(),
+                posted == null ? null : posted.journalNo(), posted == null ? null : posted.postedAt());
     }
 }

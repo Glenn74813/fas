@@ -55,3 +55,105 @@ Created in `V4_6__integration_outbox.sql`.
 - index ix_outbox_due (status, next_attempt_at, +channel)
 - index ix_outbox_source (source_module, source_ref)
 
+## intg.pcso_feed
+
+1. Feeds -------------------------------------------------------------------------------------------------------- An inbound feed from another PCSO system: where it is pulled from, in which format, when, and as which account.
+
+Created in `V12_0__pcso_feeds_sms_budget.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `code` | nvarchar(20) | no | PK | CSIS, HRIS or LOTTERY; Allowed values: CSIS, HRIS, LOTTERY |
+| `name` | nvarchar(200) | no |  | the feed as shown on screen |
+| `system_name` | nvarchar(200) | no |  | the PCSO system that sends it |
+| `source_kind` | nvarchar(10) | no |  | SIMULATOR: the built-in demo endpoint; HTTP: the system's own endpoint; Allowed values: HTTP, SIMULATOR |
+| `endpoint_url` | nvarchar(500) | yes |  | HTTPS address of the system's endpoint (HTTP source); its key is in the server environment |
+| `message_format` | nvarchar(4) | no |  | format of the messages pulled; Allowed values: CSV, JSON |
+| `enabled` | bit | no |  | 1: pulled on schedule; default `((0))` |
+| `pull_time` | time(0) | no |  | Philippine time of the daily scheduled pull |
+| `lookback_days` | int | no |  | how many past business days a scheduled pull catches up |
+| `run_as_user_id` | bigint | yes | FK → `iam.fas_user.id` | the account whose permissions post the records (the uploader or preparer of record) |
+| `last_business_date` | date | yes |  | latest business date pulled |
+| `last_run_at` | datetime2(3) | yes |  | UTC, when the feed last ran |
+| `updated_by` | bigint | yes | FK → `iam.fas_user.id` | who last changed the settings |
+| `updated_at` | datetime2(3) | no |  | UTC, when the settings last changed |
+| `row_version` | bigint | no |  | optimistic lock; default `((0))` |
+
+- check ck_pcso_feed_code: `([code]='LOTTERY' OR [code]='HRIS' OR [code]='CSIS')`
+- check ck_pcso_feed_format: `([message_format]='CSV' OR [message_format]='JSON')`
+- check ck_pcso_feed_http: `([source_kind]<>'HTTP' OR [endpoint_url] IS NOT NULL)`
+- check ck_pcso_feed_lookback: `([lookback_days]>=(1) AND [lookback_days]<=(31))`
+- check ck_pcso_feed_source: `([source_kind]='HTTP' OR [source_kind]='SIMULATOR')`
+
+## intg.pcso_feed_record
+
+One record received from a feed, kept once by the sender's key: what it said, and what became of it.
+
+Created in `V12_0__pcso_feeds_sms_budget.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | internal key |
+| `public_id` | uniqueidentifier | no |  | key used by the API |
+| `feed_code` | nvarchar(20) | no | FK → `intg.pcso_feed.code` | the feed |
+| `record_type` | nvarchar(20) | no |  | e.g. GUARANTEE_LETTER, PAYROLL, REMITTANCE, EMPLOYEE, SALES, PRIZE |
+| `source_key` | nvarchar(100) | no |  | the sender's record ID (idempotency key) |
+| `run_id` | bigint | no | FK → `intg.pcso_feed_run.id` | the run that last handled it |
+| `business_date` | date | no |  | the business date of the message |
+| `payload` | nvarchar(max) | no |  | the record as received (JSON object) |
+| `amount` | decimal(19,4) | yes |  | the record's amount, for the control totals |
+| `summary` | nvarchar(300) | yes |  | what the record is about, e.g. the payee or outlet |
+| `status` | nvarchar(10) | no |  | POSTED: handed to a module; RECORDED: kept for reference; RESOLVED: closed from the queue without posting; Allowed values: POSTED, RECORDED, REJECTED, RESOLVED |
+| `errors` | nvarchar(2000) | yes |  | why it was rejected |
+| `target_kind` | nvarchar(30) | yes |  | what it became: an upload or a disbursement voucher |
+| `target_id` | nvarchar(40) | yes |  | that document's ID |
+| `target_ref` | nvarchar(100) | yes |  | that document's reference, as shown |
+| `attempts` | int | no |  | times received or retried; default `((1))` |
+| `received_at` | datetime2(3) | no |  | UTC, first received |
+| `updated_at` | datetime2(3) | no |  | UTC, last change |
+| `resolved_by` | bigint | yes | FK → `iam.fas_user.id` | who closed it from the queue |
+| `resolution` | nvarchar(1000) | yes |  | why it was closed without posting |
+
+- unique: uq_pcso_feed_record_key (feed_code, record_type, source_key)
+- unique: uq_pcso_feed_record_public (public_id)
+- check ck_pcso_feed_record_status: `([status]='RESOLVED' OR [status]='REJECTED' OR [status]='RECORDED' OR [status]='POSTED')`
+- index ix_pcso_feed_record_status (feed_code, status, business_date)
+
+## intg.pcso_feed_run
+
+One pull of a feed for a business date: the message received, its control figures and how they reconciled.
+
+Created in `V12_0__pcso_feeds_sms_budget.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | internal key |
+| `public_id` | uniqueidentifier | no |  | key used by the API |
+| `feed_code` | nvarchar(20) | no | FK → `intg.pcso_feed.code` | the feed |
+| `trigger_kind` | nvarchar(10) | no |  | what started it; Allowed values: ON_DEMAND, RETRY, SCHEDULED |
+| `business_date` | date | yes |  | the business date pulled (none for a retry of rejected records) |
+| `message_id` | nvarchar(100) | yes |  | the sender's message ID |
+| `started_at` | datetime2(3) | no |  | UTC |
+| `finished_at` | datetime2(3) | yes |  | UTC |
+| `status` | nvarchar(12) | no |  | REJECTIONS: completed with rejected records; Allowed values: COMPLETED, FAILED, REJECTIONS, RUNNING |
+| `declared_count` | int | yes |  | record count the sender declared |
+| `declared_total` | decimal(19,4) | yes |  | amount total the sender declared |
+| `received_count` | int | no |  | records in the message; default `((0))` |
+| `received_total` | decimal(19,4) | no |  | their amount total; default `((0))` |
+| `posted_count` | int | no |  | records handed to the modules (or recorded); default `((0))` |
+| `posted_total` | decimal(19,4) | no |  | their amount total; default `((0))` |
+| `rejected_count` | int | no |  | records put in the rejected queue; default `((0))` |
+| `rejected_total` | decimal(19,4) | no |  | their amount total; default `((0))` |
+| `duplicate_count` | int | no |  | records received before (skipped by their key); default `((0))` |
+| `reconciliation` | nvarchar(8) | yes |  | declared against received, and received against posted + rejected + duplicates |
+| `reconciliation_note` | nvarchar(1000) | yes |  | what differed |
+| `error_message` | nvarchar(2000) | yes |  | why the run failed |
+| `triggered_by` | bigint | yes | FK → `iam.fas_user.id` | who ran it on demand |
+| `run_as_user_id` | bigint | yes | FK → `iam.fas_user.id` | the account the records were posted as |
+
+- unique: uq_pcso_feed_run_public (public_id)
+- check ck_pcso_feed_run_recon: `([reconciliation] IS NULL OR ([reconciliation]='DIFFERS' OR [reconciliation]='AGREES'))`
+- check ck_pcso_feed_run_status: `([status]='FAILED' OR [status]='REJECTIONS' OR [status]='COMPLETED' OR [status]='RUNNING')`
+- check ck_pcso_feed_run_trigger: `([trigger_kind]='RETRY' OR [trigger_kind]='ON_DEMAND' OR [trigger_kind]='SCHEDULED')`
+- index ix_pcso_feed_run_feed (feed_code, started_at)
+

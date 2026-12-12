@@ -9,14 +9,40 @@ erDiagram
         uniqueidentifier public_id UK
         bigint user_id FK
     }
+    ntf_digest_run {
+        bigint user_id PK,FK
+        date run_date PK
+    }
     ntf_notification {
         bigint id PK
         uniqueidentifier public_id UK
         bigint recipient_user_id FK
+        bigint org_unit_id FK
+        bigint cancelled_by FK
+    }
+    ntf_preference {
+        bigint user_id PK,FK
+        nvarchar_40 category PK
+        nvarchar_10 channel PK
+    }
+    ntf_sms_quota_alert {
+        date month_start PK
+        nvarchar_10 alert_level PK
+    }
+    ntf_user_setting {
+        bigint user_id PK,FK
     }
     iam_fas_user {
         bigint id PK
     }
+    org_org_unit {
+        bigint id PK
+    }
     iam_fas_user ||--o{ ntf_alert_subscription : "user_id"
+    iam_fas_user ||--o{ ntf_digest_run : "user_id"
+    iam_fas_user |o--o{ ntf_notification : "cancelled_by"
+    org_org_unit |o--o{ ntf_notification : "org_unit_id"
     iam_fas_user ||--o{ ntf_notification : "recipient_user_id"
+    iam_fas_user ||--o{ ntf_preference : "user_id"
+    iam_fas_user ||--o{ ntf_user_setting : "user_id"
 ```

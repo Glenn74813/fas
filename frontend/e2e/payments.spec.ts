@@ -46,8 +46,8 @@ test('the AP clerk prints the BIR 2307 of the quarter for the demo supplier', as
   // the BIR's own form (January 2018 ENCS) as the page, with the certificate's data printed over its boxes
   await expect(form.getByRole('img', { name: /Certificate of Creditable Tax Withheld at Source/ })).toBeVisible()
   await expect(form.getByText('Demo Office Supplies Corp.')).toBeVisible()
-  await expect(form.getByText('Philippine Charity Sweepstakes Office (demo details)')).toBeVisible()
-  await expect(form.getByText('WC-DEMO').first()).toBeVisible()
+  await expect(form.getByText('Philippine Charity Sweepstakes Office')).toBeVisible()
+  await expect(form.getByText('WC158').first()).toBeVisible() // the ATC of the approved withholding table (increment 101)
   await expect(form.getByText(/^(ORIGINAL|REPRINT)\b.* · printed /)).toBeVisible()
   expect(errors).toEqual([])
 })

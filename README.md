@@ -10,6 +10,7 @@ Traceability is in `docs/phase0/`.
 | Database | Microsoft SQL Server Enterprise (mandatory, TOR 27.1.3). Tests use SQL Server 2025 in Testcontainers | `backend/src/main/resources/db/migration` |
 | Frontend | React 19, TypeScript, Vite, MUI, TanStack Query | `frontend/` |
 | Design and traceability | Phase 0 package, TOR clause index, requirements register | `docs/` |
+| Online demo | Cloudflare Pages + a gateway Worker, reaching the local portal on this PC through a quick tunnel (same demo database as :8181; see `cloudflare/README.md`) | `cloudflare/` |
 
 **Status:** release 1.0 candidate for user acceptance. Every buildable TOR requirement is built; what remains
 waits on PCSO or partners. See the [release notes](docs/manuals/release-notes.md), the

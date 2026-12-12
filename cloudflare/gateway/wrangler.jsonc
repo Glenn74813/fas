@@ -1,0 +1,12 @@
+// FAS demo gateway Worker: forwards the backend paths from the Pages site to the local portal on the host PC
+// (reached through a Cloudflare quick tunnel). It has no public URL of its own; only the Pages project calls it,
+// through a service binding. BACKEND_ORIGIN and GATEWAY_KEY are secrets set by demo-backend.sh.
+{
+  "$schema": "../../frontend/node_modules/wrangler/config-schema.json",
+  "name": "fas-gateway",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

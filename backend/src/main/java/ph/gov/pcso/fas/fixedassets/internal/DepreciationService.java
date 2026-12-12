@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.accounting.AccountDetermination;
 import ph.gov.pcso.fas.accounting.PostingApi;
 import ph.gov.pcso.fas.accountsreceivable.EmployeeDirectory;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
 import ph.gov.pcso.fas.identity.CurrentUser;
@@ -52,10 +53,12 @@ class DepreciationService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final ReportingDimensions dimensions;
 
     DepreciationService(DepreciationRunRepository runs, AssetRepository assets, AssetClassRepository classes, AssetHistory history, FaSettings settings,
             EmployeeDirectory employees, SupplierDirectory suppliers, OrgDirectory org, PostingApi posting, AccountDetermination rules, WorkflowApi workflow,
-            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.runs = runs;
         this.assets = assets;
         this.classes = classes;
@@ -116,8 +119,21 @@ class DepreciationService {
         return view(run);
     }
 
+    /** Property numbers of the assets with depreciation still due up to {@code end} (closing checklist, TOR 5.2). */
+    List<String> notDepreciatedThrough(LocalDate end) {
+        var out = new ArrayList<String>();
+        for (var a : assets.register()) {
+            var charge = due(a, YearMonth.from(end));
+            if (charge.months() > 0 && charge.amount().signum() > 0) {
+                out.add(a.getPropertyNo() == null ? "asset #" + a.getId() : a.getPropertyNo());
+            }
+        }
+        return out;
+    }
+
     private Depreciation.Charge due(Asset a, YearMonth upTo) {
-        if (a.getStatus() == Asset.Status.DISPOSED || a.isExpensed() || a.getUsefulLifeMonths() == null || a.getDepreciationStart() == null) {
+        // an asset held for sale is not depreciated from its classification (PFRS 5 ¶25)
+        if (a.getStatus() == Asset.Status.DISPOSED || a.isExpensed() || a.isHeldForSale() || a.getUsefulLifeMonths() == null || a.getDepreciationStart() == null) {
             return Depreciation.Charge.NONE;
         }
         return Depreciation.through(a.getAcquisitionCost(), a.getResidualValue(), a.getUsefulLifeMonths(), YearMonth.from(a.getDepreciationStart()),
@@ -145,7 +161,7 @@ class DepreciationService {
     void complete(WorkflowEvents.InstanceCompleted e) {
         var run = runs.lockByPublicId(UUID.fromString(e.documentRef())).orElseThrow();
         switch (e.outcome()) {
-            case APPROVED -> run.decided(DepreciationRun.Status.POSTED, e.actorUserId(), Instant.from(clock.now()), e.reason(), post(run));
+            case APPROVED -> run.decided(DepreciationRun.Status.POSTED, e.actorUserId(), Instant.from(clock.now()), e.reason(), post(run, e));
             case REJECTED -> run.decided(DepreciationRun.Status.REJECTED, e.actorUserId(), Instant.from(clock.now()), e.reason(), null);
             case RETURNED, CANCELLED -> run.returned(e.reason());
         }
@@ -153,7 +169,7 @@ class DepreciationService {
                 .reason(e.reason()).build());
     }
 
-    private UUID post(DepreciationRun run) {
+    private UUID post(DepreciationRun run, WorkflowEvents.InstanceCompleted e) {
         var end = run.getPeriodEnd();
         var on = end.isAfter(clock.today()) ? clock.today() : end; // a month still running posts on the approval date
         var list = assets.lockByIds(run.getLines().stream().map(DepreciationLine::getAssetId).toList());
@@ -180,7 +196,8 @@ class DepreciationService {
                     null));
         });
         return posting.post(new PostingApi.PostingRequest(Fa.MODULE, "DEPRECIATION", YearMonth.from(end).toString(), "POSTED", "dep:" + run.getPublicId(), on, on,
-                false, text, lines)).journalId();
+                false, text, lines)
+                .approvedBy(run.getPreparedBy(), null, e.actorUserId(), clock.now())).journalId();
     }
 
     @Transactional(readOnly = true)
@@ -221,20 +238,31 @@ class DepreciationService {
             BigDecimal accumulatedImpairment, LocalDate depreciatedThrough, BigDecimal bookValue, Integer remainingMonths, String status) {
     }
 
-    record Lapsing(List<LapsingRow> rows, BigDecimal cost, BigDecimal accumulated, BigDecimal bookValue) {
+    record Lapsing(List<LapsingRow> rows, BigDecimal cost, BigDecimal accumulated, BigDecimal bookValue, String coverage) {
     }
 
     /** PPE with cost, depreciation to date and book value; each filter is optional. */
     @Transactional(readOnly = true)
     public Lapsing lapsing(String classCode, String orgUnitCode, UUID custodianId, UUID supplierId, String location) {
+        return lapsing(classCode, orgUnitCode, custodianId, supplierId, location, ReportingDimensions.By.ALL, null);
+    }
+
+    /** As above for the PPE of the offices under a unit of a reporting dimension (TOR 1.2) as the structure stood on {@code asOf}. */
+    @Transactional(readOnly = true)
+    public Lapsing lapsing(String classCode, String orgUnitCode, UUID custodianId, UUID supplierId, String location, ReportingDimensions.By dimension,
+            LocalDate asOf) {
         access.require(Fa.READ);
+        var by = dimensions.filter(dimension, asOf == null ? clock.today() : asOf);
         var custodian = custodianId == null ? null : employees.find(custodianId).map(EmployeeDirectory.EmployeeRef::id).orElse(-1L);
         var supplier = supplierId == null ? null : suppliers.find(supplierId).map(SupplierDirectory.SupplierRef::id).orElse(-1L);
         var rows = new ArrayList<LapsingRow>();
         for (var a : assets.register()) {
+            if (!by.includes(a.getOrgUnitId())) {
+                continue;
+            }
             var cls = classes.findById(a.getClassId()).orElseThrow();
             var office = org.unit(a.getOrgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null);
-            if (!cls.ppe() || a.getStatus() == Asset.Status.DISPOSED || (classCode != null && !classCode.equalsIgnoreCase(cls.getCode()))
+            if (!cls.ppe() || a.getStatus() == Asset.Status.DISPOSED || a.isHeldForSale() || (classCode != null && !classCode.equalsIgnoreCase(cls.getCode()))
                     || (orgUnitCode != null && !orgUnitCode.equalsIgnoreCase(office)) || (custodian != null && !custodian.equals(a.getCustodianId()))
                     || (supplier != null && !supplier.equals(a.getSupplierId()))
                     || (location != null && (a.getLocation() == null || !a.getLocation().toLowerCase().contains(location.toLowerCase())))) {
@@ -256,6 +284,6 @@ class DepreciationService {
         }
         return new Lapsing(rows, rows.stream().map(LapsingRow::cost).reduce(BigDecimal.ZERO, BigDecimal::add),
                 rows.stream().map(LapsingRow::accumulated).reduce(BigDecimal.ZERO, BigDecimal::add),
-                rows.stream().map(LapsingRow::bookValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+                rows.stream().map(LapsingRow::bookValue).reduce(BigDecimal.ZERO, BigDecimal::add), by.label());
     }
 }

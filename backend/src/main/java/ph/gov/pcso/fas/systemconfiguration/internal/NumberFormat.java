@@ -22,13 +22,18 @@ import java.util.regex.Pattern;
 final class NumberFormat {
 
     static final int MAX_LENGTH = 60;
-    private static final Pattern TOKEN = Pattern.compile("\\{([A-Z]+)(?::(\\d+))?}");
+    private static final Pattern TOKEN = Pattern.compile("\\{([A-Z][A-Z_]*)(?::(\\d+))?}"); // dimensions may hold "_" (e.g. ORG_UNIT)
     private static final Pattern LITERAL = Pattern.compile("[A-Z0-9\\-/. ]*");
 
     private NumberFormat() {
     }
 
     static List<String> validate(String pattern, Set<String> dimensions, boolean resetsYearly) {
+        return validate(pattern, dimensions, resetsYearly, false);
+    }
+
+    /** As above; a series that restarts every month must also show the month ({@code {MM}}), so its numbers stay unique. */
+    static List<String> validate(String pattern, Set<String> dimensions, boolean resetsYearly, boolean resetsMonthly) {
         var problems = new ArrayList<String>();
         if (pattern == null || pattern.isBlank()) {
             problems.add("Pattern is required");
@@ -37,6 +42,7 @@ final class NumberFormat {
         var m = TOKEN.matcher(pattern);
         int seqCount = 0;
         boolean hasYear = false;
+        boolean hasMonth = false;
         var seenDims = new java.util.HashSet<String>();
         int last = 0;
         while (m.find()) {
@@ -53,7 +59,7 @@ final class NumberFormat {
                     if (width < 1 || width > 12) problems.add("{SEQ:n} needs a width between 1 and 12");
                 }
                 case "YYYY", "YY" -> hasYear = true;
-                case "MM" -> { }
+                case "MM" -> hasMonth = true;
                 default -> {
                     if (!dimensions.contains(name)) problems.add("Unknown token {" + name + "}");
                     seenDims.add(name);
@@ -69,7 +75,8 @@ final class NumberFormat {
         for (var d : dimensions) {
             if (!seenDims.contains(d)) problems.add("The pattern must include {" + d + "} because the series is kept per " + d);
         }
-        if (resetsYearly && !hasYear) problems.add("A yearly-reset series must include {YYYY} or {YY}");
+        if (resetsYearly && !hasYear) problems.add((resetsMonthly ? "A monthly" : "A yearly") + "-reset series must include {YYYY} or {YY}");
+        if (resetsMonthly && !hasMonth) problems.add("A monthly-reset series must include {MM}");
         return problems;
     }
 

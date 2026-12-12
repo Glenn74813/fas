@@ -25,4 +25,23 @@ public interface DataValidation {
 
     /** The broken rules, as violations with code {@code USER_RULE}; empty when none are set or all pass. */
     List<DomainException.Violation> check(String target, LocalDate date, Subject subject);
+
+    /**
+     * Refuses the record when it breaks a rule: a {@code RuleViolation} ({@code VALIDATION_RULES}) whose message names
+     * the record ({@code what}, e.g. "official receipt") and the broken rules by name, with one violation per broken
+     * field. Does nothing when no rules are set or all pass.
+     */
+    void enforce(String target, LocalDate date, Subject subject, String what);
+
+    /** A record's values from alternating keys and values; values may be null (a blank field). */
+    static Map<String, Object> values(Object... keysAndValues) {
+        if (keysAndValues.length % 2 != 0) {
+            throw new IllegalArgumentException("Give keys and values in pairs");
+        }
+        var out = new java.util.HashMap<String, Object>();
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            out.put((String) keysAndValues[i], keysAndValues[i + 1]);
+        }
+        return out;
+    }
 }

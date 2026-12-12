@@ -41,6 +41,27 @@ public final class WorkflowFixtures {
         Actors.as(userId, () -> engine.act(task, WorkflowEngine.Action.REJECT, reason));
     }
 
+    /**
+     * Puts a routing in force from today, proposed and approved by two fresh workflow officers: each step is
+     * {@code {name, approverPermission, minAmount or null}}. Instances already started keep their version.
+     */
+    public void route(ApplicationContext ctx, String documentType, Object[]... steps) {
+        var fx = new ph.gov.pcso.fas.identity.internal.IdentityFixtures(ctx);
+        var admin = fx.user("Routing Admin");
+        fx.activeGrant(admin, "WORKFLOW_ADMIN");
+        var approver = fx.user("Routing Approver");
+        fx.activeGrant(approver, "WORKFLOW_APPROVER");
+        var specs = new java.util.ArrayList<DefinitionService.StepSpec>();
+        for (int i = 0; i < steps.length; i++) {
+            specs.add(new DefinitionService.StepSpec(i + 1, (String) steps[i][0], (String) steps[i][1],
+                    steps[i][2] == null ? null : new java.math.BigDecimal(steps[i][2].toString()), null, null, null));
+        }
+        var definitions = ctx.getBean(DefinitionService.class);
+        var v = Actors.as(admin, () -> definitions.propose(documentType, java.time.LocalDate.now(ph.gov.pcso.fas.shared.time.BusinessClock.BUSINESS_ZONE),
+                "Test routing", specs));
+        Actors.as(approver, () -> definitions.decide(v.id(), true, "ok"));
+    }
+
     public String instanceStatus(String documentType, Object documentRef) {
         return tx.execute(s -> instances.findByDocumentTypeAndDocumentRefOrderByStartedAtDesc(documentType, documentRef.toString())
                 .get(0).getStatus().name());

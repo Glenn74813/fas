@@ -20,8 +20,10 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import type { PostingRule, Ref } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, readableCode, today, useAction } from '../app/components'
-import { ACCOUNTS, AccountField } from '../app/AccountField'
+import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
+import { PickField } from '../app/PickField'
 
 /** Readable names of the events the modules post (the event type of a rule). */
 export const EVENT_NAMES: Record<string, string> = {
@@ -42,6 +44,7 @@ export const EVENT_NAMES: Record<string, string> = {
   AR_WRITE_OFF: 'AR write-off',
   BILLING: 'Billing',
   FX_REVALUATION: 'Foreign currency revaluation',
+  FX_REALIZED: 'Realized foreign exchange',
 }
 
 /**
@@ -87,11 +90,17 @@ export const KNOWN_KEYS: { event: string; role: string; roleName: string; meanin
   { event: 'AR_PENALTY', role: 'INCOME', roleName: 'Penalty income', meaning: 'Credit for penalties assessed on agents', subtype: 'penalty rule' },
   { event: 'AR_FEE', role: 'INCOME', roleName: 'Fee income', meaning: 'Credit for fees charged to agents', subtype: 'fee rule' },
   { event: 'AR_WRITE_OFF', role: 'EXPENSE', roleName: 'Write-off expense', meaning: 'Debit when a receivable is written off', subtype: 'revenue category' },
+  { event: 'AR_WRITE_OFF', role: 'ALLOWANCE', roleName: 'Allowance for impairment (write-off)', meaning: 'Debit when a receivable is written off against the allowance; credit when a recovery is reinstated (e.g. 10301262)', subtype: 'kind of debtor' },
+  { event: 'AR_WRITE_OFF', role: 'RECOVERY_INCOME', roleName: 'Recovery of written-off accounts', meaning: 'Credit when an account written off directly is recovered (e.g. 40602010)', subtype: 'kind of debtor' },
+  { event: 'AR_WRITE_OFF', role: 'COLLECTION', roleName: 'Cash from recoveries', meaning: 'Debit when a written-off account is collected (e.g. 10102020)', subtype: 'kind of debtor' },
   { event: 'BILLING', role: 'RECEIVABLE', roleName: 'Receivable from customers', meaning: 'Debit when a bill is finalized; credit when paid' },
   { event: 'BILLING', role: 'REVENUE', roleName: 'Revenue', meaning: 'Credit per revenue line of a bill', subtype: 'revenue code' },
   { event: 'BILLING', role: 'OUTPUT_TAX', roleName: 'Output tax', meaning: 'Credit per tax on a bill', subtype: 'tax code' },
   { event: 'BILLING', role: 'CASH', roleName: 'Cash received', meaning: 'Debit when a customer pays', subtype: 'payment method' },
   { event: 'BILLING', role: 'ADVANCES', roleName: 'Customer advances', meaning: 'Credit for a payment above what is billed' },
+  { event: 'BILLING', role: 'CASH_FOREIGN', roleName: 'Foreign currency received', meaning: 'Debit when a customer pays in a foreign currency (e.g. 10103020)', subtype: 'currency' },
+  { event: 'FX_REALIZED', role: 'GAIN', roleName: 'Realized foreign exchange gain', meaning: 'Credit when a foreign payable or receivable is settled at a better rate (e.g. 40501010)', subtype: 'currency' },
+  { event: 'FX_REALIZED', role: 'LOSS', roleName: 'Realized foreign exchange loss', meaning: 'Debit when a foreign payable or receivable is settled at a worse rate (e.g. 50504010)', subtype: 'currency' },
   { event: 'FX_REVALUATION', role: 'UNREALIZED_GAIN', roleName: 'Unrealized foreign exchange gain', meaning: 'Credit for a revaluation gain', subtype: 'currency' },
   { event: 'FX_REVALUATION', role: 'UNREALIZED_LOSS', roleName: 'Unrealized foreign exchange loss', meaning: 'Debit for a revaluation loss', subtype: 'currency' },
 ]
@@ -105,15 +114,17 @@ export function PostingRulesPage() {
   const [editing, setEditing] = useState<PostingRule | 'new' | null>(null)
   const [filter, setFilter] = useState('')
   const rows = (rules.data ?? []).filter((r) => !filter || r.eventType === filter)
+  const accountNames = useAccountNames()
+  const fundName = useFundNames()
   return (
     <>
       <PageHeader title="Posting rules"
         subtitle="Which account each kind of transaction debits or credits, by fund and subtype, from a date. A rule takes effect after someone else approves it; changing a rule means a new rule from a later date, so history is kept."
         actions={can('acct:rule:manage') && <Button variant="contained" onClick={() => setEditing('new')}>New rule</Button>} />
-      <TextField select label="Event" value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ minWidth: 220, mb: 2 }}>
+      <PickField label="Event" value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ minWidth: 220, mb: 2 }}>
         <MenuItem value="">All events</MenuItem>
         {[...new Set((rules.data ?? []).map((r) => r.eventType))].map((e) => <MenuItem key={e} value={e}>{eventName(e)}</MenuItem>)}
-      </TextField>
+      </PickField>
       <ErrorAlert error={rules.error} />
       <Table size="small" aria-label="Posting rules">
         <TableHead>
@@ -124,9 +135,9 @@ export function PostingRulesPage() {
             <TableRow key={r.id}>
               <TableCell>{eventName(r.eventType)}</TableCell>
               <TableCell>{roleName(r.eventType, r.accountRole)}</TableCell>
-              <TableCell>{r.fundCode ?? 'any'}</TableCell>
+              <TableCell>{r.fundCode ? fundName(r.fundCode) : 'any'}</TableCell>
               <TableCell>{r.subtype ?? 'any'}</TableCell>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{r.accountCode}</TableCell>
+              <TableCell><span style={{ fontFamily: 'monospace' }}>{r.accountCode}</span> {accountNames.get(r.accountCode) ?? ''}</TableCell>
               <TableCell>{formatDate(r.effectiveFrom)} – {r.effectiveTo ? formatDate(r.effectiveTo) : 'open'}</TableCell>
               <TableCell><Chip size="small" label={readableCode(r.status)} color={r.status === 'APPROVED' ? 'success' : 'default'} /></TableCell>
               <TableCell align="right">
@@ -161,14 +172,14 @@ function RuleDialog({ rule, onClose }: { rule: PostingRule | null; onClose: () =
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           {!rule && (
-            <TextField select label="Event and role" value={other ? 'other' : known ? `${known.event}/${known.role}` : ''} required
+            <PickField label="Event and role" value={other ? 'other' : known ? `${known.event}/${known.role}` : ''} required
               onChange={(e) => {
                 if (e.target.value === 'other') { setOther(true); setForm({ ...form, eventType: '', accountRole: '' }); return }
                 const [ev = '', ro = ''] = e.target.value.split('/'); setOther(false); setForm({ ...form, eventType: ev, accountRole: ro })
               }}>
               {KNOWN_KEYS.map((k) => <MenuItem key={`${k.event}/${k.role}`} value={`${k.event}/${k.role}`}>{eventName(k.event)} · {k.roleName} — {k.meaning}</MenuItem>)}
               <MenuItem value="other">Other (a new module's event, typed in)</MenuItem>
-            </TextField>
+            </PickField>
           )}
           {rule && <TextField label="Event and role" value={`${eventName(rule.eventType)} · ${roleName(rule.eventType, rule.accountRole)}`} disabled />}
           {other && (
@@ -178,10 +189,10 @@ function RuleDialog({ rule, onClose }: { rule: PostingRule | null; onClose: () =
             </Stack>
           )}
           <Stack direction="row" sx={{ gap: 2 }}>
-            <TextField select label="Fund" value={form.fundCode} onChange={set('fundCode')} disabled={!!rule} sx={{ flex: 1 }}>
+            <PickField label="Fund" value={form.fundCode} onChange={set('fundCode')} disabled={!!rule} sx={{ flex: 1 }}>
               <MenuItem value="">Any fund</MenuItem>
               {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-            </TextField>
+            </PickField>
             <TextField label={known?.subtype ? `Subtype (${known.subtype})` : 'Subtype'} value={form.subtype} onChange={set('subtype')}
               disabled={!!rule} sx={{ flex: 1 }} helperText="Empty = any" />
           </Stack>

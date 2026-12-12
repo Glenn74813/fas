@@ -155,12 +155,38 @@ class YearEndAndRecurringIT extends SqlServerIntegrationTest {
         assertThat(pctb.rows()).noneSatisfy(r -> assertThat(r.accountCode()).isIn(income, expense));
         assertThat(pctb.balanced()).isTrue();
 
-        // nothing more posts to a closed year, even in an open adjustment period
+        // TOR 5.1, 5.3: until the hard close a late (e.g. COA audit) adjustment still posts to the open adjustment period,
+        // and a supplementary closing entry closes its income again, so the carried-forward equity stays right
         var late = Actors.as(accountant, () -> journals.create(new JournalService.JournalInput(LocalDate.of(year, 12, 31),
-                LocalDate.of(year, 12, 31), true, "late adjustment", null, List.of(line(cash, "1", null), line(income, null, "1")))));
+                LocalDate.of(year, 12, 31), true, "late adjustment", null, List.of(line(cash, "5", null), line(income, null, "5")))));
         Actors.as(accountant, () -> journals.submit(late.id()));
-        assertThatThrownBy(() -> new WorkflowFixtures(ctx).approve(JournalService.WORKFLOW, late.id(), chief))
-                .isInstanceOf(Errors.RuleViolation.class).hasFieldOrPropertyWithValue("code", "YEAR_CLOSED");
+        new WorkflowFixtures(ctx).approve(JournalService.WORKFLOW, late.id(), chief);
+        assertThat(yearNet(income)).isEqualByComparingTo("0");
+        assertThat(yearNet(EQUITY)).isEqualByComparingTo("-75");
+        assertThat(yearNet(cash)).isEqualByComparingTo("75");
+        var view = Actors.as(chief, () -> periods.list()).stream().filter(y -> y.yearNo() == year).findFirst().orElseThrow();
+        assertThat(view.stage()).isEqualTo("CLOSING_ENTRIES_POSTED");
+
+        // once every adjustment period is hard-closed nothing more posts to the year
+        for (var p : yearPeriods()) {
+            if (p.kind().equals("ADJUSTMENT")) {
+                for (var s : switch (p.status()) {
+                    case "FUTURE" -> List.of(AccountingPeriod.Status.OPEN, AccountingPeriod.Status.SOFT_CLOSED, AccountingPeriod.Status.HARD_CLOSED);
+                    case "OPEN" -> List.of(AccountingPeriod.Status.SOFT_CLOSED, AccountingPeriod.Status.HARD_CLOSED);
+                    default -> List.<AccountingPeriod.Status>of();
+                }) {
+                    Actors.as(chief, () -> periods.transition(p.id(), s, "hard close of the year"));
+                }
+            }
+        }
+        assertThat(Actors.as(chief, () -> periods.list()).stream().filter(y -> y.yearNo() == year).findFirst().orElseThrow().stage())
+                .isEqualTo("HARD_CLOSED");
+        assertThatThrownBy(() -> {
+            var later = Actors.as(accountant, () -> journals.create(new JournalService.JournalInput(LocalDate.of(year, 12, 31),
+                    LocalDate.of(year, 12, 31), true, "too late", null, List.of(line(cash, "1", null), line(income, null, "1")))));
+            Actors.as(accountant, () -> journals.submit(later.id()));
+            new WorkflowFixtures(ctx).approve(JournalService.WORKFLOW, later.id(), chief);
+        }).isInstanceOf(ph.gov.pcso.fas.shared.error.DomainException.class);
     }
 
     @Test

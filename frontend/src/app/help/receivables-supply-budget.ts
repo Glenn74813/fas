@@ -9,11 +9,19 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       {
         title: 'Keep an agent and look at its ledger',
         steps: [
-          'Open the **Agents** tab and use **Search code or name**, **Area code**, **Region code** or **Branch code** to find the agent.',
+          'Open the **Agents** tab and use **Search code or name**, **Area**, **Region** or **Branch** to find the agent.',
           'To add an agent, click **New agent**. To change one, click **Edit** on its row.',
           'Fill in **Agency code**, **Agency name**, **Branch** and **Agent type**. Add the bond, expiry dates, address, e-mail and contact number if known, then save. The agency code cannot be changed later.',
           'Click **Ledger** on the agent\'s row and set **From** and **To** to see the opening balance, each entry, and the closing balance.',
           'To stop using an agent, edit it and turn **Active** off. Sales for an inactive agency are refused.',
+        ],
+      },
+      {
+        title: 'Report on agents by area, region and branch',
+        steps: [
+          'Open the **Agents by office** tab and choose **By** (**Area**, **Region** or **Branch**).',
+          'Each row shows the number of agents, how many are active, their bonds, and the bonds and agreements that have expired.',
+          'Click **Download the master file** for every agent\'s details as a CSV file.',
         ],
       },
       {
@@ -29,7 +37,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         title: 'Resolve remittances that were not applied',
         steps: [
           'Open the **Exceptions** tab. It lists unknown agencies, remittances waiting for a rule, and held remittances.',
-          'For an unknown agency, click **Assign agency**, enter **Agency code it belongs to** and **Why (kept in the audit log)**, then assign.',
+          'For an unknown agency, click **Assign agency**, choose the **Agent it belongs to** and **Why (kept in the audit log)**, then assign.',
           'Click **Apply** to try again, for example after PCSO\'s rule is approved, or to release a held remittance.',
           'Click **Hold** on an irregular remittance and give the reason. It is not applied until someone applies it again.',
         ],
@@ -39,6 +47,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         steps: [
           'On **AR balance**, set **Sales up to** to see what is still owed by game, area and fund.',
           'On **Aging**, set **As of** and **Buckets (days)**, for example 30,60,90, to see each agency by age.',
+          'On either, choose a sector, area, region or branch under **Report by** to see only the agents of the offices under it.',
           'On **Remittances**, choose a **Remittance date** to compare the amount due with the bank remittance and see any shortage or overage.',
           'Use your browser\'s print to print any of these.',
         ],
@@ -62,6 +71,27 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'On **Collection cases**, click **Open a case**, choose the **Debtor**, and record each call, visit or letter. Click **Close case…** when it is settled.',
         ],
       },
+      {
+        title: 'Edit the write-off policy',
+        steps: [
+          'Open the **Write-off policy** tab. It shows the approved policy and its earlier versions; if none is approved yet, click **Start from the COA Circular 2016-005 placeholder**, otherwise **Copy current and edit**.',
+          'Under **General**, say what the policy is **Based on**, choose how write-offs are **Booked** (against the allowance for impairment, or directly as an expense) and, if wanted, a **Residual balance limit** for small leftover agent balances (empty: the write-off threshold setting applies).',
+          'Under **Documents**, list the documents by code and name. Under **Grounds**, tick each ground allowed and choose the **Documents required** for it; give the largest amount for **Uneconomical to collect**.',
+          'Under **Who may be written off**, switch each kind of debtor on or off and give the minimum **Age**, the years with **No movement**, the **Grounds** and the **Receivable accounts** (agents use the posting rules).',
+          'Under **Amount bands**, give each band\'s upper limit (the last has none), its **Approving authority**, whether it is **Outside PCSO (COA)**, and the approval **Levels** inside PCSO in order.',
+          'Use **Try a sample receivable** to see whether a receivable qualifies, what is missing and which band approves it. Click **Check the policy**, then **Propose for approval…**, choose when it takes effect and give the reason and authority. A Configuration Approver approves it under **Approvals**.',
+        ],
+      },
+      {
+        title: 'Request the write-off of dormant receivables, and record a recovery',
+        steps: [
+          'Open the **Write-off requests** tab and click **New write-off request**. Choose the **Debtor** (an agent brings all its open receivables; for others, add each receivable with its fund, account, dates and amount), the **Ground** and the facts, then **Save draft**.',
+          'Open the request and file the **Supporting documents** the policy asks for (the missing ones are offered as buttons). **Check against the policy now** lists anything else that stops it.',
+          'Click **Submit for approval**. If something is missing the request is refused and stays a draft with the list of what to add. Otherwise it goes through the levels of its amount band under **Approvals**.',
+          'When the band\'s authority is COA, the Chief Accountant clicks **Record COA decision…** with the reference and date; approved write-offs are then posted. Click **Print request and schedule** for the request and schedule of accounts.',
+          'If a written-off account is later paid, open the posted request, click **Record a recovery…**, give the amount, date and receipt. Once the AR Supervisor approves it, the account is reinstated and the collection recorded. **Accounts written off and recovered** below the list reports both for a period.',
+        ],
+      },
     ],
     sections: [
       {
@@ -82,8 +112,9 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
       '**Allowance for impairment** ages the open receivables of a fund by days since the sales date and applies the loss rates PCSO approved (ar.impairment-rates); the difference from the allowance in the ledger is posted once another person approves it.',
-      'A write-off is allowed only up to the limit PCSO has approved. Anything larger must be collected.',
+      'A residual write-off is allowed only up to the limit PCSO has approved. Larger dormant balances are written off only through a write-off request under the approved write-off policy (COA Circular No. 2016-005: no movement for ten years or more in the placeholder).',
       'A short or excess remittance waits as **waiting for rule** until PCSO approves how it is distributed.',
       'Some collection actions, such as wage or bank garnishment and legal endorsement, appear only to users authorized for legal recovery.',
     ],
@@ -100,7 +131,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'Open the **Employees** tab and click **New employee**, or **Edit** on a row.',
           'Fill in **Employee number**, **Name** and **Office**. Add **Position** and **Email** if known.',
           'Choose the **Payee record (supplier master)**. An employee needs a payee record to receive an advance.',
-          'Optionally type the person\'s sign-in name in **FAS sign-in** and click **Find**, so they can see their own property accountability.',
+          'Optionally choose the person in **FAS sign-in** and click **Find**, so they can see their own property accountability.',
           'Click **Save**. Turn **Active** off for an employee who has left.',
         ],
       },
@@ -128,7 +159,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         steps: [
           'Open the **Schedule** tab and set **As of** to see the unliquidated and past-due totals and every open advance with its days overdue.',
           'Open the **Overdue statements** tab, set **As of**, and choose an **Office** or keep **All offices**.',
-          'Click **Print** to print one statement per employee to hand over.',
+          'Click **Print** on an employee\'s statement, or **Print all** for every employee listed. Each prints in the approved statement template, one employee a page with an acknowledgment slip. The first copy is the original; later copies are marked as reprints.',
           'For further follow-up, draft letters or open a collection case from **Accounts receivable**.',
         ],
       },
@@ -150,6 +181,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
       'Each liquidation prints as a COA **Liquidation Report** under **Liquidation documents**.',
       'A new cash advance is refused while the employee still has one to liquidate (PD 1445 s.89).',
       'Record each accountable officer\'s **fidelity bond** under **Employees › Bonds**; subscribe to **Fidelity bonds ending** under My alerts. When PCSO turns on the bond setting, an advance needs a bond in force for at least its amount.',
@@ -181,6 +213,32 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'Choose **By** (**Area**, **Region** or **Branch**) and **Sales** (**All**, **Drawn** or **Advance**).',
           'Check the chip at the top: **Reconciled** means every sales line was allocated in full. **Not reconciled** shows what is missing.',
           'Read each row\'s **Gross share**, **Deductions** and **Net due** by game and fund.',
+          'Set **Period** to **Daily** or **Monthly** to get a row per day or per month. Click **Download** for the same table as a CSV file.',
+        ],
+      },
+      {
+        title: 'See how each fund is distributed further',
+        steps: [
+          'Open the **Fund distribution** tab and set **Sales from**, **to**, **By** and **Period**.',
+          'Each fund\'s share is split into the parts in the approved distribution (Administration › Settings, Further distribution of each fund).',
+          'A fund with no approved distribution shows **no approved distribution** and is counted whole.',
+          'Click **Download** for the table as a CSV file.',
+        ],
+      },
+      {
+        title: 'Look at a game\'s ratio history',
+        steps: [
+          'Open **Games and ratios** and click **Ratio history** on the game.',
+          'Each row is a span of dates when the same ratios were in force, with the authority, who proposed and approved the change, and the reason.',
+          'A game with no ratios of its own shows **ratios for every game**: it is allocated by the entry for every game.',
+        ],
+      },
+      {
+        title: 'Book forfeited prizes',
+        steps: [
+          'Open the **Forfeitures** tab and set **As of**.',
+          'Prizes still unclaimed after the claim period are listed. **Booked** shows **not yet** until their forfeiture is booked.',
+          'Click **Book forfeited prizes**. One journal moves them from the prize fund to the fund in the approved forfeiture treatment. Each prize is booked once only.',
         ],
       },
       {
@@ -225,6 +283,9 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'A recalculation shows its approval history under **Show history**; sales lines keep who entered or uploaded them.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'On **Allocation**, **Report by** takes the sales of the branches under the chosen unit; with the report-date basis each sale is grouped as the structure stood on the sale\'s date.',
       'A game with **no approved ratios** takes no part in allocation. Ratios are not entered on this screen.',
       'The **Forfeitures** tab is a report only. Set **As of** to see unclaimed prizes past the claim period. Nothing is posted from it.',
       'Posted allocation is never edited. Corrections go through a recalculation that someone else approves.',
@@ -237,13 +298,31 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
     who: 'Billing Officers prepare and issue. Billing Supervisors approve cancellations, voids, notes and templates. Accountants, the Chief Accountant and auditors can view.',
     tasks: [
       {
+        title: 'Refund or resolve an online payment',
+        steps: [
+          'To refund a paid online payment, open the bill and click **Request refund** beside the payment link, and give the reason. Another person approves it; only then does the gateway refund the customer and the payment get voided.',
+          'Payments the gateway reports for a different amount, or reverses later (a chargeback), are listed on the **Online payment checks** tab.',
+          'Click **Resolve**, choose **Accept the amount paid**, **Refund through the gateway**, **Write off** or (for a reversed payment) **Void the recorded payment**, give the reason and submit. A Billing Supervisor approves it under **Approvals**.',
+        ],
+      },
+      {
+        title: 'Check the gateway settlement and refused callbacks',
+        steps: [
+          'Upload the gateway\'s settlement report under **Imports** (Payment gateway settlement report). Each payment is matched to the online payment, the fees are posted, and the payout is matched to the bank credit.',
+          'On the **Online payment checks** tab, **Settlement reports** lists the payments not matched; click **Resolve** and say how each was cleared. **Payouts** shows which ones are on a bank statement.',
+          '**Callbacks refused** lists the gateway notifications refused: from an address not allowed, with a bad signature, too old, or replayed.',
+        ],
+      },
+      {
         title: 'Prepare, finalize and print a bill',
         steps: [
           'On the **Bills** tab, click **New bill**. Choose the **Customer**, **Fund** and **Billing office**, set the **Bill date** and **Due** date, and enter the **Particulars**.',
           'For each line fill in **Description**, **Kind**, **Charge**, **Revenue**, **Qty**, **Price**, **Discount** and **Tax**. Click **Add line** for more.',
-          'Click **Save draft**. The bill shows **(draft)** until it is finalized.',
-          'Open the bill and click **Finalize**. It gets its number and is posted, and normally goes to the BIR EIS queue.',
-          'Click **Mark sent** once it goes to the customer, then **Print** to print it.',
+          'Describe the services in **Narrative (services provided)**: up to 20,000 characters; paragraphs and numbered lists are kept on the printed bill.',
+          'In **How to pay**, give where and how the customer pays, the contact person and the terms. Leave it empty to use the customer\'s own instructions (on the customer record) or PCSO\'s default (setting bill.collection-instructions).',
+          'Click **Save draft**. The bill shows **(draft)** until it is finalized. **Print draft** prints a copy marked as a draft.',
+          'Open the bill and click **Finalize**. It gets its number and is posted, and normally goes to the BIR EIS queue. The collection instructions are fixed on the bill, so its reprints read the same.',
+          'Click **Send to customer**, or **Print**. The first print is the ORIGINAL; later prints are marked REPRINT with their copy number.',
         ],
       },
       {
@@ -251,7 +330,15 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         steps: [
           'For a draft, click **Cancel draft** and give a reason. It is cancelled at once with no approval.',
           'For a finalized or sent bill, click **Request cancellation** and give the reason. The Billing Supervisor approves it under **Approvals**.',
-          'To fix a bill that has no payment, click **Correct** and say what is being corrected. A corrected draft is prepared with the same lines for you to change and finalize.',
+          'To fix a bill that has no payment, click **Correct** and say what is being corrected. A corrected draft is prepared with the same lines for you to change and finalize. Printed, it says which bill it corrects; the cancelled bill reprints as CANCELLED with the bill that replaced it.',
+        ],
+      },
+      {
+        title: 'Revise the wording of an issued bill and reprint it',
+        steps: [
+          'Open the bill and click **Revise wording**. Change the **Particulars**, the **Narrative** or **How to pay**, and give the **Reason for the revision**.',
+          'Amounts, dates and the customer cannot be changed this way; use **Correct** for those.',
+          'Click **Save revision**. The bill lists its revisions (who, when, why, what changed), and its next print is marked REVISED COPY with the revision number and the list of revisions.',
         ],
       },
       {
@@ -263,6 +350,16 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'Under **Bills paid**, tick the open bills the payment covers. Check the order in which charges are settled.',
           'Click **Record and issue**.',
           'To undo a payment, click **Void…**, give the reason and click **Request void**. The supervisor approves it under **Approvals**.',
+        ],
+      },
+      {
+        title: 'Bill and collect in a foreign currency',
+        steps: [
+          'In **New bill**, choose the currency in **Billed in** and enter the prices in it. The approved rate and the peso equivalent are shown.',
+          'The bill and its e-invoice are in pesos, as the BIR requires; the foreign amount and rate are shown with them and in the EIS data.',
+          'Record the payment with the same currency in **Received in**. Only that currency\'s bills are listed.',
+          'If received at a rate other than the bill\'s, the difference is posted at once as a realized exchange gain or loss.',
+          'A cash sale at the counter is always in pesos.',
         ],
       },
       {
@@ -284,12 +381,47 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Save a bill template and bill from it',
+        steps: [
+          'Open the **Bill templates** tab and click **New bill template**. Give it a name and the content of a bill you issue again and again: customer (or any customer), fund, billing office, particulars, narrative, collection instructions, lines and days until due. Click **Save**.',
+          'Click **Make a bill** on a template, choose the bill date (and the customer, fund or office it leaves open) and click **Make draft bill**. Review the draft and finalize it.',
+          'Or, in **New bill** on the **Bills** tab, choose it under **Start from a saved template**: the form is filled in and you can change it before saving.',
+          'In **New recurring bill**, **Start from a saved template** fills the schedule the same way.',
+          'Click **Edit** to change a template, or **Retire** (with a reason) when it is no longer used. A retired template is kept, with the bills made from it; tick **Show retired templates** to see it.',
+        ],
+      },
+      {
+        title: 'Change a recurring schedule',
+        steps: [
+          'On **Recurring bills**, click **Change** on the schedule.',
+          'Change the particulars, narrative, collection instructions, lines, last bill date, days until due or **Finalize at once**, and give the **Reason for the change**. Click **Save change**.',
+          'The change applies from the next bill; bills already raised are not touched. **Pause**, **Resume** and **End** are recorded too.',
+          'Click **Details** to see the next twelve bill dates, the bills the schedule raised (click one to open it) and every change with who made it, when, why, and the values before and after.',
+        ],
+      },
+      {
+        title: 'Bill a late-payment penalty with fees, and approve an adjustment',
+        steps: [
+          'On **Late-payment penalties**, set **As of** and click **Raise penalty bill** on an overdue bill.',
+          'The computed penalty is filled in. Tick the fees of the approved rule to bill with it (for example a demand letter fee); each shows its computed amount.',
+          'To bill a different amount (reduce or waive the penalty, change a fee), type it and give the reason. Click **Raise penalty bill**.',
+          'If an amount differs from the computed one, the draft waits for a Billing Supervisor, who approves or rejects the adjustment under **Approvals**. It can be finalized only after it is approved. The person who set the amounts cannot approve them.',
+          'The **Adjusted penalties and fees** list shows each adjustment, who asked and who decided, and when.',
+          'If the adjustment is rejected, or you want to change the amounts while it waits, open the draft and click **Change and resubmit**. Enter the amounts and the reason, then click **Resubmit**: the draft is cancelled, any waiting approval is withdrawn, and a new penalty bill is raised. If its amounts still differ from the computed ones, it goes for approval again.',
+          'To reduce or waive a penalty or fee already billed, click **Waive or reduce a billed penalty or fee** and issue a credit note on the penalty bill.',
+        ],
+      },
+      {
         title: 'Follow up customers and other tabs',
         steps: [
           'On **Customers**, search, click **New customer** or **Edit**, and use **Ledger** for a customer\'s balance and documents.',
-          'On **Aging**, set **As of** to see each unpaid bill by days past due.',
-          'On **Statements of account**, choose who the statements are for, set **As of** and click **Print**.',
-          'On **Late-payment penalties**, set **As of** and click **Raise penalty bill** on an overdue bill. Finalize the draft it creates.',
+          'On **Aging**, set **As of** to see each unpaid bill by days past due. Choose a unit under **Report by** to see only the bills of the offices under it.',
+          'On **Statements of account**, choose **A customer and its accounts** or **Customers (a range, or all)**. You can also pick a **Department**: this shows the PCSO offices of that department and its sub-offices that are billed as customers, and the bills that department raised for other customers. Use **The department covers** to show only its own accounts or only the bills it raised. Tick **Delinquent only** and enter **Overdue at least (days)** to list only overdue accounts.',
+          'Set **Period from** and **Statement date**. Each statement shows the balance brought forward and every bill, payment, voided payment, credit or debit note and cancellation in the period with a running balance. It also shows the unpaid bills with days overdue, the aging (current, 1–30, 31–60, 61–90 and over 90 days) and how to pay. For a customer with accounts grouped under it, each account has its own totals.',
+          'Click **Print this statement**, or **Print all listed** for a range. Each statement prints in the approved template, one customer a page with a remittance stub. The first copy for a statement date is the original; later copies are marked as reprints.',
+          'To send statements by e-mail, click **E-mail this statement** or **E-mail all listed**. Each customer gets its statement for the period, its unpaid bills, the aging and how to pay, at the e-mail address on its customer record. For one customer you can type another address. Customers with no address are listed and skipped.',
+          'Statements also go out by themselves every month: on the day set in the setting **bill.statement-email-monthly** (the 5th unless changed), each customer with a balance and an e-mail address gets its statement for the month before. These are listed with the others, sent by **Monthly run**.',
+          'On **Late-payment penalties**, set **As of** and click **Raise penalty bill** on an overdue bill (see the task above). Finalize the draft it creates.',
           'On **BIR EIS queue**, filter by **Status** and view **Payload**. A Billing Supervisor can click **Release** on a held or failed document.',
         ],
       },
@@ -302,7 +434,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         items: [
           '**Journal entries:** posts a journal entry when a bill is finalized, when a payment is recorded, and when a credit or debit note is approved.',
           '**Posting rules:** decides which accounts those entries use.',
-          '**Approvals:** sends cancellations, voids, notes and templates to the Billing Supervisor.',
+          '**Approvals:** sends cancellations, voids, notes, templates and adjusted penalties and fees to the Billing Supervisor.',
           '**Document numbering:** gives each bill, payment, e-invoice and note its number.',
           '**Organization structure:** takes the billing and collecting offices you choose.',
           '**Notifications (the bell):** tells billing users about overdue bills, and the administrator when a document sent to the BIR queue fails or is held.',
@@ -311,10 +443,12 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
-      'Only the person who prepared a draft can edit its narrative and finalize it.',
+      'Templates (tab **Templates**) are numbered per kind. A version takes effect on its date once a second person approves it; a bill or e-document is issued with the version in force on its date and keeps it. Tick two versions and click **Compare** to see the differences; **Restore** brings an earlier version back as a new version for approval; an approver can **Retire** a scheduled version before it takes effect.',
+      'The bill list shows **Finalized on** and **Posted on**; a bill\'s history is under **Show history** in the bill. Credit and debit notes show who decided them and when, and their **History**.',
+      'Only the person who prepared a draft can edit its narrative and collection instructions and finalize it.',
       'A bill with payments cannot be cancelled. Void the payments first.',
       'Use **Cash sale** on the **Payments** tab to record a bill and its payment in one step with an e-invoice.',
-      'Use **Recurring bills** for regular charges and **Templates** to submit a new bill or invoice layout for approval.',
+      'Use **Bill templates** for the content of bills you issue often, **Recurring bills** for regular charges and **Templates** to submit a new bill or invoice layout (the printed form) for approval.',
       'Until the BIR connection is set up by the administrator, documents are held in the queue with the reason.',
     ],
   },
@@ -329,7 +463,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         steps: [
           'On **Purchase requests**, click **New purchase request**.',
           'Choose the **Fund** and **Requesting office**, optionally **Needed by**, and type the **Purpose**.',
-          'Under **Items**, fill in **Office charged**, **Account**, **Item code**, **Description**, **Unit**, **Qty** and **Est. unit cost** for each line. Click **Add item** for more.',
+          'Under **Items**, fill in **Office charged**, **Account**, **Item**, **Description**, **Unit**, **Qty** and **Est. unit cost** for each line. Click **Add item** for more.',
           'Click **Save draft**, then **Open** the draft and read the **Budget** section.',
           'Click **Submit for approval**. A procurement approver decides it under **Approvals**.',
         ],
@@ -361,6 +495,15 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Record a CNAS from PS-DBM',
+        steps: [
+          'Open the **CNAS (PS-DBM)** tab and click **Record a CNAS**.',
+          'Choose the approved purchase request, and type the **CNAS no.**, its date, the **APR no.** and the APR date as PS-DBM wrote them.',
+          'Tick the items the certificate covers. Change the quantity only if PS-DBM certified fewer than requested.',
+          'Click **Record**. Click **Print** on the certificate for the file copy.',
+        ],
+      },
+      {
         title: 'Use a framework agreement',
         steps: [
           'Open **Framework agreements** and click **Record an agreement**.',
@@ -375,7 +518,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'Open the **Reports** tab.',
           'Use **Print a COA report** at the top, set **From** and **To**, and click **Print** for the Summary of purchase orders.',
           'View the register of processed purchase requests by category for the same dates.',
-          'To compare prices, type an **Item code or exact description** and click **Show** for the ten lowest quotations.',
+          'To compare prices, choose an item, or type its exact description, in **Item, or its exact description** and click **Show** for the ten lowest quotations.',
         ],
       },
     ],
@@ -398,6 +541,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'A purchase request or order shows its history (submissions, approvals, changes) under **Show history**.',
       'Every COA report opens in a print dialog with **Print**, **Save as CSV** and **Save as Excel**. The Excel file is a copy of PCSO\'s own workbook of the report, filled with the data.',
       'An approved request pre-commits the budget and an approved order commits it.',
       'If a hard-controlled budget is short, click **Request budget override…** under the warning. It is approved under **Approvals** first.',
@@ -497,6 +641,9 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'The inventory summary, valuation and aging go by the office of each warehouse; the RSMI by the requesting office.',
       '**Write-downs** reduce the value of stock worth less than its cost to its net realizable value, after approval; the quantity stays, the stock card shows a revaluation line, and the loss is posted.',
       'Every COA report opens in a print dialog with **Print**, **Save as CSV** and **Save as Excel**. The Excel file is a copy of PCSO\'s own workbook of the report, filled with the data.',
       'Use **Draft purchase request for low stock** on **Items** to start a request from items at or below reorder point.',
@@ -553,7 +700,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'Open **Depreciation**, choose the **Month** and click **Prepare run**.',
           'Click **Open** to check the amounts, then **Submit**. The Chief Accountant approves it under **Approvals**.',
           'For an impairment, open **Impairment** and click **Record an impairment**.',
-          'Enter the **Property number**, **Date**, **Recoverable amount** and **Basis**, then click **Submit for approval**.',
+          'Choose the **Property**, then enter the **Date**, **Recoverable amount** and **Basis**, then click **Submit for approval**.',
         ],
       },
       {
@@ -592,6 +739,9 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'The property card shows when each event was recorded, and the asset\'s history under **Show history**.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'The asset master list and the lapsing schedule go by the office each asset belongs to.',
       'Computer software and other intangible assets are a class of kind **Intangible asset (amortized)**: they are amortized monthly like PPE and issued on a PAR.',
       'A lease where PCSO is the lessee is measured under PFRS 16 from **Forms and reports › Report on lease of real properties › Right-of-use (PFRS 16)**: the liability is the present value of the rentals; each month-end posts its interest and the depreciation.',
       'Property not received on an IAR is registered with how it was acquired: held before the system (nothing posted), donated (at fair value), transferred in from another agency (at its carrying amount) or construction completed (out of construction in progress).',
@@ -602,6 +752,8 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       'Every COA report opens in a print dialog with **Print**, **Save as CSV** and **Save as Excel**. The Excel file is a copy of PCSO\'s own workbook of the report, filled with the data.',
       'Each employee can see and print what they hold under **My accountability**.',
       'Repairs are tracked on **Repairs**: send an item from its card, then click **Returned** when it is back.',
+      'Property taken out of the premises goes on a gate pass: click **Gate pass** on its card, give who carries it out, why and when it comes back. **Gate passes** lists them, flags the overdue ones and prints the register; click **Returned** when the item is back. The item stays with its accountable officer.',
+      'Contract-of-service and job-order workers are not regular accountable officers. Mark them in the employee master (**Employment**), and print their **Letter of undertaking** from **Reports**.',
       '**Activity** refreshes every 10 seconds. Turn off **Update every 10 seconds** to pause it.',
       'The lease register is kept under **Forms**, in **Report on lease of real properties**.',
     ],
@@ -624,7 +776,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       {
         title: 'Follow how the budget is used',
         steps: [
-          'Open the **Utilization** tab and choose a **Fund**, or leave **All funds**.',
+          'Open the **Utilization** tab and choose a **Fund**, or leave **All funds**. To see one sector, department or branch, choose it under **Report by**.',
           'Read each line\'s **Budget**, **Pre-committed**, **Committed**, **Actual**, **Disbursed**, **Available** and **Used**.',
           'Click a row to open its **Budget ledger** with every entry and the document behind it.',
         ],
@@ -681,6 +833,65 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
     ],
   },
 
+  '/coa-statements': {
+    purpose:
+      'Shows the four financial statements TOR 6.4 requires: financial position, comprehensive income, changes in equity and cash flows. They are laid out on the account groups of the COA chart for government corporations and need nothing set up. The statement of comprehensive income ends with other comprehensive income (revaluation surplus; fair value changes of investments at FVOCI). A fifth, the statement of profit or loss in the PFRS 18 categories, shows operating profit and profit before financing and income taxes, using the investing and financing accounts in setting fr.pfrs18-categories.',
+    who: 'Accountants, the Chief Accountant, the Controller, management and auditors.',
+    tasks: [
+      {
+        title: 'See a statement',
+        steps: [
+          'Choose the **Statement**: **Complete set** shows all four, one after another; or pick one, such as the **Statement of Financial Position** (the balance sheet).',
+          'In **Up to the end of**, choose the month the figures run to. The page starts on the current month.',
+          'Choose a **Fund**, or leave **All funds**.',
+          'In **Compare with**, choose how many earlier years to show beside this one.',
+        ],
+      },
+      {
+        title: 'Record a provision, contingency, related party or later event',
+        steps: [
+          'Open the **Disclosures (PAS 10, 24, 37)** tab and choose the **Year**.',
+          'Click **Record a disclosure** and choose **What is disclosed**. The window explains each kind.',
+          'Fill in the details. A provision needs its amount; a related party needs the party and its relationship; an event after the reporting period needs its date (after December 31) and whether it is adjusting.',
+          'Click **Save**. Someone other than you approves it with **Approve**.',
+          'Approved items print as schedules: in **Financial statements**, **Notes to the statements**, write a note and choose the schedule.',
+        ],
+      },
+      {
+        title: 'Print or save a statement',
+        steps: [
+          'For all four: choose **Complete set** and click **Print the complete set**. Each statement prints on its own page.',
+          'For one statement: click **Print** under its title. It prints with the agency name and address, beside last year\'s figures.',
+          'In the print window, click **Save as CSV** to keep a copy you can open in Excel.',
+        ],
+      },
+    ],
+    sections: [
+      {
+        title: 'How the figures are made',
+        items: [
+          'Every figure comes from posted journals; drafts and journals waiting for approval are left out.',
+          'Lines add up the account groups of the Revised Chart of Accounts for Government Corporations (COA Circular 2020-002), for example **Receivables, net** is every account under 103.',
+          'Until the year is closed, its income and expenses are shown inside **Retained earnings/(deficit)**, so the statement of financial position still balances.',
+          'The statement of cash flows uses the direct method: each line is the cash that journals with those accounts brought in or paid out. Cash is the chart\'s group 101 (Cash and Cash Equivalents), the same accounts as the cash line of the statement of financial position, so the two agree.',
+          'Lines with nothing in every year shown are left out.',
+        ],
+      },
+      {
+        title: 'How it differs from Financial statements',
+        items: [
+          '**Financial statements** shows the layouts PCSO approves itself, line by line, with their authority. This page needs no layout and follows the chart\'s groups.',
+          'Both read the same posted journals, so the same accounts give the same figures.',
+        ],
+      },
+    ],
+    tips: [
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'If a yellow warning lists accounts, those accounts have amounts but sit outside the chart\'s groups; ask for them to be moved under the right group in **Chart of accounts**.',
+      'The Prize, Charity and Operating Fund utilization statements will follow once PCSO gives their format.',
+    ],
+  },
+
   '/management-reports': {
     purpose:
       'Gives system-wide reports: the accomplishment report of what every module did in a period, and a cash-flow forecast for each fund.',
@@ -733,6 +944,51 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
     ],
   },
 
+  '/financial-reports': {
+    purpose:
+      'Runs the financial statements, the Prize, Charity and Operating Fund utilization reports and the trial balance for any dates (TOR 6.1-6.10): one column for the dates, or daily, monthly, quarterly, semi-annual or yearly columns side by side, with comparisons as of other dates and the variance in pesos and percent. Filters: fund, office (with the offices below it) and Report by (sector, region, branch …). For the whole agency the head office and branch reciprocal accounts can be offset, with the elimination entries shown.',
+    who: 'Accountants, the Chief Accountant, the Controller, management and auditors.',
+    tasks: [
+      {
+        title: 'Run a statement for any dates',
+        steps: [
+          'On **Financial statements**, choose the **Statement**: a COA statement, a fund utilization report or one of PCSO\'s approved layouts.',
+          'Pick a shortcut under **Dates** or fill in **From** and **To (as of)**.',
+          'In **Columns**, choose **Monthly**, **Quarterly**, **Semi-annual**, **Yearly** or **Daily** to see the periods side by side, with a total for the dates.',
+          'The Statement of Changes in Equity also shows each component of equity (government equity, retained earnings, other components) side by side for the whole dates, as COA prints it.',
+          'Click **Add a comparison date** to compare with the same dates a year earlier (change the date if needed); the variance and percentage appear beside it.',
+          'Choose a **Fund**, an **Office** or **Report by** to narrow the report; leave them for the whole agency.',
+          'Click an amount to see the accounts (or, for a total, the lines) that make it up for that column\'s dates, with your fund, office and Report by kept; from an account, **General ledger** opens its entries.',
+          'Click **Export** at the top to save the report as an Excel workbook or CSV, or to print it or save it as PDF.',
+        ],
+      },
+      {
+        title: 'See how a fund was used',
+        steps: [
+          'Open **Fund utilization** and choose the Prize, Charity or Operating Fund report.',
+          'Choose the dates. The report shows the fund balance at the start, its allocation, its utilization by purpose and the balance at the end.',
+          'Below it, the fund\'s share of the net receipts is compared with the share the law sets (RA 1169 as amended by BP 42: 55%, 30% and 15%). The Operating Fund\'s share is a limit, so its spending is checked against it.',
+          'The format in use is an approved statement layout (FUND_UTIL_PRIZE, FUND_UTIL_CHARITY or FUND_UTIL_OPERATING), built on the charter and the COA chart; the demo approves one for each fund. PCSO may replace it by proposing a new version of the layout under Financial statements, effective from a later date. Without an approved layout the built-in default format is used. The legal shares and the accounts that hold the allocation are the setting fr.fund-utilization.',
+        ],
+      },
+      {
+        title: 'Run the trial balance at any level',
+        steps: [
+          'Open **Trial balance** and choose the dates; with **From** and **To** on the same day it is the daily trial balance.',
+          'Under **Level**, keep **Posting accounts** or roll up to a level of the chart (level 1 is the account classes).',
+          'Under **Group by**, show it per fund, office (cost centre), area, region or branch, or choose **Chart segment** and the **Segment** (a program or project, for example) to show it per value of that segment; lines without a value are together.',
+          'Tick **Pre-closing** for the trial balance before the year\'s closing entries; the post-closing trial balance is under Ledgers.',
+          'With **Posting accounts**, click an account to open its general ledger for the same dates, fund and office.',
+          'For the whole agency, tick **Consolidated** to offset the reciprocal accounts; the elimination entries and any reciprocal difference not yet reconciled are listed below (the reconciliation itself is under Ledgers, Branches and consolidation).',
+          'Click an amount of a consolidated statement to see its accounts: each reciprocal account is shown as booked with its elimination entry (marked **Consolidation**) under it, so the accounts add up to the consolidated amount.',
+        ],
+      },
+    ],
+    tips: [
+      'Figures come from the posting dates of posted journals, so a report as of any day is possible, not only month ends.',
+      'Balance-sheet statements show the balance at the end of each column; income statements and fund reports show the movement within each column.',
+    ],
+  },
   '/adhoc-reports': {
     purpose:
       'Lets you build your own report: choose a set of records, columns, filters and a period, run it, and view it as a table, pivot or chart, export it to CSV, print it, or save it.',
@@ -755,6 +1011,15 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'For a date column, choose **By day**, **By month**, **By quarter** or **By year**.',
           'Click **Run report**.',
           'Use **Table**, **Pivot** or **Chart** above the result to change the view.',
+        ],
+      },
+      {
+        title: 'Have a saved report run on a schedule',
+        steps: [
+          'Save the report first (see below), or use one shared with you.',
+          'Under **Scheduled reports**, choose the **Saved report**, how often it **Runs** (daily, weekly, monthly, quarterly, semi-annually or yearly) and the dates it is **Covering** (for example the month before).',
+          'Click **Schedule**. Each run is made as you, so it holds only the records you may read; the bell tells you when it is ready (and an e-mail if your address is on file).',
+          'Click **Runs** to download a run as CSV, **Run now** to run it at once, or **Cancel** to stop the schedule.',
         ],
       },
       {

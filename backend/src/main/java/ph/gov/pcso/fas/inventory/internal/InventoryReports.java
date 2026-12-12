@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
@@ -34,9 +35,12 @@ class InventoryReports {
     private final MasterDataService master;
     private final AccessGuard access;
     private final BusinessClock clock;
+    private final ReportingDimensions dimensions;
 
     InventoryReports(StockMovementRepository movements, ItemRepository items, ItemCategoryRepository categories, WarehouseRepository warehouses,
-            SupplierDirectory suppliers, OrgDirectory org, MasterDataService master, AccessGuard access, BusinessClock clock) {
+            SupplierDirectory suppliers, OrgDirectory org, MasterDataService master, AccessGuard access, BusinessClock clock,
+            ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.movements = movements;
         this.items = items;
         this.categories = categories;
@@ -79,17 +83,28 @@ class InventoryReports {
             BigDecimal averageCost, BigDecimal totalCost, String lastSupplier, String lastSiNo, String lastDrNo) {
     }
 
-    record Summary(LocalDate asOf, List<SummaryRow> rows, BigDecimal totalCost) {
+    record Summary(LocalDate asOf, List<SummaryRow> rows, BigDecimal totalCost, String coverage) {
     }
 
     /** Every item on hand as of a date, by warehouse and fund, with weighted-average cost and its last receipt (TOR 23.18). */
     @Transactional(readOnly = true)
     public Summary summary(LocalDate asOf) {
+        return summary(asOf, ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the warehouses of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Summary summary(LocalDate asOf, ReportingDimensions.By dimension) {
         access.require(MasterDataService.READ);
         var d = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimension, d);
+        var whUnits = new HashMap<Long, Long>();
         var last = new LinkedHashMap<String, StockMovement>();
         var lastReceipt = new HashMap<String, StockMovement>();
         for (var m : movements.upTo(d)) {
+            if (!by.all() && !by.includes(whUnits.computeIfAbsent(m.getWarehouseId(), w -> warehouses.findById(w).map(Warehouse::getOrgUnitId).orElse(null)))) {
+                continue;
+            }
             var k = m.getItemId() + "|" + m.getWarehouseId() + "|" + m.getFundCode();
             last.put(k, m);
             if ("RECEIPT".equals(m.getMovementType())) {
@@ -109,33 +124,43 @@ class InventoryReports {
                     m.getBalanceCost(), r == null ? null : names.supplier(r.getSupplierId()), r == null ? null : r.getSiNo(), r == null ? null : r.getDrNo()));
         });
         rows.sort(java.util.Comparator.comparing(SummaryRow::itemCode).thenComparing(SummaryRow::warehouseCode).thenComparing(SummaryRow::fundCode));
-        return new Summary(d, rows, rows.stream().map(SummaryRow::totalCost).reduce(BigDecimal.ZERO, BigDecimal::add));
+        return new Summary(d, rows, rows.stream().map(SummaryRow::totalCost).reduce(BigDecimal.ZERO, BigDecimal::add), by.label());
     }
 
     record IssueRow(LocalDate date, String risNo, String office, String itemCode, String itemName, String unit, BigDecimal quantity, BigDecimal unitCost,
             BigDecimal amount, String fundCode, String warehouseCode) {
     }
 
-    record Rsmi(LocalDate from, LocalDate to, List<IssueRow> rows, Map<String, BigDecimal> totalByItem, BigDecimal total) {
+    record Rsmi(LocalDate from, LocalDate to, List<IssueRow> rows, Map<String, BigDecimal> totalByItem, BigDecimal total, String coverage) {
     }
 
     /** Report of supplies and materials issued in a period (TOR 23.22(6)). */
     @Transactional(readOnly = true)
     public Rsmi rsmi(LocalDate from, LocalDate to) {
+        return rsmi(from, to, ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the issues to the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Rsmi rsmi(LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
         access.require(MasterDataService.READ);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
+        var by = dimensions.filter(dimension, t);
         var names = new Names();
         var rows = new ArrayList<IssueRow>();
         var byItem = new java.util.TreeMap<String, BigDecimal>();
         for (var m : movements.issuesBetween(f, t)) {
+            if (!by.includes(m.getOrgUnitId())) {
+                continue;
+            }
             var item = items.findById(m.getItemId()).orElseThrow();
             var amount = m.getTotalCost().negate();
             rows.add(new IssueRow(m.getMovementDate(), m.getDocNo(), names.unit(m.getOrgUnitId()), item.getItemCode(), item.getName(), item.getUnit(),
                     m.getQuantity().negate(), m.getUnitCost(), amount, m.getFundCode(), names.warehouse(m.getWarehouseId())));
             byItem.merge(item.getItemCode(), amount, BigDecimal::add);
         }
-        return new Rsmi(f, t, rows, byItem, rows.stream().map(IssueRow::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        return new Rsmi(f, t, rows, byItem, rows.stream().map(IssueRow::amount).reduce(BigDecimal.ZERO, BigDecimal::add), by.label());
     }
 
     record MovementRow(LocalDate date, String itemCode, String itemName, String unit, String type, BigDecimal qtyIn, BigDecimal qtyOut, BigDecimal balanceQty,

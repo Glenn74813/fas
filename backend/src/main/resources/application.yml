@@ -111,15 +111,46 @@ fas:
   integrations:
     # Simulated e-mail, SMS and malware scanner ("SIMULATOR - NOT VALIDATED"). Never true in production.
     allow-simulators: ${FAS_ALLOW_SIMULATORS:false}
+  payments:
+    callbacks:
+      # Gateway callbacks (TOR 1.21): accepted only from the gateway's addresses (comma-separated IPs or CIDRs per gateway
+      # code, e.g. FAS_PAYMENTS_CALLBACKS_ALLOWED_IPS_PAYMONGO); none set means every callback of that gateway is refused.
+      # A callback signed more than the replay window from now, or with a nonce seen before, is refused as a replay.
+      replay-window: ${FAS_PAYMENT_CALLBACK_REPLAY_WINDOW:PT5M}
   attachments:
     storage-path: ${FAS_ATTACHMENT_STORAGE:data/attachments}
     max-bytes: ${FAS_ATTACHMENT_MAX_BYTES:26214400}
     # Malware scanner: set FAS_ATTACHMENTS_CLAMD_HOST (and _PORT, default 3310). Uploads are refused until a
     # scanner is configured (CL-042).
   # E-mail sender address: FAS_NOTIFICATIONS_EMAIL_FROM.
+  notifications:
+    sms:
+      # SMS channel (CL-041): "http" sends through the contracted gateway's HTTP API (HttpSmsSender); otherwise SMS is
+      # off, or simulated where simulators are allowed (never in production).
+      provider: ${FAS_SMS_PROVIDER:none}
+      http:
+        endpoint: ${FAS_SMS_ENDPOINT:}
+        api-key: ${FAS_SMS_API_KEY}
+        auth-header: ${FAS_SMS_AUTH_HEADER:Authorization}
+        auth-prefix: "${FAS_SMS_AUTH_PREFIX:Bearer }"
+        sender-id: ${FAS_SMS_SENDER_ID:PCSO}
+        body-template: ${FAS_SMS_BODY_TEMPLATE:}
+        message-template: "${FAS_SMS_MESSAGE_TEMPLATE:PCSO FAS: {body}}"
+        content-type: ${FAS_SMS_CONTENT_TYPE:application/json}
+        id-field: ${FAS_SMS_ID_FIELD:}            # JSON field of the gateway's message ID (default: messageId, message_id or id)
+      # Delivery reports (DLR) from the gateway: POST /api/v1/notifications/sms/delivery-reports with a shared token in the
+      # header below. The token comes only from the environment variable FAS_NOTIFICATIONS_SMS_DLR_TOKEN (kept in the
+      # server's secret store, not written here); while it is not set, delivery reports are refused (404).
+      dlr-header: ${FAS_SMS_DLR_HEADER:X-FAS-DLR-Token}
+    # The daily summary of approvals waiting, by e-mail (Philippine time; working days).
+    digest:
+      cron: "${FAS_NOTIFICATIONS_DIGEST_CRON:0 0 7 * * MON-FRI}"
   imports:
     max-rows: ${FAS_IMPORT_MAX_ROWS:50000}
 
 logging:
   pattern:
     correlation: "[%X{correlationId:-}] "
+  level:
+    # PDF printing (increment 133): PDFBox notes each standard PDF font it maps to the bundled DejaVu Sans; expected, not a problem
+    org.apache.pdfbox.pdmodel.font.PDType1Font: error

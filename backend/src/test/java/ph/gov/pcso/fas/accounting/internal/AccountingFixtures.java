@@ -64,6 +64,14 @@ public final class AccountingFixtures {
         return code;
     }
 
+    /** An inactive detail account from {@link #EPOCH} (TOR 1.9: kept, but no longer used). */
+    public String inactiveAccount(long actor, String code, String type) {
+        var chart = ctx.getBean(ChartService.class);
+        Actors.as(actor, () -> tx.execute(s -> chart.createUnchecked(new ChartService.AccountSpec(code, type, code + " test account (inactive)",
+                null, false, true, false, null, false, EPOCH, "test fixture"), "COA_ACCOUNT_CREATED")));
+        return code;
+    }
+
     /**
      * Loads a chart in the ACCOUNTS import layout (header row; parents before children) from the classpath, in one
      * transaction, effective from {@link #EPOCH} (demo: the COA 2019 chart for government corporations).
@@ -92,6 +100,13 @@ public final class AccountingFixtures {
         new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(PostingRuleService.WORKFLOW, r.id(), approver);
     }
 
+    /** A posting rule with its description and reason, e.g. a placeholder labelled as such (increment 131). */
+    public void rule(long maker, long approver, String event, String role, String fund, String subtype, String account, String description, String reason) {
+        var rules = ctx.getBean(PostingRuleService.class);
+        var r = Actors.as(maker, () -> rules.propose(new PostingRuleService.RuleInput(event, role, fund, subtype, account, description, EPOCH, reason)));
+        new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(PostingRuleService.WORKFLOW, r.id(), approver);
+    }
+
     /** An inter-branch entry posting both reciprocal sides (demo / test). */
     public void interBranch(long accountant, java.time.LocalDate date, java.util.UUID headOffice, java.util.UUID branchUnit, String headOfficeAccount,
             String branchAccount, String amount, String direction, String text) {
@@ -101,9 +116,30 @@ public final class AccountingFixtures {
     }
 
     /** Adds a currency (demo / test). */
+    /** Adds a currency, approved by a chief accountant created for the purpose (TOR 2.1.14: someone else approves). */
     public void currency(long maintainer, String code, String name, int minorUnits) {
+        var ids = new IdentityFixtures(ctx);
+        var approver = ids.user("Currency Approver " + java.util.UUID.randomUUID().toString().substring(0, 8));
+        ids.activeGrant(approver, "CHIEF_ACCOUNTANT");
+        currency(maintainer, approver, code, name, minorUnits);
+    }
+
+    /** Requests a currency and has {@code approver} approve the request, which adds it. */
+    public void currency(long maintainer, long approver, String code, String name, int minorUnits) {
         var rates = ctx.getBean(ExchangeRateService.class);
-        Actors.as(maintainer, () -> rates.addCurrency(new ExchangeRateService.CurrencyInput(code, name, minorUnits)));
+        var change = Actors.as(maintainer, () -> rates.addCurrency(new ExchangeRateService.CurrencyInput(code, name, minorUnits)));
+        new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(ExchangeRateService.CURRENCY_WORKFLOW, change.id(), approver);
+    }
+
+    /** Prepares the revaluation as of {@code asOf} and, when {@code approver} is given, has it approved (which posts it). */
+    public FxRevaluationService.Run revaluation(long preparer, Long approver, java.time.LocalDate asOf, String fund, String description) {
+        var revaluation = ctx.getBean(FxRevaluationService.class);
+        var run = Actors.as(preparer, () -> revaluation.prepare(new FxRevaluationService.RevaluationInput(asOf, fund, description)));
+        if (approver == null) {
+            return run;
+        }
+        new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(FxRevaluationService.WORKFLOW, run.id(), approver);
+        return Actors.as(preparer, () -> revaluation.run(run.id()));
     }
 
     /** Enters an exchange rate; approves it by {@code approver} unless that is null (then it waits for approval). */
@@ -157,6 +193,19 @@ public final class AccountingFixtures {
         Actors.as(accountant, () -> journals.submit(d.id()));
         new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(JournalService.WORKFLOW, d.id(), approver);
         return d.id();
+    }
+
+    /** Prepares the draft balance-transfer journal of a closing unit to its named successor (TOR 1.3); its ID. */
+    public java.util.UUID unitTransfer(long accountant, java.util.UUID unit) {
+        return Actors.as(accountant, () -> new org.springframework.transaction.support.TransactionTemplate(
+                ctx.getBean(org.springframework.transaction.PlatformTransactionManager.class))
+                .execute(s -> ctx.getBean(UnitBalanceTransfer.class).prepare(unit).id()));
+    }
+
+    /** Submits a draft journal and has it approved (posted). */
+    public void submitAndApprove(long accountant, long approver, java.util.UUID journal) {
+        Actors.as(accountant, () -> ctx.getBean(JournalService.class).submit(journal));
+        new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(JournalService.WORKFLOW, journal, approver);
     }
 
     /** What the chart would refuse about a new account (code structure, parent, type); empty when it is valid. */

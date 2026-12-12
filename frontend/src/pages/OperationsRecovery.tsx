@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { IntegrityRun, LegalHold, RetentionSchedule } from '../api/types'
 import { ErrorAlert, ReasonDialog, formatDateTime, useAction } from '../app/components'
 import { useSession } from '../app/session'
+import { PickField } from '../app/PickField'
 
 /** Recovery checks (MP 19-04): after a restore or an outage, run every module's consistency checks before users carry on. */
 export function RecoveryTab() {
@@ -61,8 +62,8 @@ export function RetentionTab() {
       <ErrorAlert error={schedule.error ?? holds.error} />
       {s && (
         <Alert severity={s.retentionSet ? 'info' : 'warning'} sx={{ mb: 2 }}>
-          Records are kept {s.effectiveYears} years{s.retentionSet ? ' (approved setting)' : ': no retention period is approved yet, so the legal minimum of 10 years applies'}.
-          Nothing is ever deleted by the system; years marked eligible may be offloaded to archive storage by the database administrator.
+          {s.scheduledSeries} kinds of record follow their own approved rule; the others are kept {s.effectiveYears} years{s.retentionSet ? ' (approved setting)' : ': no general retention period is approved yet, so the legal minimum of 10 years applies'}.
+          Nothing is ever deleted: years past retention are archived and, with the National Archives' authority and a second person's approval, disposed of under Records retention, which keeps a record of each.
         </Alert>
       )}
       <Table size="small" aria-label="Retention schedule" sx={{ mb: 3 }}>
@@ -73,8 +74,8 @@ export function RetentionTab() {
               <TableCell>{k === 0 ? f.name : ''}</TableCell>
               <TableCell>{y.year}</TableCell>
               <TableCell align="right">{y.records.toLocaleString('en-PH')}</TableCell>
-              <TableCell>{y.keepThrough}</TableCell>
-              <TableCell>{y.held ? <Chip size="small" color="warning" variant="outlined" label="Legal hold" /> : y.eligible ? <Chip size="small" variant="outlined" label="May be offloaded" /> : 'Kept'}</TableCell>
+              <TableCell>{y.keepThrough ?? 'Permanently'}</TableCell>
+              <TableCell>{y.held ? <Chip size="small" color="warning" variant="outlined" label="Legal hold" /> : y.eligible ? <Chip size="small" variant="outlined" label="Past retention" /> : 'Kept'}</TableCell>
             </TableRow>
           )))}
         </TableBody>
@@ -117,9 +118,9 @@ function PlaceHold({ families, onClose }: { families: { code: string; name: stri
       <DialogContent>
         <ErrorAlert error={place.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Records" value={f.family} onChange={(e) => setF({ ...f, family: e.target.value })}>
+          <PickField label="Records" value={f.family} onChange={(e) => setF({ ...f, family: e.target.value })}>
             {families.map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="One record (optional; blank holds them all)" value={f.recordRef} onChange={(e) => setF({ ...f, recordRef: e.target.value })} />
           <TextField label="Reason" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} multiline required />
           <TextField label="Authority (e.g. COA notice, court order)" value={f.authority} onChange={(e) => setF({ ...f, authority: e.target.value })} required />

@@ -25,6 +25,8 @@
         <poi.version>5.5.1</poi.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <zxing.version>3.5.4</zxing.version>
+        <jsoup.version>1.23.2</jsoup.version>
+        <openhtmltopdf.version>1.1.117</openhtmltopdf.version>
         <!-- Security patches over Spring Boot's managed versions, found by scripts/sca.py (OSV). Drop each override
              once the Spring Boot version manages a release at least this new. -->
         <tomcat.version>10.1.61</tomcat.version>          <!-- GHSA-9xv2-5v5q-p794, GHSA-gcx9-497g-6cp6, GHSA-h3x4-894j-xpx5 -->
@@ -91,6 +93,44 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+        <!-- HTML parser for the document-template safety check (allow-list over the parsed page); MIT -->
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+            <version>${jsoup.version}</version>
+        </dependency>
+        <!-- Server-side PDF of every printed form (increment 133): the maintained openhtmltopdf fork lays out the filled
+             HTML template with its CSS (@page size and margins) on Apache PDFBox 3 and embeds the fonts. LGPL-2.1-or-later,
+             used unmodified as a library; PDFBox is Apache-2.0. 1.1.117 was released 2026-11-23 (two-week cooldown). -->
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>${openhtmltopdf.version}</version>
+            <exclusions>
+                <!-- Spring's spring-jcl already provides org.apache.commons.logging -->
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Inline SVG in PDFs (the BIR 2306/2307 forms are drawn as SVG): openhtmltopdf's Batik drawer; LGPL-2.1+, Batik Apache-2.0 -->
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-svg-support</artifactId>
+            <version>${openhtmltopdf.version}</version>
+            <exclusions>
+                <!-- old copies of javax.xml / org.w3c.dom that the JDK already provides -->
+                <exclusion>
+                    <groupId>xml-apis</groupId>
+                    <artifactId>xml-apis</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <!-- QR codes on property tags (TOR 22.4.11); Apache-2.0 -->
         <dependency>
@@ -195,6 +235,89 @@
         </plugins>
     </build>
     <profiles>
+        <!-- An editor's own Java builder (VS Code, Eclipse: both set m2e.version) compiles into target-ide, never into
+             target. Otherwise opening the project in the editor rebuilds target/classes under a running portal or test
+             run with a different compiler, and drops what Maven put there (the packed SPA, javac's helper classes). -->
+        <!-- Tests run beside a running local portal use -Pcheck: they compile into target-check, so they never rewrite
+             target/classes under the portal (which then fails with NoClassDefFoundError until it is restarted). -->
+        <profile>
+            <id>check</id>
+            <build>
+                <directory>${project.basedir}/target-check</directory>
+            </build>
+        </profile>
+        <!-- Separate build folders so several builds can run side by side (one per builder). -->
+        <profile>
+            <id>check2</id>
+            <build>
+                <directory>${project.basedir}/target-check2</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check3</id>
+            <build>
+                <directory>${project.basedir}/target-check3</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check4</id>
+            <build>
+                <directory>${project.basedir}/target-check4</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check5</id>
+            <build>
+                <directory>${project.basedir}/target-check5</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check6</id>
+            <build>
+                <directory>${project.basedir}/target-check6</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check7</id>
+            <build>
+                <directory>${project.basedir}/target-check7</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check8</id>
+            <build>
+                <directory>${project.basedir}/target-check8</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check9</id>
+            <build>
+                <directory>${project.basedir}/target-check9</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check10</id>
+            <build>
+                <directory>${project.basedir}/target-check10</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>check11</id>
+            <build>
+                <directory>${project.basedir}/target-check11</directory>
+            </build>
+        </profile>
+        <profile>
+            <id>ide</id>
+            <activation>
+                <property>
+                    <name>m2e.version</name>
+                </property>
+            </activation>
+            <build>
+                <directory>${project.basedir}/target-ide</directory>
+            </build>
+        </profile>
         <!-- Packs the built SPA (../frontend/dist, from `npm run build`) into the jar, served from / by the backend. -->
         <profile>
             <id>spa</id>

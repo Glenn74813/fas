@@ -47,6 +47,51 @@ Created in `V4_0__procurement.sql`.
 - check ck_patt_kind: `([owner_kind]='PO' OR [owner_kind]='PR')`
 - index ix_patt_owner (owner_kind, owner_id)
 
+## procurement.cnas
+
+A Certificate of Non-Availability of Stock received from the Procurement Service - DBM for common-use supplies requested by Agency Procurement Request (APR): it lets PCSO buy those PR items through another mode of procurement (RA 12009 and its IRR). PCSO records the certificate it received; the numbers are PS-DBM's.
+
+Created in `V8_1__gate_pass_cnas_cos.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `cnas_no` | nvarchar(50) | no |  |  |
+| `issued_on` | date | no |  |  |
+| `apr_no` | nvarchar(50) | no |  |  |
+| `apr_date` | date | no |  |  |
+| `pr_id` | bigint | no | FK → `procurement.purchase_request.id` |  |
+| `certified_by` | nvarchar(300) | yes |  | the PS-DBM officer who signed it |
+| `remarks` | nvarchar(1000) | yes |  |  |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | User who created it. |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_cnas_no (cnas_no)
+- unique: uq_cnas_public (public_id)
+- check ck_cnas_dates: `([issued_on]>=[apr_date])`
+- index ix_cnas_pr (pr_id)
+
+## procurement.cnas_line
+
+An item of a Certificate of Non-Availability of Stock: the purchase request line PS-DBM could not supply, the quantity and its remarks.
+
+Created in `V8_1__gate_pass_cnas_cos.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `cnas_id` | bigint | no | FK → `procurement.cnas.id` |  |
+| `line_no` | int | no |  |  |
+| `pr_line_id` | bigint | no | FK → `procurement.pr_line.id` |  |
+| `quantity` | decimal(19,4) | no |  |  |
+| `remarks` | nvarchar(300) | no |  | as PS-DBM wrote it, e.g. "Not available" |
+
+- unique: uq_cnasl_line (cnas_id, line_no)
+- unique: uq_cnasl_prl (cnas_id, pr_line_id)
+- check ck_cnasl_qty: `([quantity]>(0))`
+
 ## procurement.framework_agreement
 
 Framework agreements and call-offs (MP 12.2-05; RA 12009, its IRR as PCSO applies them, CL-020). An agreement awarded to a supplier fixes the unit prices of its items for a period, up to a ceiling; once approved, approved purchase request lines are awarded against it by call-off, without a new canvass, at the agreed price. Call-offs never go past the agreement's period, an item's maximum quantity or the ceiling.

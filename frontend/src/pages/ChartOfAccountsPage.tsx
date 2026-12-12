@@ -14,7 +14,9 @@ import {
   TableBody,
   TableCell,
   TableHead,
+  Tab,
   TableRow,
+  Tabs,
   TextField,
 } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
@@ -23,8 +25,13 @@ import { api } from '../api/client'
 import type { AccountChange, AccountNode, AccountVersion } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
+import { PickField } from '../app/PickField'
+import { SuggestField } from '../app/lookups'
+import { ChangeLog, DeleteAccountDialog, SegmentReportPanel, SegmentsPanel, VersionsPanel } from './ChartControl'
+import { useSearchParams } from 'react-router'
 
 const TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']
+const TYPE_LABELS: Record<string, string> = { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' }
 
 /** Accounts in tree order with their depth, from the flat list the API returns. */
 export function treeOrder(accounts: AccountNode[]): { node: AccountNode; depth: number }[] {
@@ -45,7 +52,28 @@ export function treeOrder(accounts: AccountNode[]): { node: AccountNode; depth: 
   return out
 }
 
+/** The chart, its segments, the ledger by segment and its versions (TOR 3.1-3.7), one tab each. */
 export function ChartOfAccountsPage() {
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') ?? 'accounts'
+  return (
+    <>
+      {tab !== 'accounts' && <PageHeader title="Chart of accounts" subtitle="Segments, value lists and versions of the chart; every change is approved by another person and kept." />}
+      <Tabs value={tab} onChange={(_, v) => setParams({ tab: v })} sx={{ mb: 2 }}>
+        <Tab value="accounts" label="Accounts" />
+        <Tab value="segments" label="Segments and value lists" />
+        <Tab value="segment-report" label="Ledger by segment" />
+        <Tab value="versions" label="Versions and deletions" />
+      </Tabs>
+      {tab === 'accounts' && <AccountsTab />}
+      {tab === 'segments' && <SegmentsPanel />}
+      {tab === 'segment-report' && <SegmentReportPanel />}
+      {tab === 'versions' && <VersionsPanel />}
+    </>
+  )
+}
+
+function AccountsTab() {
   const { can } = useSession()
   const [asOf, setAsOf] = useState(today())
   const [search, setSearch] = useState('')
@@ -54,6 +82,7 @@ export function ChartOfAccountsPage() {
   const [creating, setCreating] = useState(false)
   const [changing, setChanging] = useState<AccountNode | null>(null)
   const [historyOf, setHistoryOf] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<AccountNode | null>(null)
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
     const all = treeOrder(accounts.data ?? [])
@@ -63,14 +92,19 @@ export function ChartOfAccountsPage() {
     <>
       <PageHeader title="Chart of accounts"
         subtitle="Accounts as they stood on the chosen date. New accounts and changes take effect only after approval; history is kept, never rewritten."
-        actions={can('acct:coa:manage') && <Button variant="contained" onClick={() => setCreating(true)}>New account</Button>} />
+        actions={(
+          <Stack direction="row" sx={{ gap: 1 }}>
+            <Button href={`/api/v1/accounting/accounts-export.xlsx?asOf=${asOf}`}>Export Excel</Button>
+            {can('acct:coa:manage') && <Button variant="contained" onClick={() => setCreating(true)}>New account</Button>}
+          </Stack>
+        )} />
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
         <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="Find code or title" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ flex: 1 }} />
       </Stack>
       {(pending.data?.length ?? 0) > 0 && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {pending.data!.length} change(s) awaiting approval: {pending.data!.map((c) => `${c.kind === 'CREATE' ? 'new' : 'change'} ${c.accountCode}`).join(', ')}.
+          {pending.data!.length} change(s) awaiting approval: {pending.data!.map((c) => `${c.kind === 'CREATE' ? 'new' : c.kind === 'DELETE' ? 'delete' : 'change'} ${c.accountCode}`).join(', ')}.
           Approvers act on them under Approvals.
         </Alert>
       )}
@@ -84,7 +118,7 @@ export function ChartOfAccountsPage() {
             <TableRow key={a.id}>
               <TableCell sx={{ fontFamily: 'monospace', pl: 2 + depth * 2 }}>{a.code}</TableCell>
               <TableCell sx={{ fontWeight: a.postable ? 400 : 600 }}>{a.name}</TableCell>
-              <TableCell>{a.type}</TableCell>
+              <TableCell>{TYPE_LABELS[a.type] ?? a.type}</TableCell>
               <TableCell>
                 <Stack direction="row" sx={{ gap: 0.5 }}>
                   <Chip size="small" label={a.postable ? 'Detail' : 'Summary'} variant="outlined" />
@@ -97,6 +131,7 @@ export function ChartOfAccountsPage() {
               <TableCell align="right">
                 <Button size="small" onClick={() => setHistoryOf(a.code)}>History</Button>
                 {can('acct:coa:manage') && <Button size="small" onClick={() => setChanging(a)}>Change</Button>}
+                {can('acct:coa:delete') && <Button size="small" color="error" onClick={() => setDeleting(a)}>Delete</Button>}
               </TableCell>
             </TableRow>
           ))}
@@ -106,6 +141,7 @@ export function ChartOfAccountsPage() {
       {creating && <AccountDialog accounts={accounts.data ?? []} onClose={() => setCreating(false)} />}
       {changing && <AccountDialog accounts={accounts.data ?? []} account={changing} onClose={() => setChanging(null)} />}
       {historyOf && <HistoryDialog code={historyOf} onClose={() => setHistoryOf(null)} />}
+      {deleting && <DeleteAccountDialog code={deleting.code} name={deleting.name} onClose={() => setDeleting(null)} />}
     </>
   )
 }
@@ -124,6 +160,7 @@ function AccountDialog({ account, accounts, onClose }: { account?: AccountNode; 
     reason: '',
   })
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
+  const subledgerTypes = useQuery({ queryKey: ['subledger-types'], retry: false, queryFn: () => api<string[]>('/api/v1/accounting/reports/subledger-types') })
   const flag = (k: 'postable' | 'controlAccount' | 'active') => (_: unknown, checked: boolean) => setForm({ ...form, [k]: checked })
   const parents = accounts.filter((a) => !a.postable && a.type === form.type && a.code !== account?.code)
   const save = useAction(() => account
@@ -150,18 +187,18 @@ function AccountDialog({ account, accounts, onClose }: { account?: AccountNode; 
         <Stack sx={{ gap: 2, mt: 1 }}>
           <TextField label="Code" value={form.code} onChange={set('code')} required disabled={!!account}
             helperText="Letters, digits, '.' and '-'; the code never changes once created" />
-          <TextField select label="Type" value={form.type} onChange={set('type')} disabled={!!account}>
-            {TYPES.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
-          </TextField>
+          <PickField label="Type" value={form.type} onChange={set('type')} disabled={!!account}>
+            {TYPES.map((t) => <MenuItem key={t} value={t}>{TYPE_LABELS[t]}</MenuItem>)}
+          </PickField>
           <TextField label="Title / description" value={form.name} onChange={set('name')} required multiline
             slotProps={{ htmlInput: { maxLength: 1000 } }} helperText={`${form.name.length}/1000`} />
-          <TextField select label="Parent (summary account)" value={form.parentCode} onChange={set('parentCode')}>
+          <PickField label="Parent (summary account)" value={form.parentCode} onChange={set('parentCode')}>
             <MenuItem value="">— top level —</MenuItem>
             {parents.map((p) => <MenuItem key={p.code} value={p.code}>{p.code} {p.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <FormControlLabel control={<Checkbox checked={form.postable} onChange={flag('postable')} />} label="Detail account (takes entries)" />
           <FormControlLabel control={<Checkbox checked={form.controlAccount} onChange={flag('controlAccount')} />} label="Control account (entries need a subledger reference)" />
-          {form.controlAccount && <TextField label="Subledger type" value={form.subledgerType} onChange={set('subledgerType')} required helperText="e.g. SUPPLIER, AGENT, EMPLOYEE" />}
+          {form.controlAccount && <SuggestField label="Subledger type" values={['SUPPLIER', 'AGENT', 'EMPLOYEE', 'CUSTOMER', ...(subledgerTypes.data ?? [])]} value={form.subledgerType} onChange={set('subledgerType')} required helperText="Whose ledger keeps the detail" />}
           {account && <FormControlLabel control={<Checkbox checked={form.active} onChange={flag('active')} />} label="Active" />}
           <TextField type="date" label="Effective from" value={form.effectiveFrom} onChange={set('effectiveFrom')} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label="Reason / authority" value={form.reason} onChange={set('reason')} required multiline />
@@ -196,6 +233,7 @@ function HistoryDialog({ code, onClose }: { code: string; onClose: () => void })
             ))}
           </TableBody>
         </Table>
+        <ChangeLog code={code} />
       </DialogContent>
       <DialogActions><Button onClick={onClose}>Close</Button></DialogActions>
     </Dialog>

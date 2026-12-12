@@ -26,8 +26,38 @@ class SupplierController {
 
     @GetMapping
     public List<SupplierService.SupplierView> search(@RequestParam(required = false) String q,
-            @RequestParam(required = false) String status) {
-        return suppliers.search(q, status);
+            @RequestParam(required = false) String status, @RequestParam(required = false) String group) {
+        return suppliers.search(q, status, group);
+    }
+
+    /** The account groups in force (TOR 12.4): kind, mandatory fields, code series, control account, limits. */
+    @GetMapping("/account-groups")
+    public SupplierService.GroupList groups() {
+        return suppliers.groups();
+    }
+
+    /** Possible duplicates by TIN or name (TOR 12.3), for the entry screen. */
+    @GetMapping("/similar")
+    public List<SupplierService.Similar> similar(@RequestParam(required = false) String name, @RequestParam(required = false) String tin,
+            @RequestParam(required = false) String except) {
+        return suppliers.similar(name, tin, except);
+    }
+
+    @GetMapping("/changes/{id}")
+    public SupplierService.ChangeView change(@PathVariable java.util.UUID id) {
+        return suppliers.change(id);
+    }
+
+    /** Effective-dated versions of the supplier's details (TOR 12.8). */
+    @GetMapping("/{code}/versions")
+    public List<SupplierService.VersionView> versions(@PathVariable String code) {
+        return suppliers.versions(code);
+    }
+
+    /** Status changes with reason, approver and effective date (TOR 12.1, 12.5). */
+    @GetMapping("/{code}/status-history")
+    public List<SupplierService.StatusView> statusHistory(@PathVariable String code) {
+        return suppliers.statusHistory(code);
     }
 
     @GetMapping("/changes")
@@ -55,13 +85,15 @@ class SupplierController {
         return suppliers.requestCreate(b.code(), b.details(), b.reason());
     }
 
-    record DetailsChange(SupplierService.Details details, @NotBlank @Size(max = 1000) String reason) {
+    /** {@code effectiveFrom}: today or later (today when blank); {@code correction}: an authorized fix of a recorded error, may be backdated. */
+    record DetailsChange(SupplierService.Details details, @NotBlank @Size(max = 1000) String reason, java.time.LocalDate effectiveFrom,
+            Boolean correction) {
     }
 
     @PostMapping("/{code}/details")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public SupplierService.ChangeView details(@PathVariable String code, @Valid @RequestBody DetailsChange b) {
-        return suppliers.requestDetails(code, b.details(), b.reason());
+        return suppliers.requestDetails(code, b.details(), b.reason(), b.effectiveFrom(), Boolean.TRUE.equals(b.correction()));
     }
 
     record BankChange(SupplierService.BankSpec bank, @NotBlank @Size(max = 1000) String reason) {
@@ -73,12 +105,12 @@ class SupplierController {
         return suppliers.requestBankAccount(code, b.bank(), b.reason());
     }
 
-    record StatusChange(@NotBlank String status, @NotBlank @Size(max = 1000) String reason) {
+    record StatusChange(@NotBlank String status, @NotBlank @Size(max = 1000) String reason, java.time.LocalDate effectiveFrom) {
     }
 
     @PostMapping("/{code}/status")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public SupplierService.ChangeView status(@PathVariable String code, @Valid @RequestBody StatusChange b) {
-        return suppliers.requestStatus(code, b.status(), b.reason());
+        return suppliers.requestStatus(code, b.status(), b.reason(), b.effectiveFrom());
     }
 }

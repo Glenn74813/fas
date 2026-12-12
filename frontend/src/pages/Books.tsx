@@ -6,36 +6,110 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { AccountTrend, FiscalYear, GeneralJournalReport, PostClosingTrialBalance, Ref, SubledgerDetail, SubledgerSummary, VarianceReport } from '../api/types'
 import { ErrorAlert, formatDate, readableCode, today } from '../app/components'
-import { type CoaReport, CoaReports } from '../app/PrintDocument'
+import { PrintButton, PrintDialog } from '../app/PrintDocument'
+import { CoverageNote, useReportBy } from '../app/ReportBy'
 import { ACCOUNTS, AccountField } from '../app/AccountField'
 import { MODULE_NAMES, moduleName, peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 // Books and ledgers (MP-5.6-02, 5.6-03, 5.6-05, 5.6-14, 5.6-16): General Journal, subsidiary ledgers, post-closing
 // trial balance, account trend and the variance report (MP-5.6-20). All come from posted journals.
 
 const yearStart = () => `${today().slice(0, 4)}-01-01`
 
-/** The books of accounts printed for the BIR (RR 9-2009; RMC 5-2021 Annex B), each with its BIR header and as CSV. */
-const BIR_BOOKS: CoaReport[] = [
-  { type: 'BOOK_GENERAL_JOURNAL', label: 'General Journal', dates: 'period' },
-  { type: 'BOOK_GENERAL_LEDGER', label: 'General Ledger (all accounts with entries)', dates: 'period' },
+/** A book of accounts: its dates, and whether it can be printed for one fund, the offices under a unit, or a control account. */
+interface BookOfAccounts {
+  type: string
+  label: string
+  dates: 'period' | 'asOf'
+  fund?: boolean
+  offices?: boolean
+  /** The General Ledger for one account (optional), or the Subsidiary Ledger's control account and subledger. */
+  account?: 'optional' | 'subsidiary'
+  params?: Record<string, string>
+}
+
+/**
+ * The books of accounts (TOR 1.16; COA GAM Vol. II; BIR RR 9-2009, RMC 5-2021 Annex B), each in full: printed through its
+ * approved template and saved as CSV, and as Excel where the template carries COA's form.
+ */
+const BOOKS: BookOfAccounts[] = [
+  { type: 'BOOK_GENERAL_JOURNAL', label: 'General Journal (every entry)', dates: 'period', fund: true, offices: true },
+  { type: 'BOOK_GENERAL_JOURNAL', label: 'General Journal (entries not in the cash journals)', dates: 'period', fund: true, offices: true, params: { others: 'true' } },
+  { type: 'BOOK_CASH_RECEIPTS_JOURNAL', label: 'Cash Receipts Journal', dates: 'period', fund: true, offices: true },
+  { type: 'BOOK_CASH_DISBURSEMENTS_JOURNAL', label: 'Cash Disbursements Journal', dates: 'period', fund: true, offices: true },
+  { type: 'BOOK_CHECK_DISBURSEMENTS_JOURNAL', label: 'Check Disbursements Journal', dates: 'period', fund: true, offices: true },
+  { type: 'BOOK_GENERAL_LEDGER', label: 'General Ledger (every account with a balance or entries)', dates: 'period', fund: true, offices: true, account: 'optional' },
+  { type: 'BOOK_SUBSIDIARY_LEDGER', label: 'Subsidiary Ledger', dates: 'period', fund: true, offices: true, account: 'subsidiary' },
   { type: 'BOOK_SALES_JOURNAL', label: 'Sales Journal', dates: 'period' },
   { type: 'BOOK_PURCHASE_JOURNAL', label: 'Purchase Journal', dates: 'period' },
   { type: 'BOOK_INVENTORY', label: 'Inventory Book', dates: 'asOf' },
   { type: 'AUDIT_TRAIL', label: 'Audit trail (activity log)', dates: 'period' },
 ]
 
+/** Pick a book of accounts, its period, fund and offices, then print it or save it as CSV or Excel. */
+export function BooksOfAccounts() {
+  const [picked, setPicked] = useState(BOOKS[0]!.label)
+  const [from, setFrom] = useState(yearStart())
+  const [to, setTo] = useState(today())
+  const [fund, setFund] = useState('')
+  const [account, setAccount] = useState('')
+  const [type, setType] = useState('')
+  const [open, setOpen] = useState(false)
+  const by = useReportBy(to)
+  const types = useQuery({ queryKey: ['subledger-types'], queryFn: () => api<string[]>('/api/v1/accounting/reports/subledger-types') })
+  const b = BOOKS.find((x) => x.label === picked) ?? BOOKS[0]!
+  const params: Record<string, string> = { ...(b.params ?? {}) }
+  if (b.fund && fund) params.fund = fund
+  if (b.offices) Object.assign(params, by.params)
+  if (b.account && account) params.account = account
+  if (b.account === 'subsidiary' && type) params.type = type
+  const ready = b.account !== 'subsidiary' || !!account || !!type
+  return (
+    <Box sx={{ mb: 2 }}>
+      <Stack direction="row" sx={{ gap: 1.5, alignItems: 'center', flexWrap: 'wrap', my: 1 }}>
+        <PickField size="small" label="Print a book of accounts" value={b.label} onChange={(e) => { setPicked(e.target.value); setAccount(''); setType('') }} sx={{ minWidth: 340 }}>
+          {BOOKS.map((x) => <MenuItem key={x.label} value={x.label}>{x.label}</MenuItem>)}
+        </PickField>
+        {b.dates === 'period' && <DateField label="From" value={from} onChange={setFrom} />}
+        <DateField label={b.dates === 'period' ? 'To' : 'As of'} value={to} onChange={setTo} />
+        {b.fund && <FundField value={fund} onChange={setFund} />}
+        {b.account === 'optional' && <AccountField label="One account (optional)" value={account} onChange={setAccount} rule={ACCOUNTS.report} width={300} />}
+        {b.account === 'subsidiary' && (
+          <>
+            <AccountField label="Control account" value={account} onChange={setAccount} rule={ACCOUNTS.control} width={300} />
+            <PickField size="small" label="Subledger" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 170 }}>
+              <MenuItem value="">Any</MenuItem>
+              {(types.data ?? []).map((t) => <MenuItem key={t} value={t}>{readableCode(t)}</MenuItem>)}
+            </PickField>
+          </>
+        )}
+        {b.offices && by.field}
+        <Button variant="outlined" disabled={!ready} onClick={() => setOpen(true)}>Print or save</Button>
+      </Stack>
+      {b.account === 'subsidiary' && !ready && <Typography variant="caption" color="text.secondary">Choose the control account or the subledger.</Typography>}
+      {open && <PrintDialog type={b.type} docRef={b.dates === 'period' ? `${from}:${to}` : to} params={params} title={b.label} onClose={() => setOpen(false)} />}
+    </Box>
+  )
+}
+
 function useFunds() {
   return useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') }).data ?? []
+}
+
+/** A fund's name for a code (TOR 2.1.10: names, not codes, on screen). */
+function useFundName() {
+  const funds = useFunds()
+  return (code: string | null | undefined) => (code ? funds.find((f) => f.code === code)?.name ?? code : '')
 }
 
 function FundField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const funds = useFunds()
   return (
-    <TextField select size="small" label="Fund" value={value} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 160 }}>
+    <PickField size="small" label="Fund" value={value} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 160 }}>
       <MenuItem value="">All funds</MenuItem>
       {funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-    </TextField>
+    </PickField>
   )
 }
 
@@ -48,26 +122,30 @@ const query = (o: Record<string, string>) => new URLSearchParams(Object.entries(
 export function GeneralJournalView() {
   const [f, setF] = useState({ from: yearStart(), to: today(), fund: '', journalType: '', sourceModule: '' })
   const [q, setQ] = useState('')
+  const by = useReportBy(f.to)
+  const fundName = useFundName()
   const gj = useQuery({ queryKey: ['general-journal', q], enabled: !!q, queryFn: () => api<GeneralJournalReport>(`/api/v1/accounting/reports/general-journal?${q}`) })
   return (
     <>
-      <CoaReports title="Print a book of accounts (BIR)" reports={BIR_BOOKS} />
+      <BooksOfAccounts />
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         <DateField label="From" value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <DateField label="To" value={f.to} onChange={(v) => setF({ ...f, to: v })} />
         <FundField value={f.fund} onChange={(v) => setF({ ...f, fund: v })} />
-        <TextField select size="small" label="Type" value={f.journalType} onChange={(e) => setF({ ...f, journalType: e.target.value })} sx={{ minWidth: 140 }}>
+        <PickField size="small" label="Type" value={f.journalType} onChange={(e) => setF({ ...f, journalType: e.target.value })} sx={{ minWidth: 140 }}>
           <MenuItem value="">All</MenuItem>{['MANUAL', 'IMPORTED', 'SYSTEM', 'REVERSAL'].map((t) => <MenuItem key={t} value={t}>{readableCode(t)}</MenuItem>)}
-        </TextField>
-        <TextField select size="small" label="Source module" value={f.sourceModule} onChange={(e) => setF({ ...f, sourceModule: e.target.value })} sx={{ minWidth: 200 }}>
+        </PickField>
+        <PickField size="small" label="Source module" value={f.sourceModule} onChange={(e) => setF({ ...f, sourceModule: e.target.value })} sx={{ minWidth: 200 }}>
           <MenuItem value="">All modules</MenuItem>
           {Object.entries(MODULE_NAMES).map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
-        </TextField>
-        <Button variant="contained" onClick={() => setQ(query(f))}>Show</Button>
+        </PickField>
+        {by.field}
+        <Button variant="contained" onClick={() => setQ(query({ ...f, ...by.params }))}>Show</Button>
         {gj.data && <Button onClick={() => window.print()}>Print</Button>}
       </Stack>
       <ErrorAlert error={gj.error} />
-      {gj.data?.truncated && <Alert severity="warning" sx={{ mb: 1 }}>Only the first 2,000 journals are shown; narrow the dates.</Alert>}
+      <CoverageNote coverage={gj.data?.coverage} />
+      {gj.data?.truncated && <Alert severity="warning" sx={{ mb: 1 }}>Only the first 2,000 journals are shown here; narrow the dates, or print the General Journal above, which holds every entry.</Alert>}
       {gj.data && (
         <Table size="small" aria-label="General journal">
           <TableHead><TableRow><TableCell>Date</TableCell><TableCell>Journal</TableCell><TableCell>Account</TableCell><TableCell>Particulars</TableCell><TableCell>Fund · office</TableCell><TableCell align="right">Debit</TableCell><TableCell align="right">Credit</TableCell></TableRow></TableHead>
@@ -83,7 +161,7 @@ export function GeneralJournalView() {
                   <TableCell /><TableCell />
                   <TableCell sx={{ fontFamily: 'monospace', pl: l.credit > 0 ? 4 : 2 }}>{l.accountCode}</TableCell>
                   <TableCell>{l.accountName}{l.subledgerRef ? ` · ${l.subledgerType} ${l.subledgerRef}` : ''}{l.description ? ` · ${l.description}` : ''}</TableCell>
-                  <TableCell>{l.fundCode} · {l.orgUnitCode}</TableCell>
+                  <TableCell>{fundName(l.fundCode)} · {l.orgUnitName ?? l.orgUnitCode}</TableCell>
                   <TableCell align="right">{l.debit ? peso(l.debit) : ''}</TableCell><TableCell align="right">{l.credit ? peso(l.credit) : ''}</TableCell>
                 </TableRow>
               )),
@@ -102,22 +180,39 @@ export function SubsidiaryLedgerView() {
   const [f, setF] = useState({ type: '', account: '', from: yearStart(), to: today(), fund: '' })
   const [q, setQ] = useState('')
   const [ref, setRef] = useState<string | null>(null)
+  const by = useReportBy(f.to)
+  const fundName = useFundName()
   const summary = useQuery({ queryKey: ['subledger', q], enabled: !!q, queryFn: () => api<SubledgerSummary>(`/api/v1/accounting/reports/subsidiary-ledger?${q}`) })
+  // what the ledgers on screen were shown for, so the printed book is the same
+  const shown = Object.fromEntries(new URLSearchParams(q)) as Record<string, string | undefined>
+  const shownParams = Object.fromEntries(Object.entries({ type: shown.type, account: shown.account, fund: shown.fund,
+    dimensionUnitId: shown.dimensionUnitId, dimensionAsOf: shown.dimensionAsOf }).filter(([, v]) => v)) as Record<string, string>
   const detail = useQuery({ queryKey: ['subledger-detail', q, ref], enabled: !!q && !!ref,
     queryFn: () => api<SubledgerDetail>(`/api/v1/accounting/reports/subsidiary-ledger/detail?${q}&ref=${encodeURIComponent(ref!)}`) })
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField select size="small" label="Subledger" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} sx={{ minWidth: 180 }}>
+        <PickField size="small" label="Subledger" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} sx={{ minWidth: 180 }}>
           {(types.data ?? []).map((t) => <MenuItem key={t} value={t}>{readableCode(t)}</MenuItem>)}
-        </TextField>
+        </PickField>
         <AccountField label="Control account (optional)" value={f.account} onChange={(code) => setF({ ...f, account: code })} rule={ACCOUNTS.control} width={320} />
         <DateField label="From" value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <DateField label="To" value={f.to} onChange={(v) => setF({ ...f, to: v })} />
         <FundField value={f.fund} onChange={(v) => setF({ ...f, fund: v })} />
-        <Button variant="contained" disabled={!f.type} onClick={() => { setRef(null); setQ(query(f)) }}>Show</Button>
+        {by.field}
+        <Button variant="contained" disabled={!f.type} onClick={() => { setRef(null); setQ(query({ ...f, ...by.params })) }}>Show</Button>
+        {summary.data && (
+          <PrintButton label="Print or save the ledgers" title="Subsidiary Ledger" type="BOOK_SUBSIDIARY_LEDGER" docRef={`${shown.from}:${shown.to}`}
+            params={shownParams} />
+        )}
+        {summary.data && ref && (
+          <PrintButton label="Print or save this ledger" title={`Subsidiary Ledger · ${ref}`} type="BOOK_SUBSIDIARY_LEDGER" docRef={`${shown.from}:${shown.to}`}
+            params={{ ...shownParams, subledgerRef: ref }} />
+        )}
       </Stack>
       <ErrorAlert error={types.error ?? summary.error ?? detail.error} />
+      <CoverageNote coverage={summary.data?.coverage} />
+      {summary.data?.accountCode && <Typography variant="body2" sx={{ mb: 1 }}>Control account {summary.data.accountCode} · {summary.data.accountName}</Typography>}
       {summary.data && (
         <Table size="small" aria-label="Subsidiary ledger">
           <TableHead><TableRow><TableCell>Reference</TableCell><TableCell align="right">Opening</TableCell><TableCell align="right">Debits</TableCell><TableCell align="right">Credits</TableCell><TableCell align="right">Closing</TableCell></TableRow></TableHead>
@@ -137,12 +232,14 @@ export function SubsidiaryLedgerView() {
         <Box sx={{ mt: 3 }}>
           <Typography variant="subtitle1">{readableCode(detail.data.subledgerType)} {detail.data.subledgerRef}: opening {peso(detail.data.opening)}, closing {peso(detail.data.closing)}</Typography>
           <Table size="small" aria-label="Subsidiary ledger detail">
-            <TableHead><TableRow><TableCell>Date</TableCell><TableCell>Journal</TableCell><TableCell>Account</TableCell><TableCell>Particulars</TableCell><TableCell align="right">Debit</TableCell><TableCell align="right">Credit</TableCell><TableCell align="right">Balance</TableCell></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>Date</TableCell><TableCell>Document date</TableCell><TableCell>Journal</TableCell><TableCell>Account</TableCell><TableCell>Particulars</TableCell><TableCell>Fund · office</TableCell><TableCell align="right">Debit</TableCell><TableCell align="right">Credit</TableCell><TableCell align="right">Balance</TableCell></TableRow></TableHead>
             <TableBody>
               {detail.data.lines.map((l, i) => (
                 <TableRow key={i}>
-                  <TableCell>{formatDate(l.postingDate)}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}><Link to={`/journals?id=${l.journalId}`}>{l.journalNo}</Link></TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace' }}>{l.accountCode}</TableCell><TableCell>{l.description}</TableCell>
+                  <TableCell>{formatDate(l.postingDate)}</TableCell><TableCell>{l.documentDate ? formatDate(l.documentDate) : ''}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace' }}><Link to={`/journals?id=${l.journalId}`}>{l.journalNo}</Link></TableCell>
+                  <TableCell><Box component="span" sx={{ fontFamily: 'monospace' }}>{l.accountCode}</Box> {l.accountName}</TableCell><TableCell>{l.description}</TableCell>
+                  <TableCell>{fundName(l.fundCode)}{l.orgUnitName || l.orgUnitCode ? ` · ${l.orgUnitName ?? l.orgUnitCode}` : ''}</TableCell>
                   <TableCell align="right">{l.debit ? peso(l.debit) : ''}</TableCell><TableCell align="right">{l.credit ? peso(l.credit) : ''}</TableCell><TableCell align="right">{peso(l.balance)}</TableCell>
                 </TableRow>
               ))}
@@ -162,19 +259,22 @@ export function PostClosingView() {
   const years = useYears().filter((y) => y.closedAt)
   const [year, setYear] = useState('')
   const [fund, setFund] = useState('')
-  const tb = useQuery({ queryKey: ['post-closing', year, fund], enabled: !!year,
-    queryFn: () => api<PostClosingTrialBalance>(`/api/v1/accounting/reports/post-closing-trial-balance?${query({ year, fund })}`) })
+  const by = useReportBy(year ? `${year}-12-31` : undefined)
+  const tb = useQuery({ queryKey: ['post-closing', year, fund, by.params], enabled: !!year,
+    queryFn: () => api<PostClosingTrialBalance>(`/api/v1/accounting/reports/post-closing-trial-balance?${query({ year, fund, ...by.params })}`) })
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Closed fiscal year" value={year} onChange={(e) => setYear(e.target.value)} sx={{ minWidth: 200 }}>
+        <PickField size="small" label="Closed fiscal year" value={year} onChange={(e) => setYear(e.target.value)} sx={{ minWidth: 200 }}>
           {years.map((y) => <MenuItem key={y.id} value={String(y.yearNo)}>{y.yearNo}</MenuItem>)}
-        </TextField>
+        </PickField>
         <FundField value={fund} onChange={setFund} />
+        {by.field}
         {tb.data && <Button onClick={() => window.print()}>Print</Button>}
       </Stack>
       {years.length === 0 && <Alert severity="info">No fiscal year has been closed yet.</Alert>}
       <ErrorAlert error={tb.error} />
+      <CoverageNote coverage={tb.data?.coverage} />
       {tb.data && (
         <>
           <Alert severity={tb.data.balanced && tb.data.nominalAccountsClosed ? 'success' : 'warning'} sx={{ mb: 2 }}>
@@ -202,21 +302,24 @@ export function AccountTrendView() {
   const [f, setF] = useState({ year: today().slice(0, 4), fund: '', account: '' })
   const [q, setQ] = useState('')
   const [show, setShow] = useState<'closing' | 'activity'>('closing')
+  const by = useReportBy(f.year ? `${f.year}-12-31` : undefined)
   const trend = useQuery({ queryKey: ['account-trend', q], enabled: !!q, queryFn: () => api<AccountTrend>(`/api/v1/accounting/reports/account-trend?${q}`) })
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField select size="small" label="Fiscal year" value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} sx={{ minWidth: 140 }}>
+        <PickField size="small" label="Fiscal year" value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} sx={{ minWidth: 140 }}>
           {years.map((y) => <MenuItem key={y.id} value={String(y.yearNo)}>{y.yearNo}</MenuItem>)}
-        </TextField>
+        </PickField>
         <FundField value={f.fund} onChange={(v) => setF({ ...f, fund: v })} />
         <AccountField label="Account and below (optional)" value={f.account} onChange={(code) => setF({ ...f, account: code })} rule={ACCOUNTS.report} width={320} />
-        <TextField select size="small" label="Show" value={show} onChange={(e) => setShow(e.target.value as 'closing' | 'activity')}>
+        <PickField size="small" label="Show" value={show} onChange={(e) => setShow(e.target.value as 'closing' | 'activity')}>
           <MenuItem value="closing">Cumulative balance</MenuItem><MenuItem value="activity">Movement in the period</MenuItem>
-        </TextField>
-        <Button variant="contained" onClick={() => setQ(query(f))}>Show</Button>
+        </PickField>
+        {by.field}
+        <Button variant="contained" onClick={() => setQ(query({ ...f, ...by.params }))}>Show</Button>
       </Stack>
       <ErrorAlert error={trend.error} />
+      <CoverageNote coverage={trend.data?.coverage} />
       {trend.data && (
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" aria-label="Account trend">
@@ -249,6 +352,7 @@ export function VarianceView() {
     minAmount: '', minPercent: '', onlyFlagged: '',
   })
   const [q, setQ] = useState('')
+  const by = useReportBy(f.to)
   const r = useQuery({ queryKey: ['variance', q], enabled: !!q, queryFn: () => api<VarianceReport>(`/api/v1/accounting/reports/variance?${q}`) })
   const pct = (p: number | null) => (p === null ? 'new' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`)
   return (
@@ -256,30 +360,32 @@ export function VarianceView() {
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         <DateField label="From" value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <DateField label="To" value={f.to} onChange={(v) => setF({ ...f, to: v })} />
-        <TextField select size="small" label="Compare with" value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} sx={{ minWidth: 220 }}>
+        <PickField size="small" label="Compare with" value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} sx={{ minWidth: 220 }}>
           {BASES.map((b) => <MenuItem key={b.id} value={b.id}>{b.label}</MenuItem>)}
-        </TextField>
+        </PickField>
         {f.basis === 'CUSTOM' && <>
           <DateField label="Compare from" value={f.compareFrom} onChange={(v) => setF({ ...f, compareFrom: v })} />
           <DateField label="Compare to" value={f.compareTo} onChange={(v) => setF({ ...f, compareTo: v })} />
         </>}
-        <TextField select size="small" label="Compare" value={f.measure} onChange={(e) => setF({ ...f, measure: e.target.value })} sx={{ minWidth: 200 }}>
+        <PickField size="small" label="Compare" value={f.measure} onChange={(e) => setF({ ...f, measure: e.target.value })} sx={{ minWidth: 200 }}>
           <MenuItem value="ACTIVITY">Movement in each period</MenuItem><MenuItem value="BALANCE">Balance at each period end</MenuItem>
-        </TextField>
+        </PickField>
       </Stack>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         <FundField value={f.fund} onChange={(v) => setF({ ...f, fund: v })} />
-        <TextField select size="small" label="Account type" value={f.accountType} onChange={(e) => setF({ ...f, accountType: e.target.value })} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Account type" value={f.accountType} onChange={(e) => setF({ ...f, accountType: e.target.value })} sx={{ minWidth: 160 }}>
           <MenuItem value="">All</MenuItem>{['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'].map((t) => <MenuItem key={t} value={t}>{typeName(t)}</MenuItem>)}
-        </TextField>
+        </PickField>
         <AccountField label="Account and below (optional)" value={f.account} onChange={(code) => setF({ ...f, account: code })} rule={ACCOUNTS.report} width={320} />
         <TextField size="small" label="Flag changes of at least ₱" value={f.minAmount} onChange={(e) => setF({ ...f, minAmount: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
         <TextField size="small" label="and at least %" value={f.minPercent} onChange={(e) => setF({ ...f, minPercent: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
         <FormControlLabel control={<Checkbox checked={!!f.onlyFlagged} onChange={(_, c) => setF({ ...f, onlyFlagged: c ? 'true' : '' })} />} label="Flagged only" />
-        <Button variant="contained" onClick={() => setQ(query(f.basis === 'CUSTOM' ? f : { ...f, compareFrom: '', compareTo: '' }))}>Show</Button>
+        {by.field}
+        <Button variant="contained" onClick={() => setQ(query({ ...(f.basis === 'CUSTOM' ? f : { ...f, compareFrom: '', compareTo: '' }), ...by.params }))}>Show</Button>
         {r.data && <Button onClick={() => window.print()}>Print</Button>}
       </Stack>
       <ErrorAlert error={r.error} />
+      <CoverageNote coverage={r.data?.coverage} />
       {r.data && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>

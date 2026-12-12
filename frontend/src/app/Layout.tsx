@@ -1,8 +1,9 @@
-import { AppBar, Avatar, Box, ButtonBase, Divider, Drawer, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem, Paper, Toolbar, Typography } from '@mui/material'
-import { useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { AppBar, Avatar, Box, ButtonBase, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem, Paper, Toolbar, Tooltip, Typography, useMediaQuery } from '@mui/material'
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { NotificationBell } from '../pages/NotificationsPage'
+import { GlobalSearch } from './GlobalSearch'
 import { Icon } from './icons'
 import logo from './pcso-logo.svg'
 import { groupedNav } from './nav'
@@ -57,27 +58,66 @@ function UserMenu({ name }: { name: string }) {
   )
 }
 
+const MENU_KEY = 'fas.menu.open'
+
+/** What the user last chose for the menu on a wide screen (shown unless they hid it). */
+function rememberedOpen(): boolean {
+  try {
+    return window.localStorage.getItem(MENU_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
 export function Layout() {
   const { me, can } = useSession()
   const name = me.displayName ?? me.upn ?? 'Signed in'
+  // On a phone or a narrow window the menu slides over the page and starts hidden, so the page has the whole screen; on a
+  // wide screen it sits beside the page and stays as the user last left it. The header's button hides and shows it.
+  const narrow = useMediaQuery('(max-width:899.95px)')
+  const [wideOpen, setWideOpen] = useState(rememberedOpen)
+  const [narrowOpen, setNarrowOpen] = useState(false)
+  const open = narrow ? narrowOpen : wideOpen
+  const location = useLocation()
+  useEffect(() => setNarrowOpen(false), [location.pathname, narrow])
+  const toggle = () => {
+    if (narrow) {
+      setNarrowOpen((o) => !o)
+      return
+    }
+    setWideOpen((o) => {
+      try {
+        window.localStorage.setItem(MENU_KEY, String(!o))
+      } catch {
+        // the choice just is not remembered
+      }
+      return !o
+    })
+  }
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar position="fixed" color="primary" sx={{ zIndex: (t) => t.zIndex.drawer + 1, displayPrint: 'none',
         borderBottom: `3px solid ${brand.gold}` }}>
-        <Toolbar sx={{ gap: 2, minHeight: 60 }}>
+        <Toolbar sx={{ gap: { xs: 1, sm: 2 }, minHeight: 60, px: { xs: 1, sm: 2 } }}>
+          <Tooltip title={open ? 'Hide the menu' : 'Show the menu'}>
+            <IconButton color="inherit" onClick={toggle} aria-label={open ? 'Hide the menu' : 'Show the menu'} aria-expanded={open} aria-controls="module-menu">
+              <Icon name={open ? 'menuClose' : 'menu'} />
+            </IconButton>
+          </Tooltip>
           <Box component="img" src={logo} alt="PCSO" sx={{ width: 40, height: 40, display: 'block', flexShrink: 0 }} />
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" component="h1" sx={{ lineHeight: 1.2, fontWeight: 700 }} noWrap>
               PCSO Financial Accounting System
             </Typography>
-            <Typography variant="caption" sx={{ opacity: 0.8 }} noWrap>Philippine Charity Sweepstakes Office</Typography>
+            <Typography variant="caption" component="div" sx={{ opacity: 0.8 }} noWrap>Philippine Charity Sweepstakes Office</Typography>
           </Box>
+          <GlobalSearch />
           <NotificationBell />
         </Toolbar>
       </AppBar>
-      <Drawer variant="permanent"
-        sx={{ width: DRAWER_WIDTH, flexShrink: 0, displayPrint: 'none',
-          '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box', bgcolor: MENU_BG, color: MENU_TEXT, borderRight: 'none',
+      <Drawer variant={narrow ? 'temporary' : 'persistent'} open={open} onClose={() => setNarrowOpen(false)} id="module-menu"
+        sx={{ width: narrow || !open ? 0 : DRAWER_WIDTH, flexShrink: 0, displayPrint: 'none', transition: 'width 0.2s',
+          '& .MuiDrawer-paper': { maxWidth: '86vw', width: DRAWER_WIDTH, boxSizing: 'border-box', bgcolor: MENU_BG, color: MENU_TEXT, borderRight: 'none',
             display: 'flex', flexDirection: 'column' } }}>
         <Toolbar sx={{ minHeight: 63 }} />
         <Box component="nav" aria-label="Modules" sx={{ overflowY: 'auto', py: 1, flexGrow: 1, scrollbarColor: 'rgba(255,255,255,0.25) transparent' }}>

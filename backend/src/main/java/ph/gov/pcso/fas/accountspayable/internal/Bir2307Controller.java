@@ -25,6 +25,12 @@ class Bir2307Controller {
         return certificates.payees(year, quarter, "2306".equals(form));
     }
 
+    /** The certificate issued with one voucher (TOR 11.6). */
+    @GetMapping("/voucher/{voucherId}")
+    public Bir2307Service.Certificate voucherCertificate(@PathVariable UUID voucherId) {
+        return certificates.voucherCertificate(voucherId);
+    }
+
     @GetMapping("/{supplierId}")
     public Bir2307Service.Certificate certificate(@PathVariable UUID supplierId, @RequestParam int year, @RequestParam int quarter) {
         return certificates.certificate(supplierId, year, quarter);

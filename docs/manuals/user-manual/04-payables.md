@@ -266,8 +266,8 @@ browser's print or **Ad hoc reports** (see the Budget and reports chapter) when 
 - **Aging**: approved, unpaid vouchers by days since the voucher date, with totals per age bracket at the top (0-30,
   31-60, 61-90 and over 90 days). Shows supplier, voucher, date, fund, days, bracket and unpaid net amount.
 - **Supplier ledger**: choose a **Supplier** to see its approved, paid, cancel-pending and cancelled vouchers with
-  gross, withheld, net and the date paid. To print a balance confirmation letter for the supplier, set **Balance as
-  of** and choose **Confirmation letter**.
+  gross, withheld, net and the date paid. Confirmation letters are prepared, sent and followed up
+  on **Supplier confirmations** (below).
 - **BIR 2307**: see the next task.
 
 ### Issue BIR Form 2307 and 2306 certificates
@@ -290,6 +290,69 @@ browser's print or **Ad hoc reports** (see the Budget and reports chapter) when 
 > vouchers do not. PCSO's own details as withholding agent (TIN, registered name, address and signatory) are set by
 > the administrator; until they are, the certificate cannot be produced. Until a BIR Form 2307 template is approved,
 > the certificate cannot be printed either; a sample of the form is supplied with the system.
+
+## AP ledger and GL postings
+
+**Accounts payable > AP ledger and GL postings** (TOR 14.1, 14.2) shows what the payables documents posted to the
+general ledger. Vouchers, matched invoices, expense schedules, voucher cancellations, checks and cash payments post the
+moment they are approved or issued; this screen proves it day by day.
+
+### Read the AP ledger by day
+
+1. Open **AP ledger by day** and set **From** and **To**, a **Fund** if needed, and **Report by** to cover the offices
+   under one unit.
+2. Each day shows the debits and credits to the payables control and clearing accounts, the AP ledger (lines naming a
+   supplier) and the general ledger movement of the same accounts. A difference means a posting names no supplier; such
+   lines are highlighted.
+3. Click a journal number or source document to open it. **Export CSV** saves the lines.
+
+### Review the daily posting proof
+
+1. A nightly job proves each day after it ends. To prove a day now, open **Daily posting proof**, pick the day and
+   click **Run now**.
+2. Click a day to see its figures and anything found: a document finalised without a posted journal, a journal whose
+   amount differs from its document, or a posting that names no supplier.
+3. Click **Mark reviewed**, with a note of what was found when the day does not agree. The reviewer must be someone
+   other than the person who ran the proof. The bell reminds reviewers of days that do not agree or are not reviewed
+   within the days set in **ap.daily-posting-review-days**.
+
+### Print the summary of GL postings
+
+1. Open **Summary of GL postings** and set the period, **Fund**, **Source** (payables documents, or every module) and
+   **Report by**.
+2. Totals are listed by GL account (debit, credit, net), by day and by source document, with the journals below.
+3. Click **Print** to print it through its approved template (a built-in placeholder format until PCSO approves one), or **Export CSV**.
+
+## Supplier confirmations
+
+**Accounts payable > Supplier confirmations** (TOR 14.3) prepares numbered letters asking suppliers to confirm the
+balance PCSO owes them per its books, sends them by e-mail or print, and keeps the replies. It works out of the box:
+until PCSO approves its own letter under **Administration › Document templates**, letters print in a built-in
+placeholder format marked "Placeholder format — PCSO may replace it under Document templates", and the first batch
+creates the number series **AP_CONFIRMATION** with the placeholder format CL-{YYYY}-{SEQ:5}, restarting each year,
+which an administrator may change under **Settings** (CL-096).
+
+### Prepare and send letters
+
+1. Click **Prepare letters** and set **Balance as of**.
+2. Choose **Every supplier with a balance of at least** an amount, or **Chosen suppliers**. The list shows each balance
+   per books, the open items (unpaid vouchers and invoices not yet vouchered) and any difference from the payables
+   records.
+3. Leave **E-mail each letter's private link** ticked to send them now, or untick it to print them. Click **Prepare**.
+4. From a letter in the register, **E-mail the link** sends it again or to another address, **Print letter** prints it
+   with its link and QR code, and **Mark sent (printed)** records a letter sent by mail.
+
+### Record replies and follow up differences
+
+1. A supplier who opens the link sees the balance and open items and either agrees or gives its own balance with an
+   explanation; the reply is recorded at once.
+2. For a reply received another way, fill **Record a reply**: agrees or another balance, how and when received, who
+   replied and the supplier's reference.
+3. Disputed letters show **Disputed, to follow up** and are on the bell. Investigate, write how it was resolved and
+   click **Mark resolved**.
+4. Letters unanswered after **ap.confirmation-second-request-days** show **Second request due**; a morning job e-mails
+   them again, or click **Send second requests**.
+5. Filter the register by status and dates and use **Export CSV** for the auditors.
 
 ## Payment requests
 

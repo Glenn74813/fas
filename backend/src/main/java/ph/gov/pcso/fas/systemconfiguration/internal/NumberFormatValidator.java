@@ -23,7 +23,8 @@ class NumberFormatValidator implements ConfigValueValidator {
     public List<String> validate(String key, String value) {
         var code = key.substring("numbering.".length(), key.length() - ".format".length());
         return series.findByCode(code)
-                .map(s -> NumberFormat.validate(value, s.dimensions(), s.getResetPolicy() == NumberSeries.ResetPolicy.YEARLY))
+                .map(s -> NumberFormat.validate(value, s.dimensions(), s.getResetPolicy() != NumberSeries.ResetPolicy.NEVER,
+                        s.getResetPolicy() == NumberSeries.ResetPolicy.MONTHLY))
                 .orElse(List.of("No numbering series " + code));
     }
 }

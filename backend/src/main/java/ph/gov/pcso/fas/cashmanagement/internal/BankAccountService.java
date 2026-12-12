@@ -45,10 +45,12 @@ class BankAccountService implements BankAccountDirectory {
     private final AuditTrail audit;
     private final ObjectMapper json;
     private final ph.gov.pcso.fas.accounting.LedgerApi ledger;
+    private final ph.gov.pcso.fas.accounting.ForeignExchangeApi fx;
 
-    BankAccountService(BankAccountRepository accounts, BankAccountRequestRepository requests, ChartApi chart, OrgDirectory org,
+    BankAccountService(ph.gov.pcso.fas.accounting.ForeignExchangeApi fx, BankAccountRepository accounts, BankAccountRequestRepository requests, ChartApi chart, OrgDirectory org,
             WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
             ObjectMapper json, ph.gov.pcso.fas.accounting.LedgerApi ledger) {
+        this.fx = fx;
         this.ledger = ledger;
         this.accounts = accounts;
         this.requests = requests;
@@ -62,12 +64,18 @@ class BankAccountService implements BankAccountDirectory {
         this.json = json;
     }
 
+    /** @param currency PHP (or blank) or the foreign currency of a foreign-currency deposit account (TOR 1.14) */
     record Spec(String code, String bankName, String branch, String accountName, String accountNumber, String accountType,
-            String fundCode, UUID orgUnitId, String glAccountCode) {
+            String fundCode, UUID orgUnitId, String glAccountCode, String currency) {
+
+        Spec(String code, String bankName, String branch, String accountName, String accountNumber, String accountType, String fundCode,
+                UUID orgUnitId, String glAccountCode) {
+            this(code, bankName, branch, accountName, accountNumber, accountType, fundCode, orgUnitId, glAccountCode, null);
+        }
     }
 
     record View(UUID id, String code, String bankName, String branch, String accountName, String accountNumberMasked,
-            String accountType, String fundCode, String orgUnitCode, String glAccountCode, String status) {
+            String accountType, String fundCode, String orgUnitCode, String glAccountCode, String status, String currency) {
     }
 
     record RequestView(UUID id, String code, String kind, String status, String reason, java.time.Instant requestedAt) {
@@ -113,7 +121,7 @@ class BankAccountService implements BankAccountDirectory {
 
     static BankAccountRef ref(BankAccount a) {
         return new BankAccountRef(a.getId(), a.getPublicId(), a.getCode(), a.getBankName(), a.getAccountName(),
-                a.getAccountNumber(), a.getFundCode(), a.getOrgUnitId(), a.getGlAccountCode(), a.active());
+                a.getAccountNumber(), a.getFundCode(), a.getOrgUnitId(), a.getGlAccountCode(), a.active(), a.getCurrencyCode());
     }
 
     @Transactional
@@ -167,7 +175,7 @@ class BankAccountService implements BankAccountDirectory {
                     validate(s);
                     var unit = org.unitOn(s.orgUnitId(), clock.today()).orElseThrow();
                     accounts.save(new BankAccount(s.code(), s.bankName(), s.branch(), s.accountName(), s.accountNumber(),
-                            s.accountType(), s.fundCode(), unit.id(), s.glAccountCode(), clock.now()));
+                            s.accountType(), s.fundCode(), unit.id(), s.glAccountCode(), clock.now()).currency(s.currency()));
                 } else {
                     accounts.findByCode(r.getBankAccountCode()).orElseThrow().close();
                 }
@@ -183,7 +191,7 @@ class BankAccountService implements BankAccountDirectory {
     private static Spec normalize(Spec s) {
         return new Spec(upper(s.code()), trim(s.bankName()), trim(s.branch()), trim(s.accountName()),
                 s.accountNumber() == null ? null : s.accountNumber().replaceAll("[\\s-]", ""), upper(s.accountType()),
-                upper(s.fundCode()), s.orgUnitId(), upper(s.glAccountCode()));
+                upper(s.fundCode()), s.orgUnitId(), upper(s.glAccountCode()), upper(s.currency()));
     }
 
     private void validate(Spec s) {
@@ -210,6 +218,16 @@ class BankAccountService implements BankAccountDirectory {
         if (gl.isEmpty() || !gl.get().type().equals("ASSET") || !gl.get().postable() || !gl.get().active()) {
             throw new Errors.RuleViolation("INVALID_GL_ACCOUNT", "The GL account must be an active detail ASSET (cash in bank) account");
         }
+        var currency = fx.foreignCurrency(s.currency()); // an active currency, or null for pesos
+        if (currency != null) {
+            // a foreign-currency account posts to its own GL account, so its foreign balance is the account's (PAS 21.23 revaluation)
+            var shared = accounts.findAll().stream().filter(a -> a.getGlAccountCode().equals(s.glAccountCode()) && a.getFundCode().equals(s.fundCode())
+                    && !a.getCurrencyCode().equals(currency)).findFirst();
+            if (shared.isPresent()) {
+                throw new Errors.RuleViolation("GL_ACCOUNT_CURRENCY", "GL account " + s.glAccountCode() + " already holds " + shared.get().getCurrencyCode()
+                        + " bank account " + shared.get().getCode() + "; a " + currency + " account needs its own GL account");
+            }
+        }
     }
 
     private View view(BankAccount a) {
@@ -217,7 +235,7 @@ class BankAccountService implements BankAccountDirectory {
         var masked = number.length() <= 4 ? "****" : "*".repeat(Math.min(8, number.length() - 4)) + number.substring(number.length() - 4);
         return new View(a.getPublicId(), a.getCode(), a.getBankName(), a.getBranch(), a.getAccountName(), masked, a.getAccountType(),
                 a.getFundCode(), org.unit(a.getOrgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null), a.getGlAccountCode(),
-                a.getStatus());
+                a.getStatus(), a.getCurrencyCode());
     }
 
     private String toJson(Spec s) {

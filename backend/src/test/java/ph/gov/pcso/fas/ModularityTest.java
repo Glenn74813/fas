@@ -13,7 +13,7 @@ import org.springframework.modulith.docs.Documenter;
 @Tag("MP-4.1-02")
 class ModularityTest {
 
-    private final ApplicationModules modules = ApplicationModules.of(FasApplication.class);
+    private final ApplicationModules modules = ApplicationModules.of(FasApplication.class, new DoNotIncludeTestsInAnyBuildFolder());
 
     @Test
     void moduleBoundariesAreRespected() {

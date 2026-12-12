@@ -34,9 +34,12 @@ class OrgService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final UnitSuccessionService successions;
 
     OrgService(OrgUnitRepository units, OrgUnitVersionRepository versions, UnitTypeRepository unitTypes,
-            FundRepository funds, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+            FundRepository funds, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
+            UnitSuccessionService successions) {
+        this.successions = successions;
         this.units = units;
         this.versions = versions;
         this.unitTypes = unitTypes;
@@ -158,6 +161,8 @@ class OrgService {
         if (versions.hasChildrenOnOrAfter(unit.getId(), end.plusDays(1))) {
             throw new Errors.RuleViolation("UNIT_HAS_CHILDREN", "Move or close the units under it first");
         }
+        // TOR 1.3, 1.6: not while it holds GL balances, open documents, property, agents, warehouses, bank accounts or funds
+        successions.requireClosable(unit.getId(), unit.getCode(), end);
         var before = node(unit, latest);
         try {
             latest.endOn(end);

@@ -61,8 +61,20 @@ class BankAccount extends BaseEntity {
     private String status = "ACTIVE";
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(name = "currency_code", nullable = false, updatable = false, length = 3)
+    private String currencyCode = "PHP";
 
     protected BankAccount() {
+    }
+
+    /** A foreign-currency deposit account (TOR 1.14); PHP otherwise. */
+    BankAccount currency(String code) {
+        currencyCode = code == null ? "PHP" : code;
+        return this;
+    }
+
+    String getCurrencyCode() {
+        return currencyCode == null ? "PHP" : currencyCode.trim();
     }
 
     BankAccount(String code, String bankName, String branch, String accountName, String accountNumber, String accountType,
@@ -224,6 +236,8 @@ class OrderOfPayment extends BaseEntity {
     private String payorAddress;
     @Column(name = "payor_tin", updatable = false, length = 20)
     private String payorTin;
+    @Column(name = "payor_email", updatable = false, length = 254)
+    private String payorEmail;
     @Column(name = "op_date", nullable = false, updatable = false)
     private LocalDate opDate;
     @Column(name = "reference", updatable = false, length = 100)
@@ -248,7 +262,7 @@ class OrderOfPayment extends BaseEntity {
     protected OrderOfPayment() {
     }
 
-    OrderOfPayment(String opNo, String fundCode, long orgUnitId, String payorName, String payorAddress, String payorTin,
+    OrderOfPayment(String opNo, String fundCode, long orgUnitId, String payorName, String payorAddress, String payorTin, String payorEmail,
             LocalDate opDate, String reference, List<OpLine> lines, long by, Instant now) {
         this.opNo = opNo;
         this.fundCode = fundCode;
@@ -256,6 +270,7 @@ class OrderOfPayment extends BaseEntity {
         this.payorName = payorName;
         this.payorAddress = payorAddress;
         this.payorTin = payorTin;
+        this.payorEmail = payorEmail;
         this.opDate = opDate;
         this.reference = reference;
         this.lines.addAll(lines);
@@ -288,6 +303,10 @@ class OrderOfPayment extends BaseEntity {
 
     String getOpNo() {
         return opNo;
+    }
+
+    String getPayorEmail() {
+        return payorEmail;
     }
 
     String getFundCode() {
@@ -403,6 +422,8 @@ class Receipt extends BaseEntity {
     private String payorAddress;
     @Column(name = "payor_tin", updatable = false, length = 20)
     private String payorTin;
+    @Column(name = "payor_email", updatable = false, length = 254)
+    private String payorEmail;
     @Column(name = "receipt_date", nullable = false, updatable = false)
     private LocalDate receiptDate;
     @Column(name = "total_amount", nullable = false, updatable = false, precision = 19, scale = 4)
@@ -440,6 +461,7 @@ class Receipt extends BaseEntity {
         this.payorName = op.getPayorName();
         this.payorAddress = op.getPayorAddress();
         this.payorTin = op.getPayorTin();
+        this.payorEmail = op.getPayorEmail();
         this.receiptDate = date;
         this.totalAmount = op.getTotalAmount();
         this.payments.addAll(payments);
@@ -496,6 +518,10 @@ class Receipt extends BaseEntity {
         return receiptNo;
     }
 
+    String getPayorEmail() {
+        return payorEmail;
+    }
+
     UUID getNumberAllocationId() {
         return numberAllocationId;
     }
@@ -540,6 +566,10 @@ class Receipt extends BaseEntity {
         return cashierId;
     }
 
+    Instant getIssuedAt() {
+        return issuedAt;
+    }
+
     UUID getJournalId() {
         return journalId;
     }
@@ -563,7 +593,7 @@ class ReceiptPayment {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @Column(name = "method", nullable = false, updatable = false, length = 10)
+    @Column(name = "method", nullable = false, updatable = false, length = 20)
     private String method;
 
     Long getId() {
@@ -577,8 +607,83 @@ class ReceiptPayment {
     private String checkBank;
     @Column(name = "check_date", updatable = false)
     private LocalDate checkDate;
+    // CARD: brand, last four digits only (never the full number), terminal and approval code (CL-021 demo)
+    @Column(name = "card_brand", updatable = false, length = 20)
+    private String cardBrand;
+    @Column(name = "card_last4", updatable = false, length = 4, columnDefinition = "nchar(4)")
+    private String cardLast4;
+    @Column(name = "terminal_id", updatable = false, length = 30)
+    private String terminalId;
+    @Column(name = "approval_code", updatable = false, length = 20)
+    private String approvalCode;
+    // BANK_TRANSFER: where it came from, its reference and date, and the PCSO account it credited
+    @Column(name = "transfer_bank", updatable = false, length = 200)
+    private String transferBank;
+    @Column(name = "transfer_ref", updatable = false, length = 60)
+    private String transferRef;
+    @Column(name = "transfer_date", updatable = false)
+    private LocalDate transferDate;
+    @Column(name = "credited_account_id", updatable = false)
+    private Long creditedAccountId;
+    /** CARD: the acquiring bank's settlement that brought it into a PCSO account (set by the settlement, written by SQL). */
+    @Column(name = "card_settlement_id", insertable = false, updatable = false)
+    private Long cardSettlementId;
 
     protected ReceiptPayment() {
+    }
+
+    static ReceiptPayment card(BigDecimal amount, String brand, String last4, String terminalId, String approvalCode) {
+        var p = new ReceiptPayment("CARD", amount, null, null, null);
+        p.cardBrand = brand;
+        p.cardLast4 = last4;
+        p.terminalId = terminalId;
+        p.approvalCode = approvalCode;
+        return p;
+    }
+
+    static ReceiptPayment transfer(BigDecimal amount, String bank, String reference, LocalDate date, long creditedAccountId) {
+        var p = new ReceiptPayment("BANK_TRANSFER", amount, null, null, null);
+        p.transferBank = bank;
+        p.transferRef = reference;
+        p.transferDate = date;
+        p.creditedAccountId = creditedAccountId;
+        return p;
+    }
+
+    String getCardBrand() {
+        return cardBrand;
+    }
+
+    String getCardLast4() {
+        return cardLast4;
+    }
+
+    String getTerminalId() {
+        return terminalId;
+    }
+
+    String getApprovalCode() {
+        return approvalCode;
+    }
+
+    String getTransferBank() {
+        return transferBank;
+    }
+
+    String getTransferRef() {
+        return transferRef;
+    }
+
+    LocalDate getTransferDate() {
+        return transferDate;
+    }
+
+    Long getCreditedAccountId() {
+        return creditedAccountId;
+    }
+
+    Long getCardSettlementId() {
+        return cardSettlementId;
     }
 
     ReceiptPayment(String method, BigDecimal amount, String checkNo, String checkBank, LocalDate checkDate) {
@@ -801,6 +906,10 @@ class FundTransfer extends BaseEntity {
     Instant getRequestedAt() {
         return requestedAt;
     }
+
+    Instant getDecidedAt() {
+        return decidedAt;
+    }
 }
 
 interface BankAccountRepository extends JpaRepository<BankAccount, Long> {
@@ -851,7 +960,9 @@ interface ReceiptRepository extends JpaRepository<Receipt, Long> {
 
     @Query("""
             select r from Receipt r where r.status = 'ISSUED' and r.depositId is null
-              and (:fund is null or r.fundCode = :fund) order by r.receiptDate, r.id
+              and (:fund is null or r.fundCode = :fund)
+              and exists (select p from r.payments p where p.method in ('CASH', 'CHECK'))
+            order by r.receiptDate, r.id
             """)
     List<Receipt> undeposited(@Param("fund") String fund);
 

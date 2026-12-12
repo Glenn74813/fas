@@ -48,7 +48,7 @@ class ReceivableDataset implements AdHocDataset {
 
     @Override
     public List<Field> fields() {
-        return List.of(
+        var out = new java.util.ArrayList<Field>(List.of(
                 Field.date("businessDate", "Business date", "r.business_date"),
                 Field.text("agentCode", "Agent code", "g.agency_code"),
                 Field.text("agentName", "Agent", "g.agency_name"),
@@ -63,7 +63,9 @@ class ReceivableDataset implements AdHocDataset {
                 Field.choice("status", "Status", "r.status", List.of("OPEN", "PAID", "WRITTEN_OFF")),
                 Field.amount("amount", "Amount", "r.amount"),
                 Field.amount("open", "Open amount", "r.open_amount"),
-                Field.amount("settled", "Settled amount", "(r.amount - r.open_amount)"));
+                Field.amount("settled", "Settled amount", "(r.amount - r.open_amount)")));
+        out.addAll(AdHocDataset.dimensionFields("u"));
+        return out;
     }
 
     @Override

@@ -47,6 +47,7 @@ flowchart LR
   cashmanagement --> accounting
   cashmanagement --> accountspayable
   cashmanagement --> suppliers
+  cashmanagement --> billing
   checkmanagement --> accounting
   checkmanagement --> cashmanagement
   checkmanagement --> accountspayable
@@ -135,7 +136,7 @@ flowchart LR
 | Accounting | Workflow, Imports, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Financial reporting | Accounting, Cash management, Workflow, Documents, Identity and access, System configuration, Audit, Shared kernel |
 | Budget | Accounting, Workflow, Imports, Identity and access, Organization, System configuration, Audit, Shared kernel |
-| Cash management | Accounting, Accounts payable, Suppliers, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
+| Cash management | Accounting, Accounts payable, Suppliers, Billing and e-invoicing, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Check management | Accounting, Cash management, Accounts payable, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Bank reconciliation | Accounting, Cash management, Check management, Workflow, Imports, Identity and access, Audit, Shared kernel |
 | Accounts payable | Accounting, Budget, Suppliers, Procurement, Inventory, Workflow, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |

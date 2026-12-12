@@ -35,7 +35,7 @@ class Bir2307Documents implements DocumentDataSource {
     @Override
     public List<DocumentType> documentTypes() {
         return List.of(new DocumentType(TYPE, "BIR Form 2307 (Certificate of Creditable Tax Withheld at Source)",
-                "the payee's supplier ID, the year and the quarter: <supplier ID>:<year>-Q<quarter>", List.of("fromMonth", "fromDay", "fromYear", "fromYyyy",
+                "<supplier ID>:<year>-Q<quarter> for a payee's quarter, or dv:<voucher ID> for one voucher", List.of("fromMonth", "fromDay", "fromYear", "fromYyyy",
                         "toMonth", "toDay", "toYear", "toYyyy", "payeeTin[part]", "payeeTin1", "payeeTin2", "payeeTin3", "payeeBranch", "payeeName", "payeeAddress", "payeeZip", "payeeForeignAddress",
                         "payorTin[part]", "payorTin1", "payorTin2", "payorTin3", "payorBranch", "payorName", "payorAddress", "payorZip",
                         "expanded[description, atc, month1, month2, month3, total, taxWithheld]", "expandedTotal{month1, month2, month3, total, taxWithheld}",
@@ -43,7 +43,7 @@ class Bir2307Documents implements DocumentDataSource {
                         "businessTotalRow[atc, month1, month2, month3, total, taxWithheld]", "signatoryName", "signatoryTin",
                         "signatoryTitle", "copyLabel", "printedBy", "printedAt")),
                 new DocumentType(FINAL_TYPE, "BIR Form 2306 (Certificate of Final Tax Withheld at Source)",
-                        "the payee's supplier ID, the year and the quarter: <supplier ID>:<year>-Q<quarter>", List.of("fromMonth", "fromDay", "fromYear", "fromYyyy",
+                        "<supplier ID>:<year>-Q<quarter> for a payee's quarter, or dv:<voucher ID> for one voucher", List.of("fromMonth", "fromDay", "fromYear", "fromYyyy",
                                 "toMonth", "toDay", "toYear", "toYyyy", "payeeTin[part]", "payeeTin1", "payeeTin2", "payeeTin3", "payeeBranch", "payeeName", "payeeAddress", "payeeZip", "payeeForeignAddress",
                                 "payorTin[part]", "payorTin1", "payorTin2", "payorTin3", "payorBranch", "payorName", "payorAddress", "payorZip",
                                 "payeeNameNonIndividual", "payeeNameIndividual", "payorNameNonIndividual", "payorNameIndividual", "payeeIcrNo",
@@ -53,6 +53,17 @@ class Bir2307Documents implements DocumentDataSource {
 
     @Override
     public Map<String, Object> data(String documentType, String ref, Map<String, String> params) {
+        if (ref.trim().startsWith("dv:")) {
+            // the certificate issued with one voucher (TOR 11.6): dv:<voucher ID>
+            UUID dv;
+            try {
+                dv = UUID.fromString(ref.trim().substring(3));
+            } catch (RuntimeException e) {
+                throw new Errors.NotFound("Certificate " + ref);
+            }
+            var c = service.voucherCertificate(dv);
+            return FINAL_TYPE.equals(documentType) ? finalFields(c) : fields(c);
+        }
         var m = ref.trim().split(":");
         var p = m.length == 2 ? m[1].split("-Q") : new String[0];
         UUID supplier;
@@ -169,7 +180,7 @@ class Bir2307Documents implements DocumentDataSource {
         var today = java.time.LocalDate.of(2026, 7, 1);
         var c = new Bir2307Service.Certificate(2026, 3, today, today.plusMonths(3).minusDays(1),
                 new Bir2307Service.Party("123-456-789-00000", "Sample Supplies Trading", "123 Sample St., Mandaluyong City", "1550", null),
-                new Bir2307Service.Party("000-000-000-00000", "Philippine Charity Sweepstakes Office (sample)", "Sample address, Mandaluyong City", "1550", null),
+                new Bir2307Service.Party("000-000-000-00000", "Philippine Charity Sweepstakes Office", "Sun Plaza Building, 571 Shaw Blvd. (corner Princeton St.), Mandaluyong City, Metro Manila", "1552", null),
                 List.of(row), row, List.of(), new Bir2307Service.Row("Total", null, z, z, z, z, z), "Sample Signatory", "000-000-000-00000",
                 "Chief Accountant (sample)", List.of(), List.of(row), row);
         return FINAL_TYPE.equals(documentType) ? finalFields(c) : fields(c);

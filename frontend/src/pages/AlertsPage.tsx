@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { AlertPreview, AlertSourceView, AlertSubscription } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
+import { PickField } from '../app/PickField'
 
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
@@ -77,24 +78,24 @@ function AlertDialog({ sources, current, onClose }: { sources: AlertSourceView[]
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Tell me about" value={f.sourceCode}
+          <PickField label="Tell me about" value={f.sourceCode}
             onChange={(e) => setF({ ...f, sourceCode: e.target.value, withinDays: String(sources.find((s) => s.code === e.target.value)?.defaultDays ?? '') })}>
             {sources.map((s) => <MenuItem key={s.code} value={s.code}>{s.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           {source && <Typography variant="body2" color="text.secondary">Lists {source.description}.</Typography>}
           {source?.defaultDays != null && (
             <TextField type="number" label="Days ahead" value={f.withinDays} onChange={(e) => setF({ ...f, withinDays: e.target.value })} sx={{ width: 190 }} />
           )}
           <Stack direction="row" sx={{ gap: 2 }}>
-            <TextField select label="How often" value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as Form['frequency'] })} sx={{ width: 190 }}>
+            <PickField label="How often" value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as Form['frequency'] })} sx={{ width: 190 }}>
               <MenuItem value="DAILY">Every day</MenuItem>
               <MenuItem value="WEEKLY">Every week</MenuItem>
               <MenuItem value="MONTHLY">Every month</MenuItem>
-            </TextField>
+            </PickField>
             {f.frequency === 'WEEKLY' && (
-              <TextField select label="On" value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })} sx={{ width: 190 }}>
+              <PickField label="On" value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })} sx={{ width: 190 }}>
                 {WEEKDAYS.map((d, i) => <MenuItem key={d} value={i + 1}>{d}</MenuItem>)}
-              </TextField>
+              </PickField>
             )}
             {f.frequency === 'MONTHLY' && (
               <TextField type="number" label="Day of the month" value={f.monthDay} onChange={(e) => setF({ ...f, monthDay: Number(e.target.value) })} sx={{ width: 190 }}
@@ -102,10 +103,10 @@ function AlertDialog({ sources, current, onClose }: { sources: AlertSourceView[]
             )}
           </Stack>
           {current && (
-            <TextField select label="Status" value={f.active ? 'on' : 'off'} onChange={(e) => setF({ ...f, active: e.target.value === 'on' })} sx={{ width: 190 }}>
+            <PickField label="Status" value={f.active ? 'on' : 'off'} onChange={(e) => setF({ ...f, active: e.target.value === 'on' })} sx={{ width: 190 }}>
               <MenuItem value="on">On</MenuItem>
               <MenuItem value="off">Stopped</MenuItem>
-            </TextField>
+            </PickField>
           )}
         </Stack>
       </DialogContent>

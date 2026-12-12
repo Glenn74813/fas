@@ -2,11 +2,13 @@ import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
+import { HistoryButton, manilaTime } from '../app/DocumentHistory'
 import type { BillAdjustmentNote, BillingStatement } from '../api/types'
 import { ErrorAlert, formatDate, useAction } from '../app/components'
 import { CoaReports, PrintButton } from '../app/PrintDocument'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 const STATUS_COLOR: Record<string, 'default' | 'warning' | 'success' | 'error'> = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'error' }
 
@@ -28,7 +30,7 @@ export function NotesTab() {
       <ErrorAlert error={notes.error} />
       <Table size="small" aria-label="Credit and debit notes">
         <TableHead><TableRow><TableCell>Number</TableCell><TableCell>Kind</TableCell><TableCell>Date</TableCell><TableCell>Bill</TableCell><TableCell>Customer</TableCell>
-          <TableCell>Reason</TableCell><TableCell align="right">VAT</TableCell><TableCell align="right">Total</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
+          <TableCell>Reason</TableCell><TableCell align="right">VAT</TableCell><TableCell align="right">Total</TableCell><TableCell>Status</TableCell><TableCell>Decided by</TableCell><TableCell /></TableRow></TableHead>
         <TableBody>
           {(notes.data ?? []).map((n) => (
             <TableRow key={n.id}>
@@ -37,10 +39,12 @@ export function NotesTab() {
               <TableCell>{n.customerName}</TableCell><TableCell>{n.reason}{n.decisionReason ? ` · ${n.decisionReason}` : ''}</TableCell>
               <TableCell align="right">{peso(n.taxAmount)}</TableCell><TableCell align="right">{peso(n.total)}</TableCell>
               <TableCell><Chip size="small" color={STATUS_COLOR[n.status] ?? 'default'} label={n.status === 'PENDING' ? 'waiting for approval' : n.status.toLowerCase()} /></TableCell>
-              <TableCell align="right"><PrintButton size="small" type="BILL_ADJUSTMENT_NOTE" docRef={n.id} label="Print" title={`${n.kind === 'CREDIT' ? 'Credit' : 'Debit'} note ${n.noteNo ?? ''}`} /></TableCell>
+              <TableCell>{n.approvedBy ?? ''}{n.decidedAt && <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">{manilaTime(n.decidedAt)}</Typography>}</TableCell>
+              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}><HistoryButton types={['BILL_NOTE']} refs={[n.id, n.noteNo]} title={`${n.kind === 'CREDIT' ? 'Credit' : 'Debit'} note ${n.noteNo ?? ''}`} />
+                <PrintButton size="small" type="BILL_ADJUSTMENT_NOTE" docRef={n.id} label="Print" title={`${n.kind === 'CREDIT' ? 'Credit' : 'Debit'} note ${n.noteNo ?? ''}`} /></TableCell>
             </TableRow>
           ))}
-          {notes.data?.length === 0 && <TableRow><TableCell colSpan={10}>No credit or debit notes yet.</TableCell></TableRow>}
+          {notes.data?.length === 0 && <TableRow><TableCell colSpan={11}>No credit or debit notes yet.</TableCell></TableRow>}
         </TableBody>
       </Table>
       {creating && <NoteDialog onClose={() => setCreating(false)} />}
@@ -59,13 +63,13 @@ function NoteDialog({ onClose }: { onClose: () => void }) {
       <DialogTitle>New credit or debit note</DialogTitle>
       <DialogContent>
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Kind" value={h.kind} onChange={(e) => setH({ ...h, kind: e.target.value })}>
+          <PickField label="Kind" value={h.kind} onChange={(e) => setH({ ...h, kind: e.target.value })}>
             <MenuItem value="CREDIT">Credit note · reduces what the customer owes</MenuItem>
             <MenuItem value="DEBIT">Debit note · charges more, on a new bill</MenuItem>
-          </TextField>
-          <TextField select label="Bill" value={h.billId} onChange={(e) => setH({ ...h, billId: e.target.value })}>
+          </PickField>
+          <PickField label="Bill" value={h.billId} onChange={(e) => setH({ ...h, billId: e.target.value })}>
             {adjustable.map((b) => <MenuItem key={b.id} value={b.id}>{b.billNo} · {b.customerName} · balance {peso(b.balance)}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="Amount, including VAT" value={h.amount} onChange={(e) => setH({ ...h, amount: e.target.value })} />
           <TextField label="Reason" value={h.reason} onChange={(e) => setH({ ...h, reason: e.target.value })} multiline minRows={2} />
           {bill && h.kind === 'CREDIT' && <Typography variant="body2" color="text.secondary">At most the bill's open balance, {peso(bill.balance)}.</Typography>}

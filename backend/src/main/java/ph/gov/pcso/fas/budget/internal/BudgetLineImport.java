@@ -15,10 +15,37 @@ import ph.gov.pcso.fas.imports.ImportType;
 @Component
 class BudgetLineImport implements ImportType {
 
-    private final BudgetService budget;
+    private ph.gov.pcso.fas.accounting.ChartApi chartNames;
+    private ph.gov.pcso.fas.organization.OrgDirectory orgNames;
 
-    BudgetLineImport(BudgetService budget) {
+    @org.springframework.beans.factory.annotation.Autowired
+    void setNameSources(ph.gov.pcso.fas.accounting.ChartApi chartNames, ph.gov.pcso.fas.organization.OrgDirectory orgNames) {
+        this.chartNames = chartNames;
+        this.orgNames = orgNames;
+    }
+
+    /** The names beside the codes in the preview (TOR 2.1.10). */
+    @Override
+    public List<Map<String, String>> describe(List<Map<String, String>> rows) {
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Manila"));
+        var accounts = new java.util.HashMap<String, String>();
+        var offices = new java.util.HashMap<String, String>();
+        return ImportType.describeColumns(rows, Map.of("account_code", v -> accounts.computeIfAbsent(v.toUpperCase(java.util.Locale.ROOT), c -> chartNames.account(c, today).map(ph.gov.pcso.fas.accounting.ChartApi.AccountRef::name).orElse("")),
+                "org_unit_code", v -> offices.computeIfAbsent(v, c -> orgNames.unitByCodeOn(c, today).map(ph.gov.pcso.fas.organization.OrgDirectory.UnitRef::name).orElse(""))));
+    }
+
+    private final BudgetService budget;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    BudgetLineImport(BudgetService budget, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
         this.budget = budget;
+        this.jdbc = jdbc;
+    }
+
+    /** What the upload wrote, read back after commit (TOR 1.19). */
+    @Override
+    public java.util.Optional<Reconciliation> reconcile(String jobId) {
+        return java.util.Optional.of(jdbc.sql("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM bud.budget_ledger_entry WHERE source_type = 'IMPORT_JOB' AND source_ref = :j AND entry_type = 'ORIGINAL'").param("j", jobId).query((rs, n) -> new Reconciliation(rs.getLong(1), rs.getBigDecimal(2))).single());
     }
 
     @Override
@@ -42,7 +69,7 @@ class BudgetLineImport implements ImportType {
                 new Column("year", true, ColumnType.INTEGER, 4, "Fiscal year"),
                 new Column("fund_code", true, ColumnType.CODE, 30, "Fund, e.g. OPERATING"),
                 new Column("org_unit_code", true, ColumnType.CODE, 30, "Org unit (responsibility center)"),
-                new Column("account_code", true, ColumnType.TEXT, 50, "Account (a summary account covers its detail accounts)"),
+                new Column("account_code", true, ColumnType.TEXT, 50, "Account, active (a summary account covers its detail accounts)"),
                 new Column("amount", true, ColumnType.DECIMAL, 20, "Approved amount (PHP)"));
     }
 
@@ -62,6 +89,8 @@ class BudgetLineImport implements ImportType {
         if (amount.stripTrailingZeros().scale() > 2) {
             errors.add("amount has more than 2 decimal places");
         }
+        errors.addAll(budget.userRules(Integer.parseInt(row.get("year")), "EXPENSE", "UPLOAD", row.get("fund_code"), null, row.get("org_unit_code"),
+                row.get("account_code"), amount));
         return errors;
     }
 

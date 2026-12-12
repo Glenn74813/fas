@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
@@ -30,8 +31,10 @@ class InventoryAging {
     private final JdbcClient jdbc;
     private final AccessGuard access;
     private final BusinessClock clock;
+    private final ReportingDimensions dimensions;
 
-    InventoryAging(JdbcClient jdbc, AccessGuard access, BusinessClock clock) {
+    InventoryAging(JdbcClient jdbc, AccessGuard access, BusinessClock clock, ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.jdbc = jdbc;
         this.access = access;
         this.clock = clock;
@@ -50,7 +53,7 @@ class InventoryAging {
     }
 
     record Report(LocalDate asOf, List<String> buckets, int nonMovingDays, List<Row> rows, List<BigDecimal> bucketTotals, BigDecimal total,
-            int nonMovingCount, BigDecimal nonMovingValue) {
+            int nonMovingCount, BigDecimal nonMovingValue, String coverage) {
     }
 
     /** Assigns {@code onHand} to the newest arrivals first; what they do not cover is older than every recorded arrival. */
@@ -108,8 +111,15 @@ class InventoryAging {
 
     @Transactional(readOnly = true)
     public Report aging(LocalDate asOf, String fundCode, String categoryCode, List<Integer> bucketDays, Integer nonMovingDays) {
+        return aging(asOf, fundCode, categoryCode, bucketDays, nonMovingDays, ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the warehouses of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Report aging(LocalDate asOf, String fundCode, String categoryCode, List<Integer> bucketDays, Integer nonMovingDays, ReportingDimensions.By dimension) {
         access.require(MasterDataService.READ);
         var date = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimension, date);
         var limits = limits(bucketDays);
         var idle = nonMovingDays == null ? DEFAULT_NON_MOVING : nonMovingDays;
         if (idle < 1 || idle > 3650) {
@@ -128,7 +138,9 @@ class InventoryAging {
                       GROUP BY item_id, warehouse_id, fund_code) last ON last.last_id = m.id
                 JOIN inv.item i ON i.id = m.item_id JOIN inv.item_category c ON c.id = i.category_id JOIN inv.warehouse w ON w.id = m.warehouse_id
                 WHERE m.balance_qty > 0 AND (:fund IS NULL OR m.fund_code = :fund) AND (:cat IS NULL OR c.code = :cat)
+                  AND (:allUnits = 1 OR w.org_unit_id IN (:units))
                 ORDER BY c.code, i.item_code, w.code, m.fund_code""").param("d", date).param("fund", fund).param("cat", category)
+                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> new Card(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6),
                         rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getBigDecimal(10))).list();
 
@@ -201,6 +213,6 @@ class InventoryAging {
                     unknown || oldest == null ? null : ChronoUnit.DAYS.between(oldest, date), issued, sinceIssue, nonMoving));
         }
         var total = rows.stream().map(Row::value).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
-        return new Report(date, labels(limits), idle, rows, List.of(totals), total, idleCount, idleValue);
+        return new Report(date, labels(limits), idle, rows, List.of(totals), total, idleCount, idleValue, by.label());
     }
 }

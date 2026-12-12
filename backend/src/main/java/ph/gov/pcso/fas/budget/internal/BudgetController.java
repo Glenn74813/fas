@@ -39,8 +39,8 @@ class BudgetController {
 
     @GetMapping("/utilization")
     public List<BudgetApi.Availability> utilization(@RequestParam int year, @RequestParam(required = false) String fund,
-            @RequestParam(required = false) UUID orgUnitId) {
-        return budget.utilization(year, fund, orgUnitId);
+            @RequestParam(required = false) UUID orgUnitId, @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return budget.utilization(year, fund, orgUnitId, dimensionUnitId, dimensionAsOf);
     }
 
     /** Fund availability check for a prospective charge (TOR 21.4, 13.x). */

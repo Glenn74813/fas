@@ -130,6 +130,106 @@ class DocumentTemplatesIT extends SqlServerIntegrationTest {
         assertThat(UUID.fromString(first.ref())).isEqualTo(posted.journalId());
     }
 
+    /**
+     * TOR 1.22: an approved version takes effect on its date (scheduled until then) and a document prints with the
+     * version in force on its own date; two versions are compared line by line; an earlier version is restored only as
+     * a new proposal approved by another person; a scheduled version is retired before it takes effect; all audited.
+     */
+    @Test
+    @Tag("MP-13.1-03")
+    void versionsTakeEffectOnTheirDateAndAreComparedRestoredAndRetired() {
+        var fx = new IdentityFixtures(ctx);
+        var maker = fx.user("Config Maker");
+        fx.activeGrant(maker, "CONFIG_MAKER");
+        var approver = fx.user("Config Approver");
+        fx.activeGrant(approver, "CONFIG_APPROVER");
+        var officer = fx.user("Records Officer");
+        fx.activeGrant(officer, "RECORDS_OFFICER");
+        var wf = new WorkflowFixtures(ctx);
+        var type = "RECORDS_RETENTION_SCHEDULE";
+        var today = LocalDate.now(ZoneId.of("Asia/Manila"));
+        var later = today.plusDays(30);
+        var sfx = Long.toString(System.nanoTime() % 1_000_000);
+
+        var a = Actors.as(maker, () -> templates.propose(new DocumentTemplateService.ProposeInput(type, "Schedule A", "<p>Schedule A " + sfx + "</p>\n<p>As of {{asOf}}</p>",
+                "Synthetic format A")));
+        wf.approve(DocumentTemplateService.WORKFLOW, a.id(), approver);
+        assertThatThrownBy(() -> Actors.as(maker, () -> templates.propose(new DocumentTemplateService.ProposeInput(type, "Back-dated", "<p>x</p>", "Back-dated", null,
+                null, today.minusDays(1))))).isInstanceOf(Errors.RuleViolation.class);
+        var b = Actors.as(maker, () -> templates.propose(new DocumentTemplateService.ProposeInput(type, "Schedule B", "<p>Schedule B " + sfx + "</p>\n<p>As of {{asOf}}</p>",
+                "Synthetic format B from a later date", null, null, later)));
+        assertThat(b.effectiveFrom()).isEqualTo(later);
+        assertThatThrownBy(() -> wf.approve(DocumentTemplateService.WORKFLOW, b.id(), maker)).isInstanceOf(DomainException.class);
+        wf.approve(DocumentTemplateService.WORKFLOW, b.id(), approver);
+        var versions = Actors.as(maker, () -> templates.versions(type));
+        assertThat(versions).filteredOn(v -> v.id().equals(a.id())).singleElement().satisfies(v -> assertThat(v.status()).isEqualTo("APPROVED"));
+        assertThat(versions).filteredOn(v -> v.id().equals(b.id())).singleElement().satisfies(v -> {
+            assertThat(v.status()).isEqualTo("SCHEDULED");
+            assertThat(v.effectiveFrom()).isEqualTo(later);
+        });
+        assertThat(Actors.as(maker, () -> templates.types())).filteredOn(t -> t.code().equals(type)).singleElement().satisfies(t -> {
+            assertThat(t.approvedVersion()).isEqualTo(a.versionNo());
+            assertThat(t.scheduled()).extracting(DocumentTemplateService.Scheduled::versionNo).contains(b.versionNo());
+        });
+
+        // each document prints with the version in force on its date, and the print log keeps the date and version
+        var now = Actors.as(officer, () -> templates.print(type, today.toString(), Map.of()));
+        assertThat(now.html()).contains("Schedule A " + sfx);
+        assertThat(now.templateVersion()).isEqualTo(a.versionNo());
+        assertThat(now.documentDate()).isEqualTo(today);
+        var future = Actors.as(officer, () -> templates.print(type, later.plusDays(10).toString(), Map.of()));
+        assertThat(future.html()).contains("Schedule B " + sfx);
+        assertThat(future.templateEffectiveFrom()).isEqualTo(later);
+        assertThat(jdbc.sql("""
+                SELECT TOP 1 v.version_no FROM doc.print_log p JOIN doc.template_version v ON v.id = p.template_version_id
+                WHERE p.document_type = :t AND p.document_date = :d ORDER BY p.id DESC""").param("t", type).param("d", later.plusDays(10)).query(Integer.class).single())
+                .isEqualTo(b.versionNo());
+
+        // the two versions compared: the changed fields and the template line by line
+        var diff = Actors.as(maker, () -> templates.compare(a.id(), b.id()));
+        assertThat(diff.left()).isEqualTo("Version " + a.versionNo());
+        assertThat(diff.removed()).isEqualTo(1);
+        assertThat(diff.added()).isEqualTo(1);
+        assertThat(diff.lines()).extracting(l -> l.change() + " " + l.text()).containsExactly("REMOVED <p>Schedule A " + sfx + "</p>",
+                "ADDED <p>Schedule B " + sfx + "</p>", "SAME <p>As of {{asOf}}</p>");
+        assertThat(diff.fields()).filteredOn(f -> f.field().equals("Name")).singleElement().satisfies(f -> assertThat(f.changed()).isTrue());
+
+        // restore: a new proposal copying version A, approved by someone else, scheduled for its own date
+        assertThatThrownBy(() -> Actors.as(maker, () -> templates.restore(a.id(), new DocumentTemplateService.RestoreInput(null, " "))))
+                .isInstanceOf(Errors.RuleViolation.class);
+        var restored = Actors.as(maker, () -> templates.restore(a.id(), new DocumentTemplateService.RestoreInput(later.plusDays(30), "Format B withdrawn (synthetic)")));
+        assertThat(restored.status()).isEqualTo("PENDING");
+        assertThat(restored.restoredFromVersion()).isEqualTo(a.versionNo());
+        assertThat(restored.body()).isEqualTo(a.body());
+        assertThatThrownBy(() -> wf.approve(DocumentTemplateService.WORKFLOW, restored.id(), maker)).isInstanceOf(DomainException.class);
+        wf.approve(DocumentTemplateService.WORKFLOW, restored.id(), approver);
+        var back = Actors.as(officer, () -> templates.print(type, later.plusDays(31).toString(), Map.of()));
+        assertThat(back.templateVersion()).isEqualTo(restored.versionNo());
+        assertThat(back.html()).contains("Schedule A " + sfx);
+        assertThat(Actors.as(maker, () -> templates.compare(a.id(), restored.id())).added()).isZero();
+
+        // retiring: only scheduled versions, by an approver, with a reason
+        assertThatThrownBy(() -> Actors.as(maker, () -> templates.retire(b.id(), new DocumentTemplateService.RetireInput("x")))).isInstanceOf(Errors.Forbidden.class);
+        assertThatThrownBy(() -> Actors.as(approver, () -> templates.retire(a.id(), new DocumentTemplateService.RetireInput("x"))))
+                .isInstanceOf(Errors.RuleViolation.class);
+        for (var id : List.of(b.id(), restored.id())) {
+            var retired = Actors.as(approver, () -> templates.retire(id, new DocumentTemplateService.RetireInput("Not adopted (synthetic)")));
+            assertThat(retired.status()).isEqualTo("RETIRED");
+            assertThat(retired.retiredBy()).isEqualTo("Config Approver");
+        }
+        assertThat(Actors.as(officer, () -> templates.print(type, later.plusDays(40).toString(), Map.of())).templateVersion()).isEqualTo(a.versionNo());
+        // versions are never deleted: the printed ones are held by the print log, and a trigger refuses any delete
+        assertThatThrownBy(() -> jdbc.sql("DELETE FROM doc.template_version WHERE public_id = :id").param("id", b.id()).update())
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(jdbc.sql("""
+                SELECT COUNT(*) FROM sys.triggers tr JOIN sys.trigger_events te ON te.object_id = tr.object_id
+                WHERE te.type_desc = 'DELETE' AND tr.parent_id = OBJECT_ID('doc.template_version')""").query(Integer.class).single()).isPositive();
+        for (var action : List.of("TEMPLATE_PROPOSED", "TEMPLATE_RESTORE_PROPOSED", "TEMPLATE_APPROVED", "TEMPLATE_RETIRED", "DOCUMENT_PRINTED")) {
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM aud.audit_event WHERE action = :a AND module = 'documents'").param("a", action).query(Long.class).single())
+                    .as(action).isPositive();
+        }
+    }
+
     @Autowired
     DocumentTimelineService timelines;
 

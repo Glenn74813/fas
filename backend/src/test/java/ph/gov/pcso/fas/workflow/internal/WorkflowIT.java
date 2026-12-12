@@ -202,7 +202,8 @@ class WorkflowIT extends SqlServerIntegrationTest {
         var i = start(BigDecimal.ONE);
         var auditor = fx.user("Escalation Auditor");
         fx.activeGrant(auditor, "AUDITOR"); // holds aud:audit:read, the step's escalation permission
-        org.mockito.Mockito.doReturn(Clock.systemUTC().instant().plus(Duration.ofHours(5))).when(clock).now();
+        // 4 working hours (increment 72): a fortnight later is past due whatever the calendar
+        org.mockito.Mockito.doReturn(Clock.systemUTC().instant().plus(Duration.ofDays(14))).when(clock).now();
         try {
             assertThat(escalation.escalateOverdue()).isGreaterThanOrEqualTo(1);
             assertThat(escalation.escalateOverdue()).isZero(); // claimed once only

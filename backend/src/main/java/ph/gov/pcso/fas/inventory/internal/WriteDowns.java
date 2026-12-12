@@ -140,8 +140,9 @@ class WriteDownService {
             return;
         }
         if (e.outcome() != WorkflowEvents.Outcome.APPROVED) {
-            jdbc.sql("UPDATE inv.write_down SET status = :s, decided_by = :by, decision_reason = :r WHERE public_id = :id")
+            jdbc.sql("UPDATE inv.write_down SET status = :s, decided_by = :by, decided_at = :at, decision_reason = :r WHERE public_id = :id")
                     .param("s", e.outcome() == WorkflowEvents.Outcome.REJECTED ? "REJECTED" : "CANCELLED").param("by", e.actorUserId()).param("r", e.reason())
+                    .param("at", java.time.LocalDateTime.ofInstant(clock.now(), java.time.ZoneOffset.UTC))
                     .param("id", id).update();
             return;
         }
@@ -161,9 +162,10 @@ class WriteDownService {
         var journal = posting.post(new PostingApi.PostingRequest(MasterDataService.MODULE, "WRITE_DOWN", no, "APPROVED", "inv-nrv:" + id, date, clock.today(), false,
                 text, List.of(
                         new PostingApi.Line(rules.account("INVENTORY", "WRITE_DOWN_LOSS", fund, cat, date), fund, unit, down, null, text, null, null),
-                        new PostingApi.Line(rules.account("INVENTORY", "STOCK", fund, cat, date), fund, unit, null, down, text, null, null)))).journalId();
-        jdbc.sql("UPDATE inv.write_down SET status = 'APPROVED', write_down = :x, journal_id = :j, decided_by = :by, decision_reason = :r WHERE public_id = :id")
-                .param("x", down).param("j", journal).param("by", e.actorUserId()).param("r", e.reason()).param("id", id).update();
+                        new PostingApi.Line(rules.account("INVENTORY", "STOCK", fund, cat, date), fund, unit, null, down, text, null, null)))
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now())).journalId();
+        jdbc.sql("UPDATE inv.write_down SET status = 'APPROVED', write_down = :x, journal_id = :j, decided_by = :by, decided_at = :at, decision_reason = :r "
+                + "WHERE public_id = :id").param("at", java.time.LocalDateTime.ofInstant(clock.now(), java.time.ZoneOffset.UTC)).param("x", down).param("j", journal).param("by", e.actorUserId()).param("r", e.reason()).param("id", id).update();
         audit.record(AuditEntry.of(MasterDataService.MODULE, "write-downs", "WRITE_DOWN_APPROVED").object("Item", item.getItemCode())
                 .severity(AuditEntry.Severity.HIGH).after(Map.of("writeDown", down.toPlainString())).reason(e.reason()).build());
     }

@@ -32,8 +32,13 @@ final class TemplateRenderer {
             out.add("The template is empty");
             return out;
         }
-        if (UNSAFE.matcher(template).find()) {
+        // the quick check of the text, then the allow-list over the page as a browser reads it (TemplateSafety)
+        var refused = UNSAFE.matcher(template).find() ? List.of("scripts") : TemplateSafety.problems(template);
+        if (!refused.isEmpty()) {
             out.add("Scripts, frames, event handlers and javascript: links are not allowed in templates");
+            if (!refused.equals(List.of("scripts"))) {
+                out.add("Not allowed in a template: " + String.join(", ", refused));
+            }
         }
         var open = new ArrayList<String>();
         var m = TAG.matcher(template);

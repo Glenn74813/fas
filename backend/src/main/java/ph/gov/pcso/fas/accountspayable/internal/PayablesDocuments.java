@@ -57,12 +57,16 @@ class PayablesDocuments implements DocumentDataSource {
                         "particulars", "responsibilityCenter", "grossAmount", "taxAmount", "penaltyAmount", "netAmount", "netInWords", "status",
                         "modeCheck", "modeOther", "modeOtherText", "checkNo", "bankAccount", "paymentDate", "jevNo", "orsBursNo", "mfoPap",
                         "entries[accountTitle, accountCode, debit, credit]", "billings[invoiceNo, invoiceDate, amount]", "copyLabel", "printedBy",
-                        "printedAt")),
-                new DocumentType(CONFIRMATION, "Supplier confirmation letter", "the supplier's ID; params: asOf (YYYY-MM-DD)", List.of("letterDate",
-                        "asOf", "supplierName", "supplierCode", "tin", "address", "balance", "items[dvNo, date, particulars, amount]", "hasItems",
-                        "preparedBy")),
-                new DocumentType(TRANSMITTAL, "Transmittal slip", "voucher IDs separated by commas; params: to (receiving office), purpose",
-                        List.of("slipDate", "to", "purpose", "count", "total", "items[no, dvNo, date, payee, particulars, amount]", "preparedBy")));
+                        "printedAt", "foreignCurrency", "barcodeImage")),
+                new DocumentType(CONFIRMATION, "Supplier confirmation letter", "the letter's ID (or a supplier's ID for a preview; params: asOf YYYY-MM-DD)",
+                        List.of("letterNo", "letterDate", "asOf", "supplierName", "supplierCode", "tin", "address", "balance", "balancePerBooks",
+                                "openItemsTotal", "difference", "hasDifference", "items[kind, dvNo, docNo, date, dueDate, particulars, amount]", "hasItems",
+                                "replyInstructions", "onlineLink", "hasOnlineLink", "qrImage", "secondRequest", "preparedBy"))
+                        .withPlaceholder("documents/placeholders/SUPPLIER_CONFIRMATION.html"),
+                new DocumentType(TRANSMITTAL, "Transmittal slip", "the transmittal slip's ID (or voucher IDs separated by commas; params: to, purpose)",
+                        List.of("transmittalNo", "slipDate", "from", "to", "purpose", "remarks", "count", "attachments", "total", "totalInWords",
+                                "items[no, dvNo, date, fund, payee, particulars, amount, attachments, remarks]", "preparedBy", "preparedOn", "receivedBy",
+                                "receivedOn", "isReceived")));
     }
 
     @Override
@@ -76,15 +80,24 @@ class PayablesDocuments implements DocumentDataSource {
 
     private Map<String, Object> voucher(UUID id) {
         var v = vouchers.get(id);
-        var s = v.supplierId() == null ? null : suppliers.find(v.supplierId()).orElse(null);
+        // TOR 12.8: the payee's TIN and address as they stood on the voucher's date
+        var s = v.supplierId() == null ? null : suppliers.findAsOf(v.supplierId(), v.dvDate()).orElse(null);
         var m = new HashMap<String, Object>();
         m.put("dvNo", v.dvNo() == null ? "(not yet numbered — " + v.status().toLowerCase().replace('_', ' ') + ")" : v.dvNo());
         m.put("date", DocumentFormat.date(v.dvDate()));
         m.put("fundCluster", v.fundCode());
+        // the number as a Code 128 barcode, scanned at the payables screens to open the voucher (TOR 11.10)
+        m.put("barcodeImage", v.dvNo() == null ? "" : ApScanService.barcode(v.dvNo()));
         m.put("payee", v.payeeName());
         m.put("tin", s == null || s.tin() == null ? "" : s.tin());
         m.put("address", s == null || s.address() == null ? "" : s.address());
-        m.put("particulars", v.particulars());
+        // a foreign-currency voucher states its currency, foreign amounts and the rate in the particulars (TOR 1.14)
+        var f = v.foreign();
+        var foreign = f == null ? "" : "In " + f.currency() + ": gross " + f.currency() + " " + DocumentFormat.amount(f.gross()) + ", net payable "
+                + f.currency() + " " + DocumentFormat.amount(f.net()) + ", booked at ₱" + VoucherService.plain(f.rate()).toPlainString() + " per "
+                + f.currency() + (f.rateReason() == null ? " (approved rate of " + DocumentFormat.date(f.rateDate()) + ")" : " (" + f.rateReason() + ")");
+        m.put("foreignCurrency", foreign);
+        m.put("particulars", foreign.isEmpty() ? v.particulars() : v.particulars() + "\n" + foreign);
         m.put("responsibilityCenter", v.orgUnitCode());
         m.put("grossAmount", DocumentFormat.amount(v.grossAmount()));
         m.put("taxAmount", DocumentFormat.amount(v.taxAmount()));
@@ -102,7 +115,8 @@ class PayablesDocuments implements DocumentDataSource {
         m.put("bankAccount", "CHECK".equals(pay.method()) && ref.contains(":") ? "Bank account " + ref.substring(0, ref.indexOf(':')) : "");
         m.put("paymentDate", v.paidAt() == null ? "" : DocumentFormat.date(v.paidAt().atZone(java.time.ZoneId.of("Asia/Manila")).toLocalDate()));
         m.put("jevNo", posting.journalNo(v.journalId()).orElse(""));
-        m.put("orsBursNo", "");   // PCSO's obligation request document is not decided (references review, item 14; CL on BURS)
+        // the BURS number the AP clerk recorded with the voucher's source of funds (TOR 13.6, increment 89)
+        m.put("orsBursNo", processing == null ? "" : processing.obligationNoOf(id));
         m.put("mfoPap", "");      // MFO/PAP coding awaits PCSO (references review)
         var entries = new ArrayList<Map<String, Object>>();
         for (var l : v.lines()) {
@@ -145,7 +159,21 @@ class PayablesDocuments implements DocumentDataSource {
         return e;
     }
 
-    private Map<String, Object> confirmation(UUID supplierId, String asOfParam) {
+    private SupplierConfirmations confirmations;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setIncrement90(SupplierConfirmations confirmations) {
+        this.confirmations = confirmations;
+    }
+
+    /** TOR 14.3 (increment 90): a numbered letter with the balance per books, or a preview for a supplier. */
+    private Map<String, Object> confirmation(UUID ref, String asOfParam) {
+        return confirmations.printData(ref, asOfParam, name());
+    }
+
+    /** The letter before increment 90 (approved unpaid vouchers only); kept for reference, not used. */
+    @SuppressWarnings("unused")
+    private Map<String, Object> confirmationOfVouchers(UUID supplierId, String asOfParam) {
         var asOf = asOfParam == null || asOfParam.isBlank() ? clock.today() : java.time.LocalDate.parse(asOfParam);
         var s = suppliers.find(supplierId).orElseThrow(() -> new Errors.NotFound("Supplier"));
         var open = vouchers.supplierLedger(supplierId).stream()
@@ -165,7 +193,48 @@ class PayablesDocuments implements DocumentDataSource {
         return m;
     }
 
+    private PaymentProcessing processing;
+    private TransmittalService transmittals;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setIncrement89(PaymentProcessing processing, TransmittalService transmittals) {
+        this.processing = processing;
+        this.transmittals = transmittals;
+    }
+
+    /** A recorded transmittal slip (TOR 13.15, increment 89): number, offices, vouchers with attachments, receipt. */
+    private Map<String, Object> recordedSlip(UUID slipId) {
+        var t = transmittals.get(slipId);
+        var m = new HashMap<String, Object>();
+        m.put("transmittalNo", t.transmittalNo());
+        m.put("slipDate", DocumentFormat.date(t.slipDate()));
+        m.put("from", t.fromOffice());
+        m.put("to", t.toOffice());
+        m.put("purpose", t.purpose());
+        m.put("remarks", t.remarks() == null ? "" : t.remarks());
+        m.put("count", t.count());
+        m.put("attachments", t.attachments());
+        m.put("total", DocumentFormat.amount(t.total()));
+        m.put("totalInWords", DocumentFormat.pesosInWords(t.total()));
+        m.put("items", t.items().stream().map(i -> Map.<String, Object>of("no", i.no(), "dvNo", i.dvNo(), "date", DocumentFormat.date(i.dvDate()), "fund",
+                i.fundCode(), "payee", i.payee(), "particulars", i.particulars(), "amount", DocumentFormat.amount(i.amount()), "attachments",
+                i.attachments(), "remarks", i.remarks() == null ? "" : i.remarks())).toList());
+        m.put("preparedBy", t.preparedBy() == null ? "" : t.preparedBy());
+        m.put("preparedOn", DocumentFormat.date(t.preparedAt().atZone(java.time.ZoneId.of("Asia/Manila")).toLocalDate()));
+        m.put("receivedBy", t.receivedBy() == null ? "" : t.receivedBy());
+        m.put("receivedOn", t.receivedAt() == null ? "" : DocumentFormat.date(t.receivedAt().atZone(java.time.ZoneId.of("Asia/Manila")).toLocalDate()));
+        m.put("isReceived", t.receivedAt() != null);
+        m.put(DOCUMENT_DATE, t.slipDate());
+        return m;
+    }
+
     private Map<String, Object> transmittal(String ref, Map<String, String> params) {
+        if (transmittals != null && !ref.contains(",")) {
+            var slip = transmittals.find(ref.trim());
+            if (slip.isPresent()) {
+                return recordedSlip(slip.get());
+            }
+        }
         var ids = java.util.Arrays.stream(ref.split(",")).map(String::trim).filter(x -> !x.isEmpty()).map(PayablesDocuments::id).toList();
         if (ids.isEmpty() || ids.size() > 200) {
             throw new Errors.RuleViolation("INVALID_SELECTION", "Choose 1 to 200 vouchers to transmit");
@@ -226,10 +295,22 @@ class PayablesDocuments implements DocumentDataSource {
                 m.put("supplierCode", "SUP-0001");
                 m.put("tin", "000-123-456-00000");
                 m.put("address", "123 Sample St., Mandaluyong City");
-                m.put("balance", "8,880.00");
-                m.put("items", List.of(Map.of("dvNo", "DV-OPERATING-2026-00041", "date", "09/15/2026", "particulars", "Bond paper (sample)", "amount", "3,330.00"),
-                        Map.of("dvNo", "DV-OPERATING-2026-00042", "date", "09/28/2026", "particulars", "Toner (sample)", "amount", "5,550.00")));
+                m.put("letterNo", "CL-2026-00001");
+                m.put("balance", "9,880.00");
+                m.put("balancePerBooks", "9,880.00");
+                m.put("openItemsTotal", "8,880.00");
+                m.put("difference", "1,000.00");
+                m.put("hasDifference", true);
+                m.put("items", List.of(Map.of("kind", "Disbursement voucher", "dvNo", "DV-OPERATING-2026-00041", "docNo", "DV-OPERATING-2026-00041", "date",
+                        "09/15/2026", "dueDate", "10/15/2026", "particulars", "Bond paper (sample)", "amount", "3,330.00"),
+                        Map.of("kind", "Invoice", "dvNo", "SI-0042", "docNo", "SI-0042", "date", "09/28/2026", "dueDate", "10/28/2026", "particulars",
+                                "Toner (sample)", "amount", "5,550.00")));
                 m.put("hasItems", true);
+                m.put("replyInstructions", SupplierConfirmations.REPLY_INSTRUCTIONS);
+                m.put("onlineLink", "https://fas.example/supplier-confirmation/sample");
+                m.put("hasOnlineLink", true);
+                m.put("qrImage", "");
+                m.put("secondRequest", "");
                 m.put("preparedBy", "Sample AP Clerk");
             }
             default -> {

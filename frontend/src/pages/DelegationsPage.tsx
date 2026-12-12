@@ -6,6 +6,7 @@ import type { Delegation, User, WorkflowDefinition } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { DOC_TYPES, docLabel } from './TasksPage'
+import { PickField } from '../app/PickField'
 
 export function DelegationsPage() {
   const { can } = useSession()
@@ -32,15 +33,15 @@ export function DelegationsPage() {
           <CardContent>
             <ErrorAlert error={create.error} />
             <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-              <TextField select label="Delegate" value={form.delegateUserId} onChange={set('delegateUserId')} sx={{ minWidth: 220, flex: 1 }}
+              <PickField label="Delegate" value={form.delegateUserId} onChange={set('delegateUserId')} sx={{ minWidth: 220, flex: 1 }}
                 helperText={users.data ? undefined : 'The list of users needs the right to view users (Users and access); ask the administrator.'}>
                 {(users.data ?? []).filter((u) => u.status === 'ACTIVE').map((u) =>
                   <MenuItem key={u.id} value={u.id}>{u.displayName ?? u.upn}</MenuItem>)}
-              </TextField>
-              <TextField select label="For" value={form.documentType} onChange={set('documentType')} sx={{ minWidth: 260 }}>
+              </PickField>
+              <PickField label="For" value={form.documentType} onChange={set('documentType')} sx={{ minWidth: 260 }}>
                 <MenuItem value="">All document types</MenuItem>
                 {docTypes.map((t) => <MenuItem key={t.type} value={t.type}>{t.name}</MenuItem>)}
-              </TextField>
+              </PickField>
               <TextField type="date" label="From" value={form.validFrom} onChange={set('validFrom')} slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 170 }} />
               <TextField type="date" label="Until" value={form.validTo} onChange={set('validTo')} slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 170 }} required />
               <TextField label="Reason" required value={form.reason} onChange={set('reason')} sx={{ flex: 2, minWidth: 240 }} />

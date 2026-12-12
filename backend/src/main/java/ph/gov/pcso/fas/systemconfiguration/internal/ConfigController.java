@@ -92,6 +92,12 @@ class ConfigController {
                 body.resetPolicy() == null ? null : body.resetPolicy().name());
     }
 
+    /** The series' counters (per fund, office, cashier, journal, year or month) with their counts and gaps. */
+    @GetMapping("/numbering/series/{code}/scopes")
+    public List<NumberingService.ScopeSummary> scopes(@PathVariable String code) {
+        return numbering.scopes(code);
+    }
+
     @GetMapping("/numbering/series/{code}/continuity")
     public NumberingService.ContinuityReport continuity(@PathVariable String code,
             @RequestParam(defaultValue = "") String scopeKey) {

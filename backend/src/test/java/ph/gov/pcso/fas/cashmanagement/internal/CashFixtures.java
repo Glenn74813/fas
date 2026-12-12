@@ -21,4 +21,13 @@ public final class CashFixtures {
                 "CURRENT", fund, unit, glAccount), "demo / test fixture"));
         new WorkflowFixtures(ctx).approve(BankAccountService.WORKFLOW, r.id(), approver);
     }
+
+    /** A foreign-currency deposit account (TOR 1.14), opened through the same approval. */
+    public void bankAccount(long requester, long approver, String code, String bank, String number, String fund, UUID unit,
+            String glAccount, String currency) {
+        var banks = ctx.getBean(BankAccountService.class);
+        var r = Actors.as(requester, () -> banks.requestOpen(new BankAccountService.Spec(code, bank, null, "PCSO " + code, number,
+                "CURRENT", fund, unit, glAccount, currency), "demo / test fixture"));
+        new WorkflowFixtures(ctx).approve(BankAccountService.WORKFLOW, r.id(), approver);
+    }
 }

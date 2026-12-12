@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Statement of Compliance with the Technical Specifications</title>
+<style>
+  @page {
+    size: A4; margin: 22mm 16mm 22mm 16mm;
+    @top-left { content: "PCSO · Financial Accounting System (Re-Bid) · PR No. 09-08-260418";
+                font: 7.4pt Arial, "Liberation Sans", sans-serif; vertical-align: bottom; padding-bottom: 2mm; border-bottom: .6pt solid #000; }
+    @top-right { content: "Section VII · Statement of Compliance"; font: 7.4pt Arial, "Liberation Sans", sans-serif;
+                 vertical-align: bottom; padding-bottom: 2mm; border-bottom: .6pt solid #000; }
+    @bottom-left { content: "Name of Bidder:"; font: 7.6pt Arial, "Liberation Sans", sans-serif;
+                   vertical-align: top; padding-top: 3mm; border-top: .6pt solid #000; }
+    @bottom-center { content: "Initials of Authorized Representative:"; font: 7.6pt Arial, "Liberation Sans", sans-serif;
+                     vertical-align: top; padding-top: 3mm; border-top: .6pt solid #000; }
+  }
+  @page { @bottom-right { content: ""; border-top: .6pt solid #000; } }
+  @page :first { @top-left { content: none; border: 0; } @top-right { content: none; border: 0; } }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; font-size: 9.6pt; color: #000; margin: 0; line-height: 1.32; }
+  h1, h2, h3 { margin: 0; }
+  .page-break { break-before: page; }
+
+  /* cover */
+  .cover { height: 245mm; display: flex; flex-direction: column; }
+  .cover .agency { text-align: center; font-size: 10pt; letter-spacing: .02em; margin-top: 6mm; }
+  .cover .agency b { display: block; font-size: 12.5pt; letter-spacing: .04em; }
+  .cover .rule { border-top: 2.2pt solid #000; border-bottom: .7pt solid #000; height: 3pt; margin: 6mm 0 10mm; }
+  .cover h1 { text-align: center; font-size: 19pt; letter-spacing: .01em; line-height: 1.2; }
+  .cover .sub { text-align: center; font-size: 11pt; margin-top: 3mm; }
+  .cover .project { margin: 11mm auto 0; width: 82%; border: 1pt solid #000; border-collapse: collapse; }
+  .cover .project td { border-bottom: .5pt solid #000; padding: 2.4mm 3mm; vertical-align: top; font-size: 10pt; }
+  .cover .project tr:last-child td { border-bottom: 0; }
+  .cover .project td:first-child { width: 38%; font-weight: bold; border-right: .5pt solid #000; background: #f2f2f2; }
+  .cover .blank { display: inline-block; min-width: 70mm; border-bottom: .6pt solid #000; height: 4.5mm; }
+  .cover .summary { margin: 9mm auto 0; width: 82%; border-collapse: collapse; }
+  .cover .summary th, .cover .summary td { border: .6pt solid #000; padding: 1.8mm 3mm; font-size: 9.5pt; }
+  .cover .summary th { background: #e6e6e6; text-align: left; }
+  .cover .summary td.n { text-align: right; width: 22mm; font-weight: bold; }
+  .cover .sign { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 14mm; padding: 0 4mm; }
+  .cover .sign div { border-top: .7pt solid #000; padding-top: 1.5mm; font-size: 9pt; text-align: center; }
+
+  /* instructions box, as printed in the TOR */
+  .directions { border: 1pt solid #000; padding: 3mm 3.5mm; margin-bottom: 4mm; font-size: 9.2pt; }
+  .directions p { margin: 0 0 2mm; }
+  .directions p:last-child { margin: 0; }
+  .legend { border: .6pt solid #000; border-top: 0; padding: 2.5mm 3.5mm; margin: -4mm 0 5mm; font-size: 8.6pt; background: #f7f7f7; }
+  .legend b { font-weight: bold; }
+
+  h2.section { font-size: 13pt; text-align: center; margin: 0 0 1mm; }
+  .sectionsub { text-align: center; font-size: 9.5pt; margin-bottom: 4mm; }
+
+  /* the compliance table */
+  table.soc { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.soc col.c1 { width: 15mm; } table.soc col.c3 { width: 56mm; }
+  table.soc thead th { border: .8pt solid #000; background: #d9d9d9; padding: 2mm; font-size: 9.4pt; }
+  table.soc thead th.soc { font-style: italic; }
+  table.soc td { border: .6pt solid #000; padding: 1.6mm 2mm; vertical-align: top; }
+  table.soc tr { break-inside: avoid; }
+  table.soc tr.h0 td { background: #bfbfbf; font-weight: bold; font-size: 9.8pt; padding: 1.4mm 2mm; }
+  table.soc tr.h1 td, table.soc tr.h2 td { background: #e6e6e6; font-weight: bold; padding: 1.2mm 2mm; }
+  table.soc tr.h0, table.soc tr.h1, table.soc tr.h2 { break-after: avoid; }
+  td.no { font-weight: bold; white-space: nowrap; }
+  td.spec { text-align: justify; hyphens: auto; }
+  ol.items { margin: 1mm 0 0 5mm; padding: 0 0 0 2mm; }
+  ol.items li { margin: 0 0 .3mm; }
+  td.soc { font-size: 8.8pt; }
+  .opt { display: flex; align-items: center; gap: 1.6mm; margin-bottom: .6mm; }
+  .box { display: inline-block; width: 3.4mm; height: 3.4mm; border: .7pt solid #000; text-align: center; line-height: 3.2mm;
+         font-size: 8.6pt; font-weight: bold; flex: none; }
+  .box.on { background: #fff; }
+  .rd { margin-top: 1.2mm; }
+  .refs { border-bottom: .6pt solid #000; padding: .4mm 0 .8mm; min-height: 4mm; line-height: 1.45; }
+  .ref { white-space: nowrap; font-weight: bold; margin-right: 1.6mm; }
+  .ref.doc { display: block; white-space: normal; font-weight: normal; }
+  .ref.doc::first-line { font-weight: bold; }
+  .remark { margin-top: 1mm; font-style: italic; font-size: 8pt; line-height: 1.25; }
+  .remark.bidder { font-style: normal; background: #fff2cc; border: .5pt solid #bf9000; padding: .8mm 1.2mm; }
+  tr.tbc td.spec { background: #fffbea; }
+
+  /* annexes */
+  h2.annex { font-size: 13pt; margin-bottom: 1mm; }
+  .annexsub { font-size: 9.2pt; margin-bottom: 4mm; }
+  table.docs { width: 100%; border-collapse: collapse; }
+  table.docs th, table.docs td { border: .6pt solid #000; padding: 1.6mm 2mm; text-align: left; vertical-align: top; }
+  table.docs th { background: #d9d9d9; }
+  table.docs td:first-child { width: 16mm; font-weight: bold; }
+  table.docs td.path { font-family: "DejaVu Sans Mono", monospace; font-size: 7.6pt; color: #333; }
+  figure { margin: 0 0 5mm; break-inside: avoid; border: .7pt solid #000; }
+  figcaption { background: #e6e6e6; border-bottom: .6pt solid #000; padding: 1.4mm 2.5mm; font-size: 9.4pt; }
+  figcaption b { margin-right: 2mm; }
+  figure img { display: block; height: 98mm; width: auto; max-width: 100%; margin: 0 auto; }
+  .cites { border-top: .6pt solid #000; padding: 1.2mm 2.5mm; font-size: 8pt; }
+
+  /* Annex A: printed documents */
+  section.annexdoc { break-before: page; }
+  .annexhead { border: 1pt solid #000; background: #d9d9d9; padding: 2mm 3mm; font-size: 11pt; margin-bottom: 4mm; }
+  .annexhead b { margin-right: 2mm; }
+  .doc { font-size: 9.4pt; line-height: 1.4; }
+  .doc h2 { font-size: 14pt; margin: 0 0 3mm; }
+  .doc h3 { font-size: 11.5pt; margin: 5mm 0 2mm; break-after: avoid; }
+  .doc h4 { font-size: 10pt; margin: 4mm 0 1.5mm; break-after: avoid; }
+  .doc h5, .doc h6 { font-size: 9.6pt; margin: 3mm 0 1mm; break-after: avoid; }
+  .doc p { margin: 0 0 2mm; text-align: justify; }
+  .doc ul, .doc ol { margin: 0 0 2mm 5mm; padding-left: 3mm; }
+  .doc li { margin-bottom: .8mm; }
+  .doc code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.2pt; background: #f2f2f2; padding: 0 .6mm; }
+  .doc table.md { width: 100%; border-collapse: collapse; margin: 1mm 0 3mm; font-size: 8.4pt; }
+  .doc table.md th, .doc table.md td { border: .5pt solid #000; padding: 1mm 1.5mm; vertical-align: top; text-align: left; }
+  .doc table.md th { background: #e6e6e6; }
+  .doc table.md tr { break-inside: avoid; }
+  .doc .code { border: .6pt solid #000; background: #f7f7f7; margin: 1mm 0 3mm; break-inside: avoid; }
+  .doc .code pre { margin: 0; padding: 2mm; font: 7.6pt "DejaVu Sans Mono", monospace; white-space: pre-wrap; }
+  .doc .codelabel { border-bottom: .5pt solid #000; padding: .8mm 2mm; font-size: 8pt; font-weight: bold; background: #e6e6e6; }
+  .doc blockquote { margin: 0 0 2mm; padding: 1mm 3mm; border-left: 2pt solid #000; }
+  .doc hr { border: 0; border-top: .6pt solid #000; margin: 3mm 0; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="agency">Submitted to the<b>BIDS AND AWARDS COMMITTEE</b>Philippine Charity Sweepstakes Office</div>
+  <div class="rule"></div>
+  <h1>STATEMENT OF COMPLIANCE<br>WITH THE TECHNICAL SPECIFICATIONS</h1>
+  <div class="sub">Section VII. Technical Specifications, with supporting reference documents</div>
+  <table class="project" cellspacing="0">
+    <tr><td>Project</td><td>Procurement of Implementation and Maintenance of a Financial Accounting System (Re-Bid)</td></tr>
+    <tr><td>Reference</td><td>PR No. 09-08-260418 · Philippine Bidding Documents, First Edition (May 2025)</td></tr>
+    <tr><td>Approved Budget for the Contract</td><td>PhP 180,000,000.00</td></tr>
+    <tr><td>System offered</td><td>PCSO Financial Accounting System (FAS), Release 1.0</td></tr>
+    <tr><td>Name of Company / Bidder</td><td><span class="blank"></span></td></tr>
+    <tr><td>Date of submission</td><td><span class="blank"></span></td></tr>
+  </table>
+  <table class="summary">
+    <tr><th>Summary of this statement</th><th style="text-align:right">Items</th></tr>
+    <tr><td>Specifications listed (Items 1 to 30)</td><td class="n">{{N_TOTAL}}</td></tr>
+    <tr><td>Marked “Comply”, each with its reference documents</td><td class="n">{{N_COMPLY}}</td></tr>
+    <tr><td>Reference documents (Annex A) / screenshots of the system (Annex B)</td><td class="n">19 / {{N_SHOTS}}</td></tr>
+  </table>
+  <div class="sign">
+    <div>Signature over Printed Name of Authorized Representative</div>
+    <div>Position / Designation</div>
+  </div>
+</section>
+
+<section class="page-break">
+  <h2 class="section">Technical Specifications</h2>
+  <div class="sectionsub">Statement of Compliance</div>
+  <div class="directions">
+    <p><b>Bidders must state “Comply” or “Not Comply” for each specification and provide the corresponding performance
+    parameters for offered equipment.</b> Each response must be supported by a clear documentary support in the bid and
+    properly cross-referenced. Acceptable evidence includes unaltered manufacturer sales brochures, official specification
+    sheets, product samples, independent test results, and similar documents.</p>
+    <p>Claims should be backed by documentary support. If the evidence contradicts the claim, the bid may be rejected. Any
+    false statement—whether in the compliance form or supporting documents—found during evaluation, post-qualification, or
+    contract implementation may be considered fraudulent in accordance with ITB Clause 3.1(a)(ii) and without prejudice to
+    the imposition of appropriate administrative, civil, and criminal penalty in accordance with law.</p>
+    <p><b>DIRECTION: Check (✓) either “Comply” or “Not Comply” under the Statement of Compliance column and indicate the
+    appropriate attached reference document.</b> (i.e. brochure, flyers, un-amended sales literature, manufacturer's
+    certificate or Certificate of Compliance under Oath, etc.). Please do not leave the Reference Document “blank”.
+    Authorized Representative should affix his/her initials on every page.</p>
+  </div>
+  <div class="legend"><b>How the reference documents are cited.</b> “Annex A-<i>n</i>” is a manual or document of the
+    offered system, printed in Annex A; “§” names the section of that document.
+    “Annex B-<i>nnn</i>” is a screenshot of the offered system in Annex B, taken from the running system, showing the
+    screen that performs the specification.</div>
+
+  <table class="soc">
+    <colgroup><col class="c1"><col class="c2"><col class="c3"></colgroup>
+    <thead><tr><th>Item</th><th>Specification</th><th class="soc">Statement of Compliance</th></tr></thead>
+    <tbody>
+{{ROWS}}
+    </tbody>
+  </table>
+</section>
+
+<section class="page-break">
+  <h2 class="annex">Annex A. Reference documents</h2>
+  <div class="annexsub">Manuals and technical documents of the offered system, printed in full on the pages that follow and
+  cited in the Statement of Compliance as “Annex A-<i>n</i>”.</div>
+  <table class="docs">
+    <tr><th>Annex</th><th>Document</th></tr>
+    {{ANNEX_A}}
+  </table>
+</section>
+{{ANNEX_A_DOCS}}
+
+<section class="page-break">
+  <h2 class="annex">Annex B. Screenshots of the offered system</h2>
+  <div class="annexsub">Each screenshot is taken from the running system with its demonstration data, and lists the
+  Technical Specification items that cite it.</div>
+  {{ANNEX_B}}
+</section>
+</body>
+</html>

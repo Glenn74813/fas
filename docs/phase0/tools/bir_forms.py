@@ -1,14 +1,14 @@
 """BIR Forms 2307 and 2306, January 2018 (ENCS), as exact and clear copies for the FAS document templates.
 
-The page is the BIR's own form, rendered from its PDF (docs/bir-forms, downloaded from bir-cdn.bir.gov.ph) at 200 dpi.
-The certificate's data is printed over the form's boxes, at positions measured on the form at 100 dpi (x2 on the render).
+The page is the BIR's own form, taken from its PDF (docs/bir-forms, downloaded from bir-cdn.bir.gov.ph) as a drawing (SVG),
+so it prints sharp at any size.
+The certificate's data is printed over the form's boxes, at positions measured on the form at 100 dpi.
 Digits go one per cell in the boxes for dates, TINs and ZIP codes. Writes BIR_2307.html and BIR_2306.html in
 docs/samples/coa-templates.
 
-    python3 docs/phase0/tools/bir_forms.py        (from the repository root; needs pdftoppm and Pillow)
+    python3 docs/phase0/tools/bir_forms.py        (from the repository root; needs pdftocairo)
 """
-import base64, io, os, subprocess, tempfile
-from PIL import Image
+import os, re, subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 OUT = os.path.join(ROOT, 'docs', 'samples', 'coa-templates')
@@ -22,12 +22,17 @@ class Form:
         """crop: the page on the 200 dpi render (frame, header and the BIR's note below it)."""
         global CROP
         CROP = crop
-        tmp = tempfile.mkdtemp()
-        subprocess.run(['pdftoppm', '-r', '200', '-gray', '-png', '-f', '1', '-l', '1', pdf, os.path.join(tmp, 'r')], check=True)
-        im = Image.open(os.path.join(tmp, 'r-1.png')).convert('L').crop(CROP)
-        b = io.BytesIO(); im.quantize(8).save(b, 'PNG', optimize=True)
-        self.b64 = base64.b64encode(b.getvalue()).decode()
-        self.cw, self.ch = im.size
+        # the BIR's page as a drawing (lines and letters, not a picture of them), so it prints sharp at any size
+        svg = subprocess.run(['pdftocairo', '-svg', '-f', '1', '-l', '1', pdf, '-'], check=True, capture_output=True, text=True).stdout
+        svg = svg[svg.index('<svg'):]
+        svg = re.sub(r'-?\d+\.\d{3,}', lambda m: ('%.2f' % float(m.group(0))).rstrip('0').rstrip('.'), svg)
+        svg = re.sub(r'>\s+<', '><', svg).strip()
+        pt = 72 / 200.0                                     # points per pixel of the 200 dpi measure
+        box = '%.2f %.2f %.2f %.2f' % (crop[0] * pt, crop[1] * pt, (crop[2] - crop[0]) * pt, (crop[3] - crop[1]) * pt)
+        svg = re.sub(r'<svg([^>]*?)\swidth="[^"]*"\sheight="[^"]*"\sviewBox="[^"]*"', r'<svg\1 viewBox="%s" preserveAspectRatio="none"' % box, svg, count=1)
+        svg = svg.replace('id="', 'id="%s-' % cls).replace('href="#', 'href="#%s-' % cls).replace('url(#', 'url(#%s-' % cls)
+        self.svg = svg
+        self.cw, self.ch = crop[2] - crop[0], crop[3] - crop[1]
         self.width_mm = HEIGHT_MM * self.cw / self.ch
         self.mm = self.width_mm / self.cw * SCALE           # millimetres per measured pixel
         self.cls, self.parts = cls, []
@@ -44,7 +49,10 @@ class Form:
 
     def text(self, x0, y0, x1, y1, expr, align='left', kind='t'):
         just = {'left': 'flex-start', 'center': 'center', 'right': 'flex-end'}[align]
-        self.parts.append('<span class="f %s" style="%s;justify-content:%s">%s</span>' % (kind, self.pos(x0, y0, x1, y1), just, expr))
+        # data-fit: the box (mm), the size of its type and its font, so an entry longer than the box prints smaller or on two lines
+        fit = '' if kind == 'copy' else ' data-fit="%.1f,%.1f,%.2f,%s"' % ((x1 - x0) * self.mm, (y1 - y0) * self.mm, FONT * (0.85 if kind == 's' else 1),
+                                                                         'a' if kind == 's' else 'c')
+        self.parts.append('<span class="f %s"%s style="%s;justify-content:%s">%s</span>' % (kind, fit, self.pos(x0, y0, x1, y1), just, expr))
 
     def cells(self, x0, y0, x1, y1, n, expr):
         """Digits one per cell: the box is n cells wide; each character takes one cell's width."""
@@ -66,7 +74,9 @@ class Form:
 
     def rows(self, x0, y0, x1, row_px, cols, section, fields):
         widths = ''.join('<col style="width:%.3f%%">' % ((b - a) / (x1 - x0) * 100) for a, b in zip(cols, cols[1:]))
-        cells = ''.join('<td class="%s">{{%s}}</td>' % ('' if f == 'description' else 'c' if f == 'atc' else 'n', f) for f in fields)
+        cells = ''.join('<td class="%s" data-fit="%.1f,%.1f,%.2f,c">{{%s}}</td>'
+                        % ('' if f == 'description' else 'c' if f == 'atc' else 'n', (b - a) * self.mm, row_px * self.mm, FONT * 0.8, f)
+                        for f, a, b in zip(fields, cols, cols[1:]))
         self.parts.append('<div class="g" style="left:%.3f%%;top:%.3f%%;width:%.3f%%"><table><colgroup>%s</colgroup>'
                           '{{#%s}}<tr style="height:%.3fmm">%s</tr>{{/%s}}</table></div>'
                           % (self.X(x0) / self.cw * 100, self.Y(y0) / self.ch * 100, (x1 - x0) * SCALE / self.cw * 100, widths, section,
@@ -76,21 +86,20 @@ class Form:
         c = self.cls
         return f'''<style>
   .{c} {{ position: relative; width: {self.width_mm:.2f}mm; height: {HEIGHT_MM}mm; margin: 0 auto; color: #000; }}
-  .{c} > img {{ position: absolute; left: 0; top: 0; width: 100%; height: 100%; }}
-  .{c} .f {{ position: absolute; display: flex; align-items: center; overflow: hidden; white-space: nowrap; box-sizing: border-box;
+  .{c} > svg {{ position: absolute; left: 0; top: 0; width: 100%; height: 100%; }}
+  .{c} .f {{ position: absolute; display: flex; align-items: center; overflow: visible; white-space: nowrap; box-sizing: border-box;
     font-family: "Courier New", monospace; font-weight: bold; font-size: {FONT}mm; padding: 0 0.8mm; }}
   .{c} .f.c {{ padding-right: 0; }}
   .{c} .f.s {{ font-family: Arial, Helvetica, sans-serif; font-size: {FONT * 0.85:.2f}mm; }}
   .{c} .f.copy {{ font-family: Arial, Helvetica, sans-serif; font-weight: normal; font-size: 2mm; }}
   .{c} .g {{ position: absolute; }}
   .{c} .g table {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
-  .{c} .g td {{ padding: 0 0.8mm; overflow: hidden; white-space: nowrap; vertical-align: middle; font-family: "Courier New", monospace;
+  .{c} .g td {{ padding: 0 0.8mm; overflow: visible; white-space: nowrap; vertical-align: middle; font-family: "Courier New", monospace;
     font-size: {FONT * 0.8:.2f}mm; }}
   .{c} .g td.n {{ text-align: right; }} .{c} .g td.c {{ text-align: center; }}
 </style>
 <div class="{c}">
-  <img alt="{title}" src="data:image/png;base64,{self.b64}">
-  ''' + '\n  '.join(self.parts) + '\n</div>\n'
+  ''' + self.svg.replace('<svg', '<svg role="img" aria-label="%s"' % title, 1) + '\n  ' + '\n  '.join(self.parts) + '\n</div>\n'
 
 
 SIGNATORY = '{{signatoryName}}{{#signatoryTitle}} · {{signatoryTitle}}{{/signatoryTitle}}{{#signatoryTin}} · TIN {{signatoryTin}}{{/signatoryTin}}'

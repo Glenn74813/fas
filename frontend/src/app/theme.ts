@@ -77,6 +77,19 @@ export const theme = createTheme({
         },
       },
     },
+    // A searchable dropdown sizes itself as a field does: compact in a filter bar, filling a dialog, a column or a cell.
+    // The context only sets the defaults (CSS variables), so a dropdown's own sx width or minWidth wins.
+    MuiAutocomplete: {
+      styleOverrides: {
+        root: {
+          width: 'var(--fas-field-width, auto)',
+          minWidth: 'var(--fas-field-min, 200px)',
+          '*:where(.MuiDialogContent-root) > &': { '--fas-field-width': '100%' },
+          '*:where(.MuiDialogContent-root .MuiStack-root) > &': { '--fas-field-min': '140px' },
+          '*:where(.MuiTableCell-root) &': { '--fas-field-width': '100%', '--fas-field-min': '170px' },
+        },
+      },
+    },
     MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' }, outlined: { borderColor: line } } },
     MuiAppBar: { defaultProps: { elevation: 0 } },
     MuiDialog: { styleOverrides: { paper: { borderRadius: 12 } } },
@@ -106,7 +119,19 @@ export const theme = createTheme({
         footer: { fontWeight: 650, color: ink, fontSize: '0.875rem', backgroundColor: '#f4f7fd' },
       },
     },
-    MuiTableRow: { styleOverrides: { root: { '&.MuiTableRow-hover:hover': { backgroundColor: '#f0f5fe' } } } },
+    // A row of fields lines up on its first line: a cell that stacks two fields no longer pushes its neighbours to the
+    // middle, and plain text, buttons and tick boxes beside the fields sit level with them.
+    MuiTableRow: {
+      styleOverrides: {
+        root: {
+          '&.MuiTableRow-hover:hover': { backgroundColor: '#f0f5fe' },
+          '&:where(:has(.MuiInputBase-root)) > .MuiTableCell-root': { verticalAlign: 'top' },
+          '&:where(:has(.MuiInputBase-root)) > .MuiTableCell-root:where(:not(:has(.MuiInputBase-root)))': { paddingTop: 19 },
+          '&:where(:has(.MuiInputBase-root)) > .MuiTableCell-root:where(:not(:has(.MuiInputBase-root)):has(.MuiButtonBase-root, .MuiChip-root))': { paddingTop: 14 },
+          '&:where(:has(.MuiInputBase-root)) > .MuiTableCell-root:where(:not(:has(.MuiInputBase-root)):has(.MuiCheckbox-root, .MuiSwitch-root, .MuiRadio-root))': { paddingTop: 9 },
+        },
+      },
+    },
     MuiChip: { styleOverrides: { root: { fontWeight: 600 }, sizeSmall: { height: 22 } } },
     MuiAlert: { styleOverrides: { root: { borderRadius: 8 } } },
     MuiListSubheader: { styleOverrides: { root: { lineHeight: '30px', backgroundColor: 'transparent' } } },

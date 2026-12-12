@@ -51,7 +51,7 @@ class VoucherDataset implements AdHocDataset {
 
     @Override
     public List<Field> fields() {
-        return List.of(
+        var out = new java.util.ArrayList<Field>(List.of(
                 Field.date("dvDate", "DV date", "d.dv_date"),
                 Field.text("dvNo", "DV number", "d.dv_no"),
                 Field.choice("status", "Status", "d.status", List.of("DRAFT", "PENDING_APPROVAL", "APPROVED", "PAID", "CANCEL_PENDING", "CANCELLED", "REJECTED")),
@@ -70,7 +70,9 @@ class VoucherDataset implements AdHocDataset {
                 Field.amount("gross", "Gross amount", "d.gross_amount"),
                 Field.amount("tax", "Tax withheld", "d.tax_amount"),
                 Field.amount("penalty", "Penalty", "d.penalty_amount"),
-                Field.amount("net", "Net amount", "d.net_amount"));
+                Field.amount("net", "Net amount", "d.net_amount")));
+        out.addAll(AdHocDataset.dimensionFields("u"));
+        return out;
     }
 
     @Override

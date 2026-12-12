@@ -10,6 +10,9 @@ import type { AppComparison, BudgetProposal, MultiYearReport, Ref, RevenueReport
 import { ErrorAlert, ReasonDialog, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { AccountField, ACCOUNTS, useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -71,6 +74,9 @@ export function ProposalsTab({ year }: { year: number }) {
 }
 
 function ProposalDialog({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (p: BudgetProposal) => void }) {
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   const p = useQuery({ queryKey: ['budget-proposal', id], queryFn: () => api<BudgetProposal>(`/api/v1/budget/proposals/${id}`) })
   const keys = [['budget-proposal', id], ['budget-proposals']]
   const submit = useAction(() => api(`/api/v1/budget/proposals/${id}/submit`, { method: 'POST' }), keys)
@@ -93,7 +99,7 @@ function ProposalDialog({ id, onClose, onEdit }: { id: string; onClose: () => vo
                 {d.lines.map((l) => (
                   <TableRow key={l.lineNo}>
                     <TableCell><Chip size="small" label={l.kind.toLowerCase()} color={l.kind === 'REVENUE' ? 'success' : 'default'} /></TableCell>
-                    <TableCell>{l.fundCode} · {l.orgUnitCode}</TableCell><TableCell>{l.accountCode}</TableCell><TableCell>{l.phasing.toLowerCase()}</TableCell>
+                    <TableCell>{fundName(l.fundCode)} · {officeName(l.orgUnitCode)}</TableCell><TableCell><span style={{ fontFamily: 'monospace' }}>{l.accountCode}</span> {accountNames.get(l.accountCode) ?? ''}</TableCell><TableCell>{l.phasing.toLowerCase()}</TableCell>
                     <TableCell align="right">{peso(l.annualAmount)}</TableCell>{l.months.map((m, k) => <TableCell key={k} align="right">{peso(m)}</TableCell>)}
                   </TableRow>
                 ))}
@@ -173,20 +179,20 @@ function ProposalEditor({ year, proposal, onClose, onSaved }: { year: number; pr
         {lines.map((l, i) => (
           <Stack key={i} sx={{ gap: 1, mb: 2, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }} aria-label={`Budget line ${i + 1}`}>
             <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-              <TextField select size="small" label="Kind" value={l.kind} onChange={(e) => setL(i, { kind: e.target.value, accountCode: '' })} sx={{ width: 140 }}>
+              <PickField size="small" label="Kind" value={l.kind} onChange={(e) => setL(i, { kind: e.target.value, accountCode: '' })} sx={{ width: 140 }}>
                 <MenuItem value="EXPENSE">Expenditure</MenuItem><MenuItem value="REVENUE">Revenue</MenuItem>
-              </TextField>
-              <TextField select size="small" label="Fund" value={l.fundCode} onChange={(e) => setL(i, { fundCode: e.target.value })} sx={{ width: 190, minWidth: 190 }}>
+              </PickField>
+              <PickField size="small" label="Fund" value={l.fundCode} onChange={(e) => setL(i, { fundCode: e.target.value })} sx={{ width: 190, minWidth: 190 }}>
                 {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-              </TextField>
-              <TextField select size="small" label="Office" value={l.orgUnitId} onChange={(e) => setL(i, { orgUnitId: e.target.value })} sx={{ width: 200 }}>
+              </PickField>
+              <PickField size="small" label="Office" value={l.orgUnitId} onChange={(e) => setL(i, { orgUnitId: e.target.value })} sx={{ width: 200 }}>
                 {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-              </TextField>
+              </PickField>
               <AccountPicker value={l.accountCode} onChange={(code) => setL(i, { accountCode: code })}
                 options={(l.kind === 'REVENUE' ? incomeAccounts.data : expenseAccounts.data) ?? []} kind={l.kind} />
-              <TextField select size="small" label="Phasing" value={l.phasing} onChange={(e) => setL(i, { phasing: e.target.value })} sx={{ width: 190, minWidth: 190 }}>
+              <PickField size="small" label="Phasing" value={l.phasing} onChange={(e) => setL(i, { phasing: e.target.value })} sx={{ width: 190, minWidth: 190 }}>
                 <MenuItem value="EVEN">Evenly by month</MenuItem><MenuItem value="PERCENT">By percentage</MenuItem><MenuItem value="MONTHLY">By month</MenuItem>
-              </TextField>
+              </PickField>
               <TextField size="small" label="Annual amount" value={l.annualAmount} onChange={(e) => setL(i, { annualAmount: e.target.value })} sx={{ width: 150 }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
               <TextField size="small" label="Basis" value={l.basis} onChange={(e) => setL(i, { basis: e.target.value })} sx={{ flex: '1 1 160px' }} />
               <IconButton size="small" aria-label={`Remove line ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</IconButton>
@@ -212,6 +218,7 @@ function ProposalEditor({ year, proposal, onClose, onSaved }: { year: number; pr
 // --- reports ---
 
 export function BudgetReportsTab({ year }: { year: number }) {
+  const fundName = useFundNames()
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
   const [kind, setKind] = useState('monthly')
   const [month, setMonth] = useState(new Date().getMonth() + 1)
@@ -231,23 +238,24 @@ export function BudgetReportsTab({ year }: { year: number }) {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Report" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 320 }}>
+        <PickField size="small" label="Report" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 320 }}>
           {Object.entries(PRESETS).map(([k, p]) => <MenuItem key={k} value={k}>{p.label}</MenuItem>)}
           <MenuItem value="revenue">Revenue budget against actual</MenuItem>
           <MenuItem value="five">Five years per account</MenuItem>
-        </TextField>
-        {kind === 'adhoc' && <TextField select size="small" label="From month" value={fromMonth} onChange={(e) => setFromMonth(Number(e.target.value))} sx={{ width: 120 }}>
-          {MONTHS.map((m, k) => <MenuItem key={m} value={k + 1}>{m}</MenuItem>)}</TextField>}
-        {kind !== 'five' && <TextField select size="small" label={kind === 'adhoc' || preset?.cumulative ? 'Through month' : 'Month'} value={month} onChange={(e) => setMonth(Number(e.target.value))} sx={{ width: 130 }}>
-          {MONTHS.map((m, k) => <MenuItem key={m} value={k + 1}>{m}</MenuItem>)}</TextField>}
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 150 }}>
+        </PickField>
+        {kind === 'adhoc' && <PickField size="small" label="From month" value={fromMonth} onChange={(e) => setFromMonth(Number(e.target.value))} sx={{ width: 120 }}>
+          {MONTHS.map((m, k) => <MenuItem key={m} value={k + 1}>{m}</MenuItem>)}</PickField>}
+        {kind !== 'five' && <PickField size="small" label={kind === 'adhoc' || preset?.cumulative ? 'Through month' : 'Month'} value={month} onChange={(e) => setMonth(Number(e.target.value))} sx={{ width: 130 }}>
+          {MONTHS.map((m, k) => <MenuItem key={m} value={k + 1}>{m}</MenuItem>)}</PickField>}
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 150 }}>
           <MenuItem value="">All</MenuItem>
           {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         {kind === 'adhoc' && <TextField select size="small" label="Group by" value={groupBy} onChange={(e) => setGroupBy(typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value)}
           slotProps={{ select: { multiple: true } }} sx={{ minWidth: 220 }}>
           {['FUND', 'OFFICE', 'ACCOUNT', 'CLASS'].map((g) => <MenuItem key={g} value={g}>{g.toLowerCase()}</MenuItem>)}</TextField>}
-        {kind === 'five' && <TextField size="small" label="Account (prefix)" value={account} onChange={(e) => setAccount(e.target.value)} />}
+        {kind === 'five' && <AccountField size="small" label="Account (and the accounts below it)" value={account} onChange={setAccount} rule={ACCOUNTS.report}
+          width={340} ariaLabel="Account" />}
         <Button onClick={() => window.print()}>Print</Button>
       </Stack>
       {preset && <UtilizationTable report={util.data} error={util.error} groups={groups} />}
@@ -257,7 +265,7 @@ export function BudgetReportsTab({ year }: { year: number }) {
           <Table size="small" aria-label="Revenue budget">
             <TableHead><TableRow><TableCell>Fund</TableCell><TableCell>Account</TableCell><TableCell align="right">Annual budget</TableCell><TableCell align="right">Month budget</TableCell><TableCell align="right">Month actual</TableCell><TableCell align="right">Variance</TableCell><TableCell align="right">Year to date</TableCell></TableRow></TableHead>
             <TableBody>
-              {(revenue.data?.rows ?? []).map((r, k) => <TableRow key={k}><TableCell>{r.fundCode}</TableCell><TableCell>{r.accountCode} {r.accountName}</TableCell><TableCell align="right">{peso(r.annualBudget)}</TableCell>
+              {(revenue.data?.rows ?? []).map((r, k) => <TableRow key={k}><TableCell>{fundName(r.fundCode)}</TableCell><TableCell>{r.accountCode} {r.accountName}</TableCell><TableCell align="right">{peso(r.annualBudget)}</TableCell>
                 <TableCell align="right">{peso(r.periodBudget)}</TableCell><TableCell align="right">{peso(r.periodActual)}</TableCell><TableCell align="right">{peso(r.variance)}</TableCell><TableCell align="right">{peso(r.ytdActual)}</TableCell></TableRow>)}
             </TableBody>
           </Table>
@@ -269,7 +277,7 @@ export function BudgetReportsTab({ year }: { year: number }) {
           <Table size="small" aria-label="Five years per account">
             <TableHead><TableRow><TableCell>Fund</TableCell><TableCell>Account</TableCell>{(five.data?.years ?? []).map((y) => <TableCell key={y} align="right">FY {y} budget / used</TableCell>)}</TableRow></TableHead>
             <TableBody>
-              {(five.data?.rows ?? []).map((r, k) => <TableRow key={k}><TableCell>{r.fundCode}</TableCell><TableCell>{r.accountCode} {r.accountName}</TableCell>
+              {(five.data?.rows ?? []).map((r, k) => <TableRow key={k}><TableCell>{fundName(r.fundCode)}</TableCell><TableCell>{r.accountCode} {r.accountName}</TableCell>
                 {r.years.map((y) => <TableCell key={y.yearNo} align="right">{y.budget === null ? '—' : `${peso(y.budget)} / ${peso(y.utilized ?? 0)}`}</TableCell>)}</TableRow>)}
             </TableBody>
           </Table>
@@ -280,10 +288,12 @@ export function BudgetReportsTab({ year }: { year: number }) {
 }
 
 function UtilizationTable({ report, error, groups }: { report: UtilizationReport | undefined; error: unknown; groups: string[] }) {
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const cell = (r: UtilizationRow) => [
-    groups.includes('FUND') && <TableCell key="f">{r.fundCode}</TableCell>,
+    groups.includes('FUND') && <TableCell key="f">{fundName(r.fundCode)}</TableCell>,
     groups.includes('CLASS') && <TableCell key="c">{r.expenseClass}</TableCell>,
-    groups.includes('OFFICE') && <TableCell key="o">{r.orgUnitCode}</TableCell>,
+    groups.includes('OFFICE') && <TableCell key="o">{officeName(r.orgUnitCode)}</TableCell>,
     groups.includes('ACCOUNT') && <TableCell key="a">{r.accountCode} {r.accountName}</TableCell>,
   ]
   const nums = (r: UtilizationRow) => [r.annualBudget, r.periodBudget, r.periodObligations, r.periodUtilized, r.periodDisbursed, r.ytdUtilized, r.balance]
@@ -313,6 +323,8 @@ function UtilizationTable({ report, error, groups }: { report: UtilizationReport
 // --- APP ---
 
 export function AppTab({ year }: { year: number }) {
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const [fund, setFund] = useState('')
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
   const c = useQuery({ queryKey: ['app', year, fund], queryFn: () => api<AppComparison>(`/api/v1/procurement/app/comparison?year=${year}${fund ? `&fund=${fund}` : ''}`) })
@@ -321,10 +333,10 @@ export function AppTab({ year }: { year: number }) {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 150 }}>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 150 }}>
           <MenuItem value="">All</MenuItem>
           {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>The plan is uploaded under Imports (Annual procurement plan); actual procurement is what approved purchase orders of the year ordered.</Typography>
       </Stack>
       <ErrorAlert error={c.error} />
@@ -333,7 +345,7 @@ export function AppTab({ year }: { year: number }) {
         <TableBody>
           {rows.map((r, k) => (
             <TableRow key={k}>
-              <TableCell>{r.fundCode} · {r.orgUnitCode}</TableCell><TableCell>{r.itemCode} {r.description}</TableCell><TableCell>{[r.mode, r.schedule].filter(Boolean).join(' · ')}</TableCell>
+              <TableCell>{fundName(r.fundCode)} · {officeName(r.orgUnitCode)}</TableCell><TableCell>{r.itemCode} {r.description}</TableCell><TableCell>{[r.mode, r.schedule].filter(Boolean).join(' · ')}</TableCell>
               <TableCell align="right">{r.plannedQuantity ?? '—'}</TableCell><TableCell align="right">{r.plannedCost === null ? '—' : peso(r.plannedCost)}</TableCell>
               <TableCell align="right">{r.orderedQuantity}</TableCell><TableCell align="right">{peso(r.orderedAmount)}</TableCell><TableCell align="right">{peso(r.variance)}</TableCell>
               <TableCell><Chip size="small" label={r.status.replace(/_/g, ' ').toLowerCase()} color={color[r.status] ?? 'default'} /></TableCell>

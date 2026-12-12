@@ -40,6 +40,18 @@ class StatementLayoutTest {
     }
 
     @Test
+    void aTotalSubtractsALineGivenAsItsNegativeNumber() {
+        var lines = List.of(new Line(10, "Income", Kind.ACCOUNTS, List.of("4"), null, true),
+                new Line(20, "Expenses", Kind.ACCOUNTS, List.of("5"), null, false),
+                new Line(30, "Net income", Kind.TOTAL, null, List.of(10, -20), false));
+        var posted = List.of(new Posted("4-01", List.of("4-01", "4"), new BigDecimal("-1000")), new Posted("5-01", List.of("5-01", "5"), new BigDecimal("300")));
+        assertThat(StatementLayout.validate(lines)).isEmpty();
+        assertThat(StatementLayout.compute(lines, posted).lines().get(2).amount()).isEqualByComparingTo("700");
+        var zero = List.of(new Line(0, "Zero", Kind.ACCOUNTS, List.of("4"), null, false));
+        assertThat(StatementLayout.validate(zero)).extracting(DomainException.Violation::code).contains("LINE_NUMBER");
+    }
+
+    @Test
     void lineNumbersAscendAndLinesSayWhatTheyAdd() {
         var bad = List.of(new Line(20, "B", Kind.ACCOUNTS, List.of(), null, false), new Line(10, "A", Kind.HEADER, null, null, false));
         assertThat(StatementLayout.validate(bad)).extracting(DomainException.Violation::code).contains("ORDER", "NO_ACCOUNTS");

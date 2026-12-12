@@ -37,6 +37,30 @@ public final class AccountingDemoSupport {
                 new JournalService.LineInput(credit, "OPERATING", unit, text, null, a, null, null))))).id();
     }
 
+    /**
+     * An accrual draft whose reversal on {@code autoReverseOn} is posted under its approval (AUTO_POST) or sent for
+     * approval on the date (FOR_APPROVAL), TOR 4.7; its ID.
+     */
+    public UUID accrual(long accountant, LocalDate date, String text, UUID unit, String debit, String credit, String amount, LocalDate autoReverseOn,
+            String mode) {
+        var a = new BigDecimal(amount);
+        var journals = ctx.getBean(JournalService.class);
+        return Actors.as(accountant, () -> journals.create(new JournalService.JournalInput(date, date, false, text, autoReverseOn, List.of(
+                new JournalService.LineInput(debit, "OPERATING", unit, text, a, null, null, null),
+                new JournalService.LineInput(credit, "OPERATING", unit, text, null, a, null, null)), mode))).id();
+    }
+
+    /** Copies line items ({journal, line no}) of earlier journals into a new draft (TOR 4.5a); its ID. */
+    public UUID copyLines(long accountant, LocalDate date, String description, List<Object[]> lines) {
+        var refs = lines.stream().map(l -> new JournalService.LineRef((UUID) l[0], (Integer) l[1])).toList();
+        return Actors.as(accountant, () -> ctx.getBean(JournalService.class).copyLines(new JournalService.CopyLinesInput(null, refs, date, description))).id();
+    }
+
+    /** Runs the accrual auto-reversal job for {@code today} (TOR 4.7); the number handled. */
+    public int runAutoReversals(LocalDate today) {
+        return ctx.getBean(AutoReversalJob.class).run(today);
+    }
+
     public void submit(long accountant, UUID journal) {
         Actors.as(accountant, () -> ctx.getBean(JournalService.class).submit(journal));
     }
@@ -82,13 +106,22 @@ public final class AccountingDemoSupport {
             var p = periods.list().stream().filter(y -> y.yearNo() == date.getYear()).findFirst().orElseThrow().periods().stream()
                     .filter(v -> v.kind().equals("REGULAR") && !date.isBefore(v.startDate()) && !date.isAfter(v.endDate())).findFirst().orElseThrow();
             if (p.status().equals("OPEN")) {
-                periods.transition(p.id(), AccountingPeriod.Status.SOFT_CLOSED, reason);
+                periods.transition(p.id(), AccountingPeriod.Status.SOFT_CLOSED, reason, overrides(p.id(), AccountingPeriod.Status.SOFT_CLOSED, reason));
             }
             if (status.equals("HARD_CLOSED")) {
-                periods.transition(p.id(), AccountingPeriod.Status.HARD_CLOSED, reason);
+                periods.transition(p.id(), AccountingPeriod.Status.HARD_CLOSED, reason, overrides(p.id(), AccountingPeriod.Status.HARD_CLOSED, reason));
             }
             return p.id();
         });
+    }
+
+    /** An override reason for each closing-checklist item not met (TOR 5.2), as the period manager would state it. */
+    public java.util.Map<String, String> overrides(UUID period, AccountingPeriod.Status target, String reason) {
+        var out = new java.util.HashMap<String, String>();
+        ctx.getBean(PeriodCloseService.class).checklist(period, target).items().stream()
+                .filter(i -> i.required() && i.status().equals("FAIL") && i.overridable())
+                .forEach(i -> out.put(i.code(), "Closed with the item open: " + reason));
+        return out;
     }
 
     /** Asks for a hard-closed period to be reopened (waits for the controller's approval). */

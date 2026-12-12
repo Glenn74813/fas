@@ -1,0 +1,44 @@
+<!-- Sample template: the cashier's collections of one session and the cash count at closing, by bill and coin, against
+     the cash the cashier should hold (change fund plus undeposited cash). Pending PCSO confirmation of its format. -->
+<style>
+  .k { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; line-height: 1.25; }
+  .k table { width: 100%; border-collapse: collapse; font-size: inherit; }
+  .k .title { font-size: 14px; font-weight: bold; text-align: center; margin: 4px 0 6px; }
+  .k .copy { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 5px; }
+  .k .g td, .k .g th { border: 1px solid #000; padding: 3px 5px; }
+  .k .g th { background: #f2f2f2; }
+  .k .num { text-align: right; white-space: nowrap; }
+  .k .tot td { font-weight: bold; background: #f2f2f2; }
+  .k h4 { margin: 8px 0 3px; }
+  .k .sig td { border: none; text-align: center; padding: 24px 0 0; }
+  .k .sig .line { border-top: 1px solid #000; }
+</style>
+<div class="k">
+  <span class="copy">{{copyLabel}}</span>
+  <div class="title">CASHIER'S COLLECTIONS AND CASH COUNT</div>
+  <table class="g">
+    <tr><td>Cashier: <b>{{cashier}}</b></td><td>Date: <b>{{sessionDate}}</b></td><td>Status: {{status}}</td></tr>
+    <tr><td>Opened: {{openedAt}}</td><td>Closed: {{closedAt}}</td><td>Change fund: {{openingFloat}}</td></tr>
+  </table>
+  <h4>Receipts issued</h4>
+  <table class="g">
+    <tr><th>Receipt</th><th>Date</th><th>Payor</th><th>Cash</th><th>Check</th><th>Tendered</th><th>Change</th><th>Status</th></tr>
+    {{#receipts}}<tr><td>{{receiptNo}}</td><td>{{date}}</td><td>{{payor}}</td><td class="num">{{cash}}</td><td class="num">{{check}}</td><td class="num">{{tendered}}</td><td class="num">{{change}}</td><td>{{status}}</td></tr>{{/receipts}}
+    <tr class="tot"><td colspan="3">Collected</td><td class="num">{{cashCollected}}</td><td class="num">{{checkCollected}}</td><td colspan="3"></td></tr>
+  </table>
+  <h4>Cash count</h4>
+  <table class="g">
+    <tr><th>Denomination</th><th>Pieces</th><th>Amount</th></tr>
+    {{#counts}}<tr><td class="num">{{denomination}}</td><td class="num">{{pieces}}</td><td class="num">{{amount}}</td></tr>{{/counts}}
+    <tr class="tot"><td colspan="2">Cash counted</td><td class="num">{{countedCash}}</td></tr>
+    <tr><td colspan="2">Cash that should be on hand (change fund plus undeposited cash; {{cashDeposited}} already deposited)</td><td class="num">{{expectedCash}}</td></tr>
+    <tr><td colspan="2">{{varianceLabel}}</td><td class="num">{{variance}}</td></tr>
+    <tr><td colspan="3">Accounting: {{varianceAccounting}}</td></tr>
+    <tr><td colspan="2">Checks on hand ({{checkCount}})</td><td class="num">{{checksOnHand}}</td></tr>
+  </table>
+  <p>Explanation: {{explanation}}</p>
+  <table class="sig">
+    <tr><td style="width: 45%"><div class="line">{{cashier}}</div>Cashier</td><td></td><td style="width: 45%"><div class="line">&nbsp;</div>Counted in the presence of</td></tr>
+  </table>
+  <div style="font-size: 8px; margin-top: 6px">Printed by {{printedBy}} on {{printedAt}}</div>
+</div>

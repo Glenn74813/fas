@@ -60,10 +60,12 @@ final class SupplyPropertyDemo implements DemoArea {
         m.put("inv.ris", 10);
         m.put("inv.stock_document", 10);
         m.put("inv.physical_count", 5);
-        m.put("fa.asset", 30);
-        m.put("fa.accountability", 11);
+        m.put("fa.asset", 31);
+        m.put("fa.accountability", 12);
         m.put("fa.property_transfer", 10);
         m.put("fa.repair", 10);
+        m.put("fa.gate_pass", 6);
+        m.put("procurement.cnas", 3);
         m.put("fa.disposal", 10);
         m.put("fa.physical_count", 4);
         m.put("fa.lease", 10);
@@ -175,11 +177,17 @@ final class SupplyPropertyDemo implements DemoArea {
 
         // canvassed and awarded PRs, ordered from the lowest bidder of each line
         var orders = new ArrayList<UUID>();
+        var cnasNo = 0;
         for (var p : PURCHASES) {
             var items = p.lines().stream().map(l -> new ProcTestSupport.Item(o.ho(), SUPPLIES, l[0], null, null, l[1], l[2])).toList();
             var pr = proc.draftPr(ria, FUND, o.ho(), "SUPPLIES", p.purpose(), d.today().plusDays(p.neededInDays()), withNames(items));
             proc.submitPr(ria, pr);
             proc.approvePr(pr, lou);
+            if (cnasNo < 2) {
+                // common-use supplies: asked of PS-DBM first; the certificate that they are out of stock opens the canvass (RA 12009)
+                cnasNo++;
+                proc.cnas(ken, pr, "CNAS-" + year + "-DEMO" + cnasNo, d.today(), "APR-" + year + "-DEMO" + cnasNo, d.today(), "PS-DBM Depot Officer (demo)");
+            }
             var lines = proc.prLines(ken, pr);
             for (int i = 0; i < lines.size(); i++) {
                 var l = p.lines().get(i);
@@ -235,6 +243,7 @@ final class SupplyPropertyDemo implements DemoArea {
                 new ProcTestSupport.Item(o.ho(), SUPPLIES, null, "Bottled water, 500 ml, 24 per case (demo)", "case", "15", "260.00")));
         proc.submitPr(ria, pantry);
         proc.approvePr(pantry, lou);
+        proc.cnas(ken, pantry, "CNAS-" + year + "-DEMO3", d.today(), "APR-" + year + "-DEMO3", d.today(), "PS-DBM Depot Officer (demo)");
         var pantryLines = proc.prLines(ken, pantry);
         proc.quote(ken, pantryLines.get(0), office, "275.00", 3);
         proc.quote(ken, pantryLines.get(0), paper, "268.00", 5);
@@ -426,6 +435,8 @@ final class SupplyPropertyDemo implements DemoArea {
         var rico = ar.employee(wes, "EMP-1002", "Rico Dela Paz", o.fin(), null);
         var lara = ar.employee(wes, "EMP-1003", "Lara Mendoza", o.ops(), null);
         var tomas = ar.employee(wes, "EMP-1004", "Tomas Villanueva", o.ops(), null);
+        // a contract-of-service worker: not a plantilla employee, so the chair issued to them is covered by a letter of undertaking
+        var nina = ar.employee(wes, "COS-0001", "Nina Castillo", o.ops(), "Encoder (contract of service)", "CONTRACT_OF_SERVICE");
 
         java.util.function.BiFunction<Asset, UUID, UUID> register = (a, office) -> fa.approvedOpening(pat, ray, a.cls(), a.description(), null, a.serial(),
                 a.cost(), d.today().minusYears(a.years()).withDayOfMonth(1).plusDays(14), FUND, office, a.location());
@@ -457,6 +468,8 @@ final class SupplyPropertyDemo implements DemoArea {
         fa.accountability(pat, lara, daysAgo(d, 160), null, List.of(l1, l2), true);
         fa.accountability(pat, lara, daysAgo(d, 160), null, List.of(l3), true);
         fa.accountability(pat, tomas, daysAgo(d, 140), null, List.of(t1, t2), true);
+        var c1 = register.apply(new Asset("FURN", "Office chair, mesh back (demo)", "CH-D003", "6500.00", 1, "Operations office"), o.ops());
+        fa.accountability(pat, nina, daysAgo(d, 60), "Issued under a letter of undertaking (demo)", List.of(c1), true);
 
         // this year's depreciation, month by month, up to the month before last
         long carla = d.user("Carla Chief Accountant");
@@ -488,6 +501,21 @@ final class SupplyPropertyDemo implements DemoArea {
         }
         for (var i : List.of(1, 3, 4)) {
             fa.report(pat, old.get(i), "UNSERVICEABLE", "Found unserviceable on inspection; Inventory and Inspection Report of Unserviceable Property (demo)");
+        }
+
+        // gate passes: three back, two still out (one past its expected return) and one not coming back on the pass
+        record Pass(UUID asset, String carrier, String purpose, int outDaysAgo, Integer expectedIn, Integer backDaysAgo) {
+        }
+        for (var g : List.of(new Pass(minePpe.get(0), null, "Supplier site inspection", 30, 3, 28), new Pass(l2, "Lara Mendoza", "Coverage of a draw event", 25, 2, 24),
+                new Pass(minePpe.get(1), null, "Training at the regional office", 20, 5, 15),
+                new Pass(mineSemi.get(0), "Rico Dela Paz", "Field audit of a branch", 6, 10, null),
+                new Pass(minePpe.get(4), null, "Loaned for an off-site meeting", 12, 4, null),
+                new Pass(mineSemi.get(1), "Demo Upholstery Shop", "Reupholstery at the supplier's shop", 3, null, null))) {
+            var id = fa.gatePass(pat, g.asset(), daysAgo(d, g.outDaysAgo()), g.carrier(), g.purpose() + " (demo)",
+                    g.expectedIn() == null ? null : daysAgo(d, g.outDaysAgo()).plusDays(g.expectedIn()));
+            if (g.backDaysAgo() != null) {
+                fa.gatePassReturned(pat, id, daysAgo(d, g.backDaysAgo()));
+            }
         }
 
         // transfers and returns: seven approved, two waiting for Ray, one draft

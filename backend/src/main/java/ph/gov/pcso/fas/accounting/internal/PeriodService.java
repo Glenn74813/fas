@@ -48,6 +48,14 @@ class PeriodService {
     private final AuditTrail audit;
     private final JdbcClient jdbc;
 
+    /** The closing checklist, module closes and posting-date setting (TOR 5.2, 5.3). */
+    private PeriodCloseService closing;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void closing(PeriodCloseService closing) {
+        this.closing = closing;
+    }
+
     PeriodService(FiscalYearRepository years, AccountingPeriodRepository periods, PeriodReopenRepository reopens,
             ConfigLookup config, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock,
             AuditTrail audit, JdbcClient jdbc) {
@@ -63,12 +71,20 @@ class PeriodService {
         this.jdbc = jdbc;
     }
 
+    /**
+     * {@code purpose}: what an adjustment period is for (TOR 5.1), e.g. COA audit adjustments; {@code closedModules}: the
+     * names of the modules closed for the period while the ledger stays open (TOR 5.2).
+     */
     record PeriodView(UUID id, int yearNo, int periodNo, String kind, String name, LocalDate startDate,
-            LocalDate endDate, String status, boolean reopenPending) {
+            LocalDate endDate, String status, boolean reopenPending, String purpose, List<String> closedModules) {
     }
 
+    /**
+     * {@code closedAt}: when the closing entries were posted; {@code stage}: OPEN (months still open), CLOSING_ENTRIES_POSTED
+     * (closed, adjustment periods still take late and audit adjustments) or HARD_CLOSED (every period hard-closed).
+     */
     record YearView(UUID id, int yearNo, LocalDate startDate, LocalDate endDate, java.time.Instant closedAt,
-            List<PeriodView> periods) {
+            List<PeriodView> periods, String stage) {
     }
 
     @Transactional(readOnly = true)
@@ -108,8 +124,9 @@ class PeriodService {
         }
         var lastMonth = start.plusMonths(11);
         for (int a = 1; a <= adjustments; a++) {
-            periods.save(new AccountingPeriod(year.getId(), 12 + a, AccountingPeriod.Kind.ADJUSTMENT,
+            var adj = periods.save(new AccountingPeriod(year.getId(), 12 + a, AccountingPeriod.Kind.ADJUSTMENT,
                     "Adjustment " + a + " FY" + yearNo, lastMonth, end));
+            closing.setPurpose(adj.getId(), PeriodCloseService.defaultPurpose(a, adjustments));
         }
         var view = view(year);
         audit.record(AuditEntry.of("accounting", "period", "FISCAL_YEAR_CREATED").object("FiscalYear", yearNo)
@@ -133,9 +150,19 @@ class PeriodService {
         return n;
     }
 
-    /** Opens, soft-closes, re-opens a soft close, or hard-closes a period. */
+    /** Opens, soft-closes, re-opens a soft close, or hard-closes a period (closing checklist without overrides). */
     @Transactional
     public PeriodView transition(UUID periodId, AccountingPeriod.Status target, String reason) {
+        return transition(periodId, target, reason, java.util.Map.of());
+    }
+
+    /**
+     * As above; a soft or hard close first runs the closing checklist (TOR 5.2): every item not met needs an override
+     * reason in {@code overrides} (check code to reason) from someone holding {@value PeriodCloseService#OVERRIDE}, and
+     * the checklist as it stood is kept with the period.
+     */
+    @Transactional
+    public PeriodView transition(UUID periodId, AccountingPeriod.Status target, String reason, java.util.Map<String, String> overrides) {
         access.require(MANAGE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "A reason is required");
@@ -160,6 +187,9 @@ class PeriodService {
                 throw new Errors.RuleViolation("PENDING_JOURNALS", pending + " journal(s) dated in this period are still "
                         + "draft or awaiting approval; post, reject or cancel them first");
             }
+        }
+        if (target == AccountingPeriod.Status.SOFT_CLOSED || target == AccountingPeriod.Status.HARD_CLOSED) {
+            closing.enforce(p, target, overrides == null ? java.util.Map.of() : overrides, currentUser.requireId());
         }
         move(p, target, reason, currentUser.requireId());
         return periodView(p);
@@ -245,19 +275,45 @@ class PeriodService {
      * {@value #POST_SOFT_CLOSED} (G §9).
      */
     AccountingPeriod lockForPosting(LocalDate date, boolean adjustment, Journal.Type type, Long approverUserId) {
+        return lockForPosting(date, adjustment, type, approverUserId, null, null);
+    }
+
+    /**
+     * As above for a journal (TOR 5.1-5.3): once the year's closing entries are posted, only its adjustment periods that
+     * are not hard-closed accept entries (late and audit adjustments, which are closed again by a supplementary closing
+     * entry); an adjustment period takes only adjusting, audit-adjustment and closing entries, never a module's routine
+     * transactions; and a module closed for the period (soft close by module) cannot post to it, while general-ledger
+     * adjustments still can.
+     */
+    AccountingPeriod lockForPosting(Journal j, Long approverUserId) {
+        return lockForPosting(j.getPostingDate(), j.isAdjustment(), j.getType(), approverUserId, j.getSourceModule(), j.getEntryKind());
+    }
+
+    private AccountingPeriod lockForPosting(LocalDate date, boolean adjustment, Journal.Type type, Long approverUserId, String module,
+            String entryKind) {
         var p = target(date, adjustment).orElseThrow(() -> new Errors.RuleViolation("NO_PERIOD",
                 "No " + (adjustment ? "adjustment" : "accounting") + " period covers " + date + "; create the fiscal year first"));
         p = periods.lockById(p.getId()).orElseThrow();
         var year = years.findById(p.getFiscalYearId()).orElseThrow();
-        if (year.isClosed()) {
-            throw new Errors.RuleViolation("YEAR_CLOSED", "Fiscal year " + year.getYearNo() + " is closed; post in an open year");
+        if (year.isClosed() && p.getKind() == AccountingPeriod.Kind.REGULAR) {
+            throw new Errors.RuleViolation("YEAR_CLOSED", "Fiscal year " + year.getYearNo() + " is closed; post in an open year"
+                    + " (late and audit adjustments go to an adjustment period that is not hard-closed)");
+        }
+        var closingEntry = "CLOSING".equals(entryKind);
+        if (p.getKind() == AccountingPeriod.Kind.ADJUSTMENT && type == Journal.Type.SYSTEM && !closingEntry && !"ADJUSTING".equals(entryKind)) {
+            throw new Errors.RuleViolation("ADJUSTMENT_PERIOD_RESTRICTED", p.getName() + " takes only adjusting, audit-adjustment and closing "
+                    + "entries; a module's transactions post to the month they belong to");
         }
         switch (p.getStatus()) {
             case OPEN -> {
+                if (type == Journal.Type.SYSTEM && module != null && !closingEntry && closing.moduleClosed(p.getId(), module)) {
+                    throw new Errors.RuleViolation("PERIOD_MODULE_CLOSED", PeriodCloseService.moduleName(module) + " is closed for " + p.getName()
+                            + "; only general-ledger adjustments post to it");
+                }
                 return p;
             }
             case SOFT_CLOSED -> {
-                var manual = type == Journal.Type.MANUAL || type == Journal.Type.IMPORTED || type == Journal.Type.REVERSAL;
+                var manual = type == Journal.Type.MANUAL || type == Journal.Type.IMPORTED || type == Journal.Type.REVERSAL || closingEntry;
                 if (manual && approverUserId != null
                         && access.userCan(approverUserId, POST_SOFT_CLOSED, AccessGuard.Scope.ANY)) {
                     return p;
@@ -268,6 +324,83 @@ class PeriodService {
             default -> throw new Errors.RuleViolation("PERIOD_CLOSED", p.getName() + " is " + p.getStatus()
                     + "; postings are not accepted");
         }
+    }
+
+    /** A module posting moved out of a period that no longer accepts it (TOR 5.3). */
+    record Shift(LocalDate date, String reason) {
+    }
+
+    /**
+     * Where a module's document dated {@code date} posts when its month no longer accepts it (soft- or hard-closed,
+     * closed for the module, or its year's closing entries posted): with the approved setting
+     * {@value PeriodCloseService#CLOSED_PERIOD_KEY} = NEXT_OPEN_PERIOD, the first day of the first open month after it
+     * (the document date is kept); otherwise empty, and the posting is refused as before.
+     */
+    Optional<Shift> closedPeriodShift(LocalDate date, boolean adjustment, String module) {
+        if (date == null || adjustment || !closing.shiftsToNextOpenPeriod(date)) {
+            return Optional.empty();
+        }
+        var p = target(date, false).orElse(null);
+        if (p == null) {
+            return Optional.empty();
+        }
+        var why = refusal(p, module);
+        if (why == null) {
+            return Optional.empty();
+        }
+        return periods.findAll().stream()
+                .filter(q -> q.getKind() == AccountingPeriod.Kind.REGULAR && q.getStartDate().isAfter(p.getEndDate()))
+                .sorted(java.util.Comparator.comparing(AccountingPeriod::getStartDate))
+                .filter(q -> refusal(q, module) == null && q.getStatus() == AccountingPeriod.Status.OPEN)
+                .findFirst()
+                .map(q -> new Shift(q.getStartDate(), "Dated " + date + " in " + p.getName() + ", which is " + why + "; posted to " + q.getName()
+                        + " under the approved setting on postings dated in a closed period"));
+    }
+
+    /** Why a module's routine posting cannot go to a month, or null if it can. */
+    private String refusal(AccountingPeriod p, String module) {
+        if (years.findById(p.getFiscalYearId()).map(FiscalYear::isClosed).orElse(false)) {
+            return "in a closed fiscal year";
+        }
+        return switch (p.getStatus()) {
+            case SOFT_CLOSED -> "soft-closed";
+            case HARD_CLOSED -> "hard-closed";
+            case FUTURE -> "not open yet";
+            case OPEN -> module != null && closing.moduleClosed(p.getId(), module) ? "closed for " + PeriodCloseService.moduleName(module) : null;
+        };
+    }
+
+    /**
+     * Adds adjustment periods to a year that is not hard-closed, up to the number now approved in
+     * {@value #ADJUSTMENT_KEY} (TOR 5.1: the period count is a setting changed only with approval).
+     */
+    @Transactional
+    public YearView addAdjustmentPeriods(int yearNo, String reason) {
+        access.require(MANAGE);
+        if (reason == null || reason.isBlank()) {
+            throw new Errors.RuleViolation("REASON_REQUIRED", "A reason is required");
+        }
+        var year = years.findByYearNo(yearNo).orElseThrow(() -> new Errors.NotFound("Fiscal year " + yearNo));
+        var ps = periods.findByFiscalYearIdOrderByPeriodNoAsc(year.getId());
+        if (ps.stream().allMatch(p -> p.getStatus() == AccountingPeriod.Status.HARD_CLOSED)) {
+            throw new Errors.Conflict("YEAR_HARD_CLOSED", "Fiscal year " + yearNo + " is hard-closed");
+        }
+        var have = (int) ps.stream().filter(p -> p.getKind() == AccountingPeriod.Kind.ADJUSTMENT).count();
+        var approved = adjustmentPeriods(clock.today());
+        if (approved <= have) {
+            throw new Errors.RuleViolation("NO_MORE_PERIODS", "FY " + yearNo + " already has " + have + " adjustment periods, the number approved ("
+                    + approved + "); have a larger number approved first");
+        }
+        var lastMonth = year.getStartDate().plusMonths(11);
+        for (int a = have + 1; a <= approved; a++) {
+            var adj = periods.save(new AccountingPeriod(year.getId(), 12 + a, AccountingPeriod.Kind.ADJUSTMENT,
+                    "Adjustment " + a + " FY" + yearNo, lastMonth, year.getEndDate()));
+            closing.setPurpose(adj.getId(), PeriodCloseService.defaultPurpose(a, approved));
+        }
+        var view = view(year);
+        audit.record(AuditEntry.of("accounting", "period", "ADJUSTMENT_PERIODS_ADDED").object("FiscalYear", yearNo)
+                .reason(reason).before(have).after(approved).build());
+        return view;
     }
 
     Optional<FiscalYear> year(int yearNo) {
@@ -289,7 +422,9 @@ class PeriodService {
     private YearView view(FiscalYear y) {
         var ps = new ArrayList<PeriodView>();
         periods.findByFiscalYearIdOrderByPeriodNoAsc(y.getId()).forEach(p -> ps.add(periodView(p, y)));
-        return new YearView(y.getPublicId(), y.getYearNo(), y.getStartDate(), y.getEndDate(), y.getClosedAt(), ps);
+        var stage = ps.stream().allMatch(p -> "HARD_CLOSED".equals(p.status())) ? "HARD_CLOSED"
+                : y.isClosed() ? "CLOSING_ENTRIES_POSTED" : "OPEN";
+        return new YearView(y.getPublicId(), y.getYearNo(), y.getStartDate(), y.getEndDate(), y.getClosedAt(), ps, stage);
     }
 
     PeriodView periodView(AccountingPeriod p) {
@@ -299,6 +434,7 @@ class PeriodService {
     private PeriodView periodView(AccountingPeriod p, FiscalYear y) {
         return new PeriodView(p.getPublicId(), y.getYearNo(), p.getPeriodNo(), p.getKind().name(), p.getName(),
                 p.getStartDate(), p.getEndDate(), p.getStatus().name(),
-                reopens.existsByPeriodIdAndStatus(p.getId(), PeriodReopenRequest.Status.PENDING_APPROVAL));
+                reopens.existsByPeriodIdAndStatus(p.getId(), PeriodReopenRequest.Status.PENDING_APPROVAL), closing.purpose(p.getId()),
+                closing.closedModuleNames(p.getId()));
     }
 }

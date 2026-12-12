@@ -46,6 +46,11 @@ public final class ArDemoSupport {
         this.employees = ctx.getBean(EmployeeAdvanceService.class);
     }
 
+    /** The agent as the agent master upload template has it (TOR 1.19: the base of an update with before values). */
+    public java.util.Map<String, String> agentFileValues(org.springframework.context.ApplicationContext ctx, String code) {
+        return ctx.getBean(AgentService.class).templateValues(code).orElseThrow();
+    }
+
     private UUID agent(String code) {
         return jdbc.sql("SELECT public_id FROM ar.agent WHERE agency_code = :c").param("c", code).query(UUID.class).single();
     }
@@ -103,7 +108,7 @@ public final class ArDemoSupport {
     /** An active employee debtor at the office; {@code payee} is the supplier-master record that is paid (null: none yet). */
     public UUID employee(long actor, String no, String name, UUID orgUnit, String position, String email, UUID payee) {
         return Actors.as(actor, () -> employees.saveEmployee(null, new EmployeeAdvanceService.EmployeeInput(no, name, orgUnit, position, email, payee, null,
-                null))).id();
+                null, null))).id();
     }
 
     /** Requests a cash advance in the OPERATING fund; its voucher goes for approval. */

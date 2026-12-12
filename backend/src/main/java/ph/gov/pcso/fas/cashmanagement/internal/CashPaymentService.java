@@ -172,6 +172,11 @@ class CashPaymentService {
         if (day.isAfter(clock.today())) {
             throw new Errors.RuleViolation("INVALID_DATE", "Cash cannot be paid out on a future date");
         }
+        if (dv.foreign()) {
+            throw new Errors.RuleViolation("FOREIGN_CURRENCY_VOUCHER", "Voucher " + dv.dvNo() + " is payable in " + dv.currency()
+                    + "; cash on hand is in pesos, so pay it by check or transfer from a bank account, where the settlement rate and the "
+                    + "exchange difference are recorded");
+        }
         var cash = rules.account(EVENT, "CASH", dv.fundCode(), null, day);
         var onHand = ledger.bookBalance(cash, dv.fundCode());
         if (onHand.compareTo(dv.netAmount()) < 0) {
@@ -185,7 +190,8 @@ class CashPaymentService {
         var posted = posting.post(new PostingApi.PostingRequest(CollectionService.MODULE, "CASH_PAYMENT", dv.dvNo(), "PAID", "cash-payment:" + dv.publicId(),
                 day, clock.today(), false, text, List.of(
                         new PostingApi.Line(dv.payableAccount(), dv.fundCode(), unit, dv.netAmount(), null, text, "SUPPLIER", dv.supplierCode()),
-                        new PostingApi.Line(cash, dv.fundCode(), unit, null, dv.netAmount(), text, null, null))));
+                        new PostingApi.Line(cash, dv.fundCode(), unit, null, dv.netAmount(), text, null, null)))
+                .approvedBy(currentUser.requireId(), clock.now(), dv.approvedBy(), dv.approvedAt()));
         var p = payments.save(new CashPayment(dv, day, receivedBy.trim(), cash, posted.journalId(), currentUser.requireId(), clock.now()));
         vouchers.released(dv.publicId(), day, ref);
         audit.record(AuditEntry.of(CollectionService.MODULE, "cash-payments", "DV_PAID_IN_CASH").object("DisbursementVoucher", dv.dvNo())

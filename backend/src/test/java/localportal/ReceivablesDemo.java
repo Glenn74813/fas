@@ -54,6 +54,15 @@ final class ReceivablesDemo implements DemoArea {
         {"DEMO_3D", "Demo 3D", "DIGIT", "0.60", "0.25"}, {"DEMO_4D", "Demo 4D", "DIGIT", "0.60", "0.25"},
         {"DEMO_6D", "Demo 6D", "DIGIT", "0.60", "0.25"}};
 
+    /** Increment 102 (CL-011): the other product lines, with ratios only (no sales); and the authority shown with each product line's ratios. */
+    private static final String[][] OTHER_GAMES = {
+        {"DEMO_STL", "Demo Small Town Lottery", "STL", "0.50", "0.30"}, {"DEMO_INSTANT", "Demo Instant Tickets", "INSTANT", "0.50", "0.35"}};
+    private static final java.util.Map<String, String> RATIO_BASIS = java.util.Map.of(
+            "LOTTO", "RA 1169 Sec. 6 as amended by BP 42: prize 55%, charity 30%, operating 15% (printing cost 3% within it) (demo)",
+            "DIGIT", "PCSO Board resolution for digit games: prize 60%, charity 25%, operating 15% (variation of RA 1169 Sec. 6) (demo)",
+            "STL", "2020 STL Revised IRR and the Board's STL resolution: prize 50%, charity 30%, operating 20% (demo)",
+            "INSTANT", "PCSO Board resolution for instant tickets: prize 50%, charity 35%, operating 15% (demo)");
+
     private DemoContext d;
     private LocalDate today;
     private WorkflowFixtures wf;
@@ -108,15 +117,16 @@ final class ReceivablesDemo implements DemoArea {
         var rev = new RevDemoSupport(d.ctx());
         var rules = new StringBuilder("[{\"game\":\"DEMO_LOTTO\",\"rounding\":\"HALF_UP\",\"deductionsBorneBy\":\"OPERATING/OPERATING\",\"shares\":["
                 + "{\"fund\":\"PRIZE\",\"category\":\"PRIZE\",\"rate\":0.50},{\"fund\":\"CHARITY\",\"category\":\"CHARITY\",\"rate\":0.35},"
-                + "{\"fund\":\"OPERATING\",\"category\":\"OPERATING\",\"rate\":0.12},{\"fund\":\"OPERATING\",\"category\":\"PRINTING_COST\",\"rate\":0.03}]}");
-        for (var g : GAMES) {
+                + "{\"fund\":\"OPERATING\",\"category\":\"OPERATING\",\"rate\":0.12},{\"fund\":\"OPERATING\",\"category\":\"PRINTING_COST\",\"rate\":0.03}],"
+                + "\"basis\":\"RA 1169 Sec. 6 as amended by BP 42, corrected by the Board for this game: prize 50%, charity 35%, operating 15% (demo)\"}");
+        for (var g : java.util.stream.Stream.concat(java.util.Arrays.stream(GAMES), java.util.Arrays.stream(OTHER_GAMES)).toList()) {
             rev.game(d.user(VIC), g[0], g[1], g[2]);
             var operating = BigDecimal.ONE.subtract(new BigDecimal(g[3])).subtract(new BigDecimal(g[4])).subtract(new BigDecimal("0.03"));
             rules.append(",{\"game\":\"").append(g[0]).append("\",\"rounding\":\"HALF_UP\",\"deductionsBorneBy\":\"OPERATING/OPERATING\",\"shares\":[")
                     .append("{\"fund\":\"PRIZE\",\"category\":\"PRIZE\",\"rate\":").append(g[3]).append("},")
                     .append("{\"fund\":\"CHARITY\",\"category\":\"CHARITY\",\"rate\":").append(g[4]).append("},")
                     .append("{\"fund\":\"OPERATING\",\"category\":\"OPERATING\",\"rate\":").append(operating.toPlainString()).append("},")
-                    .append("{\"fund\":\"OPERATING\",\"category\":\"PRINTING_COST\",\"rate\":0.03}]}");
+                    .append("{\"fund\":\"OPERATING\",\"category\":\"PRINTING_COST\",\"rate\":0.03}],\"basis\":\"").append(RATIO_BASIS.get(g[2])).append("\"}");
         }
         rules.append("]");
         // the new games' ratios start today; yesterday keeps the corrected DEMO_LOTTO ratios the recalculation test previews
@@ -471,7 +481,7 @@ final class ReceivablesDemo implements DemoArea {
                 Map.entry("ar.agent", 12), Map.entry("ar.employee", 12), Map.entry("ar.receivable", 60), Map.entry("ar.remittance", 11),
                 Map.entry("ar.write_off", 4), Map.entry("ar.fee_charge", 5), Map.entry("ar.letter", 10), Map.entry("ar.letter_batch", 4),
                 Map.entry("ar.collection_case", 10), Map.entry("ar.cash_advance", 13), Map.entry("ar.liquidation", 11),
-                Map.entry("rev.game", 10), Map.entry("rev.sales_line", 30), Map.entry("rev.prize", 12),
+                Map.entry("rev.game", 12), Map.entry("rev.sales_line", 30), Map.entry("rev.prize", 12),
                 Map.entry("bill.customer", 11), Map.entry("bill.billing_statement", 15), Map.entry("bill.recurring_bill", 10),
                 Map.entry("bill.e_document", 10), Map.entry("bill.payment", 10));
     }

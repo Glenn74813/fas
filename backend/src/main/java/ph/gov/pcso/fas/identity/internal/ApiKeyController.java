@@ -55,7 +55,7 @@ class ApiKeyController {
     }
 
     @PostMapping("/keys/{keyId}/revoke")
-    public ApiKeyService.KeyView revoke(@PathVariable UUID keyId, @Valid @RequestBody Reason body) {
+    public ApiKeyService.ApiKeyView revoke(@PathVariable UUID keyId, @Valid @RequestBody Reason body) {
         return service.revoke(keyId, body.reason());
     }
 }

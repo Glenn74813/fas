@@ -377,6 +377,8 @@ class BudgetProposalService {
                 continue;
             }
             alreadyBudgeted(in.yearNo(), kind, k.fundCode(), l.orgUnitId(), account.code()).ifPresent(m -> p.add(v(f, "ALREADY_BUDGETED", n + m)));
+            budget.userRules(in.yearNo(), kind, "PROPOSAL", k.fundCode(), l.orgUnitId(), null, account.code(), l.annualAmount())
+                    .forEach(m -> p.add(v(f, "USER_RULE", n + m)));
             var phasing = l.phasing() == null ? "EVEN" : l.phasing().trim().toUpperCase(Locale.ROOT);
             var months = l.months() == null ? List.<BigDecimal>of() : l.months();
             BigDecimal annual = l.annualAmount();

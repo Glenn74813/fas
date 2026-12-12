@@ -57,7 +57,7 @@ class PropertyDataset implements AdHocDataset {
 
     @Override
     public List<Field> fields() {
-        return List.of(
+        var out = new java.util.ArrayList<Field>(List.of(
                 Field.date("acquisitionDate", "Acquisition date", "a.acquisition_date"),
                 Field.text("propertyNo", "Property number", "a.property_no"),
                 Field.text("description", "Description", "a.description"),
@@ -78,7 +78,9 @@ class PropertyDataset implements AdHocDataset {
                 Field.amount("cost", "Acquisition cost", "a.acquisition_cost"),
                 Field.amount("accumulatedDepreciation", "Accumulated depreciation", "a.accumulated_depreciation"),
                 Field.amount("impairment", "Accumulated impairment", "a.accumulated_impairment"),
-                Field.amount("bookValue", "Book value", "a.acquisition_cost - a.accumulated_depreciation - a.accumulated_impairment"));
+                Field.amount("bookValue", "Book value", "a.acquisition_cost - a.accumulated_depreciation - a.accumulated_impairment")));
+        out.addAll(AdHocDataset.dimensionFields("u"));
+        return out;
     }
 
     @Override

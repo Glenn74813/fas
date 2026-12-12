@@ -547,23 +547,24 @@ final class TreasuryPayablesDemo implements DemoArea {
         var bank = banks.get("HO-SAV-01");
         var interest = new java.math.BigDecimal("333.34");
         var balance = new java.math.BigDecimal("2000000.00");
-        var csv = new StringBuilder("bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance\n");
-        csv.append("HO-SAV-01,").append(on(1, 2)).append(",SAV-0102,Balance brought forward (demo),,,2000000.00,2000000.00\n");
+        var csv = new StringBuilder("bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance,opening_balance,closing_balance\n");
+        csv.append("HO-SAV-01,").append(on(1, 2)).append(",SAV-0102,Balance brought forward (demo),,,2000000.00,2000000.00,0.00,%CLOSING%\n");
         var year = d.today().getYear();
         for (int m = 1; m <= months; m++) {
             var end = LocalDate.of(year, m, 1).withDayOfMonth(LocalDate.of(year, m, 1).lengthOfMonth());
             balance = balance.add(interest);
             csv.append("HO-SAV-01,").append(end).append(",SAV-INT-").append(String.format("%02d", m)).append(",Interest earned net of tax (demo),,,")
-                    .append(interest).append(',').append(balance).append('\n');
+                    .append(interest).append(',').append(balance).append(",,\n");
             if (m == months) {
                 balance = balance.subtract(new java.math.BigDecimal("150.00"));
                 csv.append("HO-SAV-01,").append(end).append(",SAV-SC-").append(String.format("%02d", m)).append(",Service charge (demo),,150.00,,")
-                        .append(balance).append('\n');
+                        .append(balance).append(",,\n");
             } else {
                 d.post(CARLA, "DEMO-SAV-INT-" + m, end, "Interest on HO-SAV-01, net of tax (demo)", "10105060", "40202210", interest.toPlainString());
             }
         }
-        d.upload(TESS, NOEL, "BANK_STATEMENT", "IMPORT_BANK_STATEMENT", "demo-statement-ho-sav-01.csv", csv.toString());
+        d.upload(TESS, NOEL, "BANK_STATEMENT", "IMPORT_BANK_STATEMENT", "demo-statement-ho-sav-01.csv",
+                csv.toString().replace("%CLOSING%", balance.toPlainString()));
         var recon = new ReconDemoSupport(d.ctx());
         long tess = d.user(TESS);
         recon.booked(tess, bank, "SAV-0102", "Opening balance journal DEMO-SAV-OPEN");

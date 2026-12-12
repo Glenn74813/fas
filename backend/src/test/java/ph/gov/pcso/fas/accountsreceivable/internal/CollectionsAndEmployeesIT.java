@@ -190,7 +190,7 @@ class CollectionsAndEmployeesIT extends ArItBase {
         var payee = new SupplierFixtures(ctx).supplier(supplierAdmin, supplierApprover, "EP" + sfx, "Employee payee " + sfx,
                 "8" + String.format("%08d", Long.parseLong(sfx)) + "00000", null, "2V-ARIT");
         var emp = Actors.as(arAcct, () -> advances.saveEmployee(null, new EmployeeAdvanceService.EmployeeInput("E" + sfx, "Synthetic Employee " + sfx,
-                branch, "Field officer", null, payee, null, null)));
+                branch, "Field officer", null, payee, null, null, null)));
         budgetFor("5E-ARIT", "10000.00");
         var bankGl = "1K-ARIT";
         new ph.gov.pcso.fas.cashmanagement.internal.CashFixtures(ctx).bankAccount(treasuryOfficer, treasurer, "DB" + sfx, "Synthetic Bank", "73" + sfx,

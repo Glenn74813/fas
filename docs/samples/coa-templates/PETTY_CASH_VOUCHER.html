@@ -1,4 +1,18 @@
 <!-- Sample template. The printed page is this report's Excel layout (its form, in docs/samples/coa-excel), filled with the
-     document's data, so it is an exact copy of the form. It is approved with the layout under Document templates. -->
+     document's data, so it is an exact copy of the form. It is approved with the layout under Document templates.
+     Below the form: the receipts matched to the voucher by its PCV number (TOR 17.1) and, for a cash advance, its
+     liquidation. The COA form has no receipts table; this schedule is our own layout, marked PLACEHOLDER (CL-115). -->
 <div style="text-align:right;font:7pt Arial,sans-serif;margin:0 0 2pt">{{copyLabel}}</div>
 {{form}}
+<div style="font:8pt Arial,sans-serif;margin-top:6pt">
+  <div style="font-weight:bold;margin-bottom:2pt">Receipts matched to PCV No. {{pcvNo}} · {{kind}}</div>
+  {{#hasReceipts}}
+  <table style="width:100%;border-collapse:collapse" border="1" cellpadding="2">
+    <tr style="background:#f2f2f2"><th>Receipt</th><th>No.</th><th>Date</th><th>Supplier / TIN</th><th>Particulars</th><th>Account</th><th style="text-align:right">Amount</th></tr>
+    {{#receipts}}<tr><td>{{receiptType}}</td><td>{{receiptNo}}</td><td>{{expenseDate}}</td><td>{{supplierName}} {{supplierTin}}</td><td>{{particulars}}</td><td>{{accountCode}}</td><td style="text-align:right">{{amount}}</td></tr>{{/receipts}}
+    <tr><td colspan="6" style="font-weight:bold">Total of receipts</td><td style="text-align:right;font-weight:bold">{{receiptsTotal}}</td></tr>
+  </table>
+  {{/hasReceipts}}
+  {{#isLiquidated}}<div style="margin-top:2pt">Liquidated on {{liquidatedOn}}.{{#hasRefund}} Unspent cash returned to the fund: {{refundAmount}}.{{/hasRefund}}{{#hasAdditional}} Spent above the advance, paid from the fund: {{additionalAmount}}.{{/hasAdditional}}</div>{{/isLiquidated}}
+  {{#toLiquidate}}<div style="margin-top:2pt">Cash advance of {{amount}} to be liquidated with receipts.</div>{{/toLiquidate}}
+</div>

@@ -3,6 +3,17 @@
 
 # Backend
 backend/target/
+backend/target-ide/
+backend/target-check/
+backend/target-check2/
+backend/target-check3/
+backend/target-check4/
+backend/target-check5/
+backend/target-check6/
+backend/target-check7/
+backend/target-check8/
+backend/target-check*/
+backend/target-*/
 backend/data/
 data/
 backend/.mvn/wrapper/maven-wrapper.jar
@@ -24,3 +35,12 @@ frontend/test-results/
 .idea/
 .vscode/
 *.iml
+
+# Cloudflare demo (cloudflare/README.md): wrangler state, build output, secrets and logs
+.wrangler/
+cloudflare/pages/dist/
+cloudflare/**/.wrangler/
+.local/
+
+# Bid statement intermediates (screenshots and HTML; the PDF in docs/bid is the deliverable)
+docs/bid/build/

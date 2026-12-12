@@ -152,6 +152,22 @@ commitment is reversed, the PR quantity is cancelled and the PO number is voided
 > **Note:** If goods are delivered while the request is waiting, the approval is refused: "Goods were delivered on
 > PO … meanwhile".
 
+### Record a CNAS from PS-DBM
+
+Common-use supplies are asked of the Procurement Service - DBM first, by Agency Procurement Request (APR). When PS-DBM
+cannot supply them, it issues a Certificate of Non-Availability of Stock (CNAS), and PCSO can buy them through another
+mode of procurement.
+
+1. Open **CNAS (PS-DBM)** and choose **Record a CNAS**.
+2. Choose the **Purchase request (approved)**. Type the **CNAS no.**, **CNAS date**, **APR no.** and **APR date** as
+   PS-DBM wrote them, and **Certified by (PS-DBM officer)**.
+3. Tick the items the certificate covers. Change **Quantity not available** only if PS-DBM certified fewer than
+   requested, and the **Remarks** if it wrote something other than "Not available".
+4. Choose **Record**. **Print** on the line prints PCSO's file copy.
+
+The certificate is refused for a PR that is not approved, for a CNAS number already recorded, for a date before the
+APR, and for a quantity above the PR's.
+
 ### Use a framework agreement
 
 A framework agreement fixes a supplier's prices for a period, up to a ceiling. Once it is approved, approved PR
@@ -605,6 +621,20 @@ To report an item lost, stolen, damaged, destroyed, unserviceable or for repair,
 the status, state what happened and the report it is based on, and choose **Record**. Lost or destroyed property
 stays on its custodian's accountability until it is disposed.
 
+### Take property out on a gate pass
+
+1. On the property card, choose **Gate pass**. Only property in storage or issued can go out.
+2. Give the **Released** date and the **Purpose**. Under **Carried out by**, give who takes it out, or leave it blank
+   for its accountable officer. Give **Expected back**, or leave it blank if the item does not come back on this pass.
+   Choose **Issue gate pass**.
+3. When the item is back, open **Gate passes** and choose **Returned** on the line. Give the date and choose
+   **Record**.
+
+The item stays with its accountable officer and keeps its status. Its property card shows it going out and coming
+back. An item can be on only one open gate pass: "… is already out on a gate pass". **Gate passes** lists the passes
+of a period, filtered by **Status**, and marks a pass still out after its expected return as **Overdue**. **Print a
+COA report** at the top of the tab prints **Gate passes issued**.
+
 ### Count property
 
 1. Open **Physical counts** and choose **Start a count**.
@@ -664,6 +694,9 @@ At the top of the **Reports** tab, **Print a COA report** prints, in its approve
 - the **Lapsing schedule** (schedule of depreciation, by class with subtotals) and the **Asset master list**, as of
   a date;
 - the **Property inventory form** of one **Accountable officer**;
+- the **Letter of undertaking (contract of service / job order)** of one **Worker**: the property issued to a worker
+  who is not a plantilla employee, for them to sign. Only workers whose **Employment** is contract of service or job
+  order are listed (chapter 5, **Employees tab**);
 - for a period: **PARs issued**, **ICSs issued**, **Property card transactions**, **Transfers of accountability**,
   **Unserviceable property inspected and disposed**, **Lost, stolen, damaged or destroyed property** and
   **Physical counts of property**.

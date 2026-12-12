@@ -172,6 +172,12 @@ class SupportingDocumentService implements SupportingDocumentsApi {
         return documents.findByOwnerTypeAndOwnerRefOrderByUploadedAtAsc(ownerType, ownerRef).stream().map(SupportingDocument::getDocumentKind)
                 .collect(Collectors.toCollection(() -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)));
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int count(String ownerType, String ownerRef) {
+        return documents.findByOwnerTypeAndOwnerRefOrderByUploadedAtAsc(ownerType, ownerRef).size();
+    }
 }
 
 @RestController

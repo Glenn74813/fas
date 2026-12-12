@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import ph.gov.pcso.fas.accounting.PostingApi;
 import ph.gov.pcso.fas.accounting.internal.AccountingFixtures;
 import ph.gov.pcso.fas.accountspayable.internal.ApTestSupport;
+import ph.gov.pcso.fas.accountspayable.internal.ForeignVoucherSupport;
 import ph.gov.pcso.fas.cashmanagement.internal.CashFixtures;
 import ph.gov.pcso.fas.identity.internal.IdentityFixtures;
 import ph.gov.pcso.fas.imports.internal.ImportTestSupport;
@@ -220,6 +221,11 @@ class PayablesAndChecksIT extends SqlServerIntegrationTest {
         var check = Actors.as(preparer, () -> checks.prepare(dv, bank, today));
         assertThat(check.checkNo()).isEqualTo("000001");
         assertThat(gl(apControl)).isEqualByComparingTo("0");
+        // Increment 150: the printed check carries its number as a barcode, and the scan field finds the check
+        assertThat(Actors.as(treasurer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "CHECK", check.id().toString(), java.util.Map.of())))
+                .contains("alt=\"Barcode of the check number\"").contains("data:image/png;base64,");
+        assertThat(ph.gov.pcso.fas.accountspayable.internal.ApScanTestSupport.links(ctx, treasurer, check.checkNo()))
+                .contains("/checks?tab=life-cycle&check=" + check.id());
         assertThat(gl(bankGl)).isEqualByComparingTo("38900");
 
         new IdentityFixtures(ctx).activeGrant(preparer, "CHECK_SIGNATORY_1");
@@ -435,6 +441,93 @@ class PayablesAndChecksIT extends SqlServerIntegrationTest {
         assertThat(items).noneSatisfy(i -> assertThat(i).contains("|" + dvNo + "|"));
     }
 
+    /** A test currency of its own with an approved rate of 50.00 today, and its realized-difference rules (TOR 1.14). */
+    private String[] testCurrency(AccountingFixtures acct) {
+        var n = System.nanoTime();
+        var code = "P" + (char) ('A' + n % 26) + (char) ('A' + (n / 26) % 26);
+        while (jdbc.sql("SELECT COUNT(*) FROM acct.currency WHERE code = :c").param("c", code).query(Long.class).single() > 0) {
+            n++;
+            code = "P" + (char) ('A' + n % 26) + (char) ('A' + (n / 26) % 26);
+        }
+        var accountant = user(new IdentityFixtures(ctx), "Accountant", "ACCOUNTANT");
+        acct.currency(accountant, code, "Test dollar", 2);
+        acct.rate(accountant, chief, code, today, "50.00", "Reference rate (test)");
+        var gain = acct.account(controller, "4G" + sfx, "INCOME", null, true, false, null);
+        var loss = acct.account(controller, "5L" + sfx, "EXPENSE", null, true, false, null);
+        acct.rule(chief, controller, "FX_REALIZED", "GAIN", "OPERATING", code, gain);
+        acct.rule(chief, controller, "FX_REALIZED", "LOSS", "OPERATING", code, loss);
+        // revaluation rules too, so a later fund-wide revaluation by another test can revalue this currency
+        acct.rule(chief, controller, "FX_REVALUATION", "UNREALIZED_GAIN", "OPERATING", code, gain);
+        acct.rule(chief, controller, "FX_REVALUATION", "UNREALIZED_LOSS", "OPERATING", code, loss);
+        return new String[] {code, gain, loss};
+    }
+
+    @Test
+    void aForeignCurrencyVoucherIsBookedAtTheApprovedRateAndItsCheckPostsTheRealizedDifference() {
+        var acct = new AccountingFixtures(ctx);
+        var t = testCurrency(acct);
+        var cur = t[0];
+        fundBank("100000.00");
+        var vouchers = new ForeignVoucherSupport(ctx);
+        // an own rate without a reason is refused
+        assertThatThrownBy(() -> vouchers.draft(clerk, "OPERATING", unit, supplier, today, "Software " + sfx, "FX-" + sfx, expense, cur, "112.00", "51.00", " "))
+                .isInstanceOf(Errors.RuleViolation.class).satisfies(e -> assertThat(((ph.gov.pcso.fas.shared.error.DomainException) e).violations())
+                        .anySatisfy(x -> assertThat(x.code()).isEqualTo("RATE_OVERRIDE_REASON")));
+        // 112.00 at 50.00 = 5,600.00; 1% withheld on 5,000.00 = 50.00 (kept in pesos); net 5,550.00 = 111.00 in the currency
+        var dv = vouchers.draft(clerk, "OPERATING", unit, supplier, today, "Software " + sfx, "FX-" + sfx, expense, cur, "112.00", null, null);
+        ap.submit(clerk, dv, null);
+        new WorkflowFixtures(ctx).approve("AP_DV", dv, chief);
+        var v = vouchers.get(clerk, dv);
+        assertThat(v.currency()).isEqualTo(cur);
+        assertThat(v.rate()).isEqualByComparingTo("50.00");
+        assertThat(v.gross()).isEqualByComparingTo("5600.00");
+        assertThat(v.net()).isEqualByComparingTo("5550.00");
+        assertThat(v.fcGross()).isEqualByComparingTo("112.00");
+        assertThat(v.fcNet()).isEqualByComparingTo("111.00");
+        assertThat(gl(apControl)).isEqualByComparingTo("-5550.00");
+        assertThat(budgetStage("actual")).isEqualByComparingTo("5600");
+        assertThat(foreign(apControl, cur)).isEqualByComparingTo("-111.00");
+
+        // paid from a peso account at the bank's rate of 51.00 (with its reason): 5,661.00 out of the bank, a loss of 111.00
+        var drawn = new ForeignCheckSupport(ctx).prepare(preparer, dv, bank, today, "51.00", "Bank's selling rate on the day (test)");
+        assertThat(drawn.amount()).isEqualByComparingTo("5661.00");
+        assertThat(drawn.foreignAmount()).isEqualByComparingTo("111.00");
+        assertThat(drawn.realizedFx()).isEqualByComparingTo("-111.00");
+        assertThat(gl(apControl)).isEqualByComparingTo("0");
+        assertThat(foreign(apControl, cur)).isEqualByComparingTo("0");
+        assertThat(gl(t[2])).isEqualByComparingTo("111.00");
+        assertThat(gl(bankGl)).isEqualByComparingTo("94339.00");
+
+        // a bank account in the currency, funded with 1,000.00: it pays vouchers in that currency only
+        var fxGl = acct.account(controller, "1F" + sfx, "ASSET", null, true, false, null);
+        new CashFixtures(ctx).bankAccount(treasuryOfficer, treasurer, "BF" + sfx, "Synthetic Bank", "78" + sfx, "OPERATING", unit, fxGl, cur);
+        var fxBank = jdbc.sql("SELECT public_id FROM cash.bank_account WHERE code = :c").param("c", "BF" + sfx).query(UUID.class).single();
+        Actors.as(preparer, () -> checks.registerBooklet(fxBank, 1, 50, 6));
+        Actors.as(chief, () -> tx.execute(s -> posting.post(new PostingApi.PostingRequest("test", "FUNDING", "FX" + sfx, "IN", null, today, today, false,
+                "Funding in " + cur, List.of(new PostingApi.Line(fxGl, "OPERATING", unit, new BigDecimal("50000.00"), null, null, null, null,
+                        new PostingApi.Foreign(cur, new BigDecimal("1000.00"), BigDecimal.ZERO, new BigDecimal("50"))),
+                        new PostingApi.Line(equity, "OPERATING", unit, null, new BigDecimal("50000.00"), null, null, null))))));
+        var peso = approvedVoucher("1120.00");
+        assertThatThrownBy(() -> Actors.as(preparer, () -> checks.prepare(peso, fxBank, today))).isInstanceOf(Errors.RuleViolation.class)
+                .hasFieldOrPropertyWithValue("code", "CURRENCY_MISMATCH");
+        var dv2 = vouchers.draft(clerk, "OPERATING", unit, supplier, today, "Licence " + sfx, "FY-" + sfx, expense, cur, "56.00", null, null);
+        ap.submit(clerk, dv2, null);
+        new WorkflowFixtures(ctx).approve("AP_DV", dv2, chief);
+        // 56.00 = 2,800.00; 1% of 2,500.00 withheld = 25.00 = 0.50: the check is for 55.50 (2,775.00) at the same rate, no difference
+        var second = new ForeignCheckSupport(ctx).prepare(preparer, dv2, fxBank, today, null, null);
+        assertThat(second.foreignAmount()).isEqualByComparingTo("55.50");
+        assertThat(second.amount()).isEqualByComparingTo("2775.00");
+        assertThat(second.realizedFx()).isEqualByComparingTo("0");
+        assertThat(gl(fxGl)).isEqualByComparingTo("47225.00");
+        assertThat(foreign(fxGl, cur)).isEqualByComparingTo("944.50");
+    }
+
+    private BigDecimal foreign(String account, String currency) {
+        return jdbc.sql("""
+                SELECT COALESCE(SUM(l.fc_debit - l.fc_credit), 0) FROM acct.journal_line l JOIN acct.account a ON a.id = l.account_id
+                WHERE a.code = :a AND l.fc_currency = :c""").param("a", account).param("c", currency).query(BigDecimal.class).single();
+    }
+
     @Test
     void bir2307ShowsTheQuartersIncomePaymentsAndTaxWithheldPerAtc() {
         approvedVoucher("1120.00");
@@ -453,5 +546,99 @@ class PayablesAndChecksIT extends SqlServerIntegrationTest {
                 "TOTAL|null|" + String.join("|", amounts) + "|3000.00|30.00");
         assertThat(new ApTestSupport(ctx).bir2307Payees(clerk, today.getYear(), quarter)).contains("Synthetic Supplies " + sfx + "|30");
         assertThatThrownBy(() -> ap.bir2307(clerk, supplier, today.getYear(), 5)).isInstanceOf(Errors.RuleViolation.class);
+    }
+
+    /** Increment 72: the signatories follow the check-signing routing's amount bands; a third signature above the band. */
+    @Test
+    void thirdSignatoryAboveTheAmountBand() {
+        fundBank("120000.00");
+        var big = approvedVoucher("70000.00");
+        var small = approvedVoucher("20000.00");
+        var sig3 = user(new IdentityFixtures(ctx), "Signatory Three", "CHECK_SIGNATORY_3");
+        var wf = new WorkflowFixtures(ctx);
+        CheckService.CheckView bigCheck, smallCheck;
+        wf.route(ctx, CheckService.SIGN_WORKFLOW, new Object[] {"Countersignature", "chk:check:sign1", null},
+                new Object[] {"Principal signature", "chk:check:sign2", null}, new Object[] {"Third signature", "chk:check:sign3", "60000"});
+        try {
+            bigCheck = Actors.as(preparer, () -> checks.prepare(big, bank, today));
+            smallCheck = Actors.as(preparer, () -> checks.prepare(small, bank, today));
+        } finally {
+            // back to two signatures for the other tests (checks already prepared keep their routing)
+            wf.route(ctx, CheckService.SIGN_WORKFLOW, new Object[] {"Countersignature", "chk:check:sign1", null},
+                    new Object[] {"Principal signature", "chk:check:sign2", null});
+        }
+        assertThat(bigCheck.signaturesRequired()).isEqualTo(3);
+        assertThat(bigCheck.nextSignature()).isEqualTo(1);
+        assertThat(smallCheck.signaturesRequired()).isEqualTo(2);
+        // the signatures come in the routing's order
+        assertThatThrownBy(() -> Actors.as(sig2, () -> checks.sign(bigCheck.id(), 2))).isInstanceOf(Errors.Conflict.class);
+        assertThat(Actors.as(sig1, () -> checks.sign(bigCheck.id(), 1)).status()).isEqualTo("PARTLY_SIGNED");
+        var two = Actors.as(sig2, () -> checks.sign(bigCheck.id(), 2));
+        assertThat(two.status()).isEqualTo("PARTLY_SIGNED");
+        assertThat(two.nextSignature()).isEqualTo(3);
+        assertThatThrownBy(() -> Actors.as(disburser, () -> checks.release(bigCheck.id(), "Juan"))).isInstanceOf(Errors.Conflict.class);
+        var three = Actors.as(sig3, () -> checks.sign(bigCheck.id(), 3));
+        assertThat(three.status()).isEqualTo("AVAILABLE");
+        assertThat(three.signed3()).isTrue();
+        assertThat(jdbc.sql("SELECT signed3_by FROM chk.[check] WHERE public_id = :id").param("id", bigCheck.id()).query(Long.class).single())
+                .isEqualTo(sig3);
+        // below the band two signatures make the check available; no third is asked
+        Actors.as(sig1, () -> checks.sign(smallCheck.id(), 1));
+        assertThat(Actors.as(sig2, () -> checks.sign(smallCheck.id(), 2)).status()).isEqualTo("AVAILABLE");
+        assertThatThrownBy(() -> Actors.as(sig3, () -> checks.sign(smallCheck.id(), 3))).isInstanceOf(Errors.Conflict.class);
+    }
+
+    @Autowired
+    CheckStatusReports statusReports;
+
+    /**
+     * The check reports of TOR 10.1.14: a spoiled check, one available for release and one still waiting for its
+     * principal signature, each in its report with its status, signatories in order and times, and the bank account's
+     * Checks and ADA Disbursements Record agreeing with the books (TOR 10.1.6, 10.1.14(6)–(10), (14)).
+     */
+    @Test
+    @Tag("TOR-10.1.14")
+    void checkReportsFollowEachCheckThroughItsLife() {
+        fundBank("50000.00");
+        var spoiled = Actors.as(preparer, () -> checks.prepare(approvedVoucher("1120.00"), bank, today));
+        Actors.as(preparer, () -> checks.requestCancel(spoiled.id(), "Form torn in the printer", "SPOILED"));
+        new WorkflowFixtures(ctx).approve(CheckService.CANCEL_WORKFLOW, spoiled.id(), treasurer);
+        var ready = Actors.as(preparer, () -> checks.prepare(approvedVoucher("2240.00"), bank, today));
+        Actors.as(sig1, () -> checks.sign(ready.id(), 1));
+        Actors.as(sig2, () -> checks.sign(ready.id(), 2));
+        var waiting = Actors.as(preparer, () -> checks.prepare(approvedVoucher("3360.00"), bank, today));
+        Actors.as(sig1, () -> checks.sign(waiting.id(), 1));
+        assertThatThrownBy(() -> Actors.as(preparer, () -> checks.requestCancel(waiting.id(), "x", "LOST"))).isInstanceOf(Errors.RuleViolation.class);
+        var only = CheckStatusReports.Filters.of(bank, null, null);
+
+        var cancelled = Actors.as(preparer, () -> statusReports.cancelled(today, today, only));
+        assertThat(cancelled.rows()).singleElement().satisfies(r -> {
+            assertThat(r.kind()).isEqualTo("SPOILED");
+            assertThat(r.checkNo()).isEqualTo(spoiled.checkNo());
+            assertThat(r.approvedBy()).isNotBlank();
+        });
+        var available = Actors.as(preparer, () -> statusReports.availableForRelease(only));
+        assertThat(available.rows()).singleElement().satisfies(r -> {
+            assertThat(r.checkNo()).isEqualTo(ready.checkNo());
+            assertThat(r.signatures()).extracting(CheckStatusReports.Signature::level).containsExactly(1, 2);
+            assertThat(r.signatures().get(0).signedBy()).isNotEqualTo(r.signatures().get(1).signedBy());
+        });
+        var notYet = Actors.as(preparer, () -> statusReports.notYetAvailable(only));
+        assertThat(notYet.rows()).singleElement().satisfies(r -> {
+            assertThat(r.checkNo()).isEqualTo(waiting.checkNo());
+            assertThat(r.reason()).isNotBlank();
+        });
+        var status = Actors.as(preparer, () -> statusReports.status(today, today, only));
+        assertThat(status.checks()).isEqualTo(3);
+        assertThat(status.rows()).extracting(CheckStatusReports.StatusRow::category).containsExactlyInAnyOrder("SPOILED", "ON_HAND", "PREPARED");
+        var times = Actors.as(preparer, () -> statusReports.timeMonitor(today, today, only));
+        assertThat(times.checks()).hasSize(2); // the spoiled check is left out
+        assertThat(times.users()).singleElement().satisfies(u -> assertThat(u.notYetReleased()).isEqualTo(2));
+
+        var record = Actors.as(preparer, () -> statusReports.checkAdaRecord(bank, today, today));
+        assertThat(record.closing()).isEqualByComparingTo(gl(bankGl));
+        assertThat(record.checks()).isEqualByComparingTo(ready.amount().add(waiting.amount()));
+        assertThat(record.rows()).filteredOn(r -> "PER_BOOKS".equals(r.status())).singleElement() // the funding entry, posted straight to the books
+                .satisfies(r -> assertThat(r.deposit()).isEqualByComparingTo("50000.00"));
     }
 }

@@ -37,10 +37,12 @@ class DispatchJob {
     private final TransactionTemplate tx;
     private final boolean enabled;
     private final ErrorRecorder errors;
+    private final DeliveryAdmin delivery;
 
     DispatchJob(JdbcClient jdbc, NotificationRepository notifications, NotificationService service, BusinessClock clock,
-            AuditTrail audit, PlatformTransactionManager txManager, ErrorRecorder errors,
+            AuditTrail audit, PlatformTransactionManager txManager, ErrorRecorder errors, DeliveryAdmin delivery,
             @org.springframework.beans.factory.annotation.Value("${fas.scheduling.enabled:true}") boolean enabled) {
+        this.delivery = delivery;
         this.jdbc = jdbc;
         this.notifications = notifications;
         this.service = service;
@@ -98,8 +100,24 @@ class DispatchJob {
             if (sender == null) {
                 throw new IllegalStateException("No " + n.getChannel() + " channel is configured");
             }
-            sender.send(n.getAddress(), n.getSubject(), n.getBody(), n.getLink());
-            n.sent(clock.now());
+            boolean sms = n.getChannel() == Notification.Channel.SMS;
+            if (sms && !NoticeKinds.SMS_VERIFY.equals(n.getCategory()) && delivery.quotaExhausted(clock.now())) {
+                n.cancel(null, "Not sent: this month's SMS quota is used up (TOR 8.2)", clock.now());
+                return;
+            }
+            var messageId = sender.send(n.getAddress(), n.getSubject(), n.getBody(), n.getLink());
+            n.sent(clock.now(), sender.provider(), messageId, sms ? delivery.costPerSegment().orElse(null) : null);
+            if (sms && sender.simulated()) {
+                delivery.simulatedReceipt(n, clock.now()); // the simulator's delivery receipt (increment 100)
+            }
+            if (sms) {
+                try {
+                    delivery.checkQuota(clock.now());
+                    delivery.checkBudget(clock.now());
+                } catch (RuntimeException ex) {
+                    log.warn("SMS quota check failed; the message was sent", ex);
+                }
+            }
         } catch (Exception ex) {
             boolean gaveUp = n.failed(ex.getMessage(), clock.now());
             if (gaveUp) {

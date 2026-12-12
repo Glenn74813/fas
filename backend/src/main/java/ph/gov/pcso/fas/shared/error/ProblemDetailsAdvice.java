@@ -94,6 +94,12 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied", List.of());
     }
 
+    /** An upload that is not one (no multipart body, a missing part): the caller's mistake, not a server error. */
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    ProblemDetail notAnUpload(org.springframework.web.multipart.MultipartException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "REQUEST_REJECTED", "Send the file as a multipart upload", List.of());
+    }
+
     @ExceptionHandler(Exception.class)
     ProblemDetail unexpected(Exception ex, HandlerMethod handler, HttpServletRequest request) {
         log.error("Unhandled error correlationId={}", RequestContext.current().correlationId(), ex);

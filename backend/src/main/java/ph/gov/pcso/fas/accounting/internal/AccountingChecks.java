@@ -5,8 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import ph.gov.pcso.fas.shared.integrity.IntegrityCheck;
-import ph.gov.pcso.fas.shared.integrity.Retained;
-import ph.gov.pcso.fas.shared.integrity.RetainedRecords;
+import ph.gov.pcso.fas.shared.integrity.PostedSources;
 
 /** Accounting consistency checks for recovery (MP 19-04). */
 @Configuration(proxyBeanMethods = false)
@@ -41,14 +40,40 @@ class AccountingChecks {
                         .query(String.class).list());
     }
 
-    private static IntegrityCheck check(String code, String description, String remedy, java.util.function.Supplier<List<String>> found) {
-        return IntegrityCheck.of(code, "Accounting", description, remedy, found);
+    /**
+     * Every finalised source document has a posted journal (TOR 1.5 recovery validation): each module lists its
+     * documents whose status says they posted ({@link PostedSources}); a document without a journal, or whose journal is
+     * not posted in the ledger, was left half done.
+     */
+    @Bean
+    IntegrityCheck sourceDocumentsPosted(JdbcClient jdbc, List<PostedSources> modules) {
+        return check("ACCT_SOURCE_POSTED", "Every approved, issued or finalised source document in the modules has a posted journal",
+                "Open the document and the posting exceptions log: re-post it through its module (e.g. after reopening the period or setting up the posting rule) or report it to the system administrator.",
+                () -> unposted(jdbc, modules));
     }
 
-    @Bean
-    RetainedRecords journalRecords(JdbcClient jdbc) {
-        return Retained.of("JOURNALS", "Journal entries (posted and reversed)", () -> jdbc.sql(
-                "SELECT YEAR(posting_date), COUNT(*) FROM acct.journal WHERE status IN ('POSTED', 'REVERSED') GROUP BY YEAR(posting_date) ORDER BY 1")
-                .query((rs, n) -> new RetainedRecords.YearCount(rs.getInt(1), rs.getLong(2))).list());
+    static List<String> unposted(JdbcClient jdbc, List<PostedSources> modules) {
+        var out = new java.util.ArrayList<String>();
+        for (var m : modules) {
+            var sources = m.finalised();
+            var ids = sources.stream().map(PostedSources.Source::journalId).filter(java.util.Objects::nonNull).distinct().toList();
+            var posted = new java.util.HashSet<java.util.UUID>();
+            for (int i = 0; i < ids.size(); i += 1000) {
+                posted.addAll(jdbc.sql("SELECT public_id FROM acct.journal WHERE status IN ('POSTED', 'REVERSED') AND public_id IN (:ids)")
+                        .param("ids", ids.subList(i, Math.min(ids.size(), i + 1000))).query(java.util.UUID.class).list());
+            }
+            for (var s : sources) {
+                if (s.journalId() == null) {
+                    out.add(m.area() + ": " + s.document() + " has no journal");
+                } else if (!posted.contains(s.journalId())) {
+                    out.add(m.area() + ": " + s.document() + " names a journal that is not posted");
+                }
+            }
+        }
+        return out;
+    }
+
+    private static IntegrityCheck check(String code, String description, String remedy, java.util.function.Supplier<List<String>> found) {
+        return IntegrityCheck.of(code, "Accounting", description, remedy, found);
     }
 }

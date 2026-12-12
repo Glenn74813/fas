@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.accounting.LedgerApi;
 import ph.gov.pcso.fas.accountspayable.DisbursementApi;
 import ph.gov.pcso.fas.cashmanagement.BankAccountDirectory;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.security.UserDirectory;
@@ -51,11 +52,16 @@ class TreasuryReports {
     private final LedgerApi ledger;
     private final UserDirectory users;
     private final ConfigLookup config;
+    /** Increment 92: the stale period in months or days (TOR 15.7). */
+    @org.springframework.beans.factory.annotation.Autowired
+    private StalePeriod stalePeriod;
     private final AccessGuard access;
     private final BusinessClock clock;
+    private final ReportingDimensions dimensions;
 
     TreasuryReports(JdbcClient jdbc, DisbursementApi vouchers, BankAccountDirectory banks, LedgerApi ledger, UserDirectory users,
-            ConfigLookup config, AccessGuard access, BusinessClock clock) {
+            ConfigLookup config, AccessGuard access, BusinessClock clock, ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.jdbc = jdbc;
         this.vouchers = vouchers;
         this.banks = banks;
@@ -69,20 +75,22 @@ class TreasuryReports {
     /** One check row as read from the database, with its voucher and bank looked up once. */
     private record Row(long id, UUID publicId, String checkNo, long bankId, long dvId, String payee, BigDecimal amount, LocalDate checkDate,
             String status, long preparedBy, Instant preparedAt, Instant signed1At, Instant signed2At, Instant releasedAt, String releasedTo,
-            LocalDate clearedOn, String reason) {
+            LocalDate clearedOn, String reason, Long signed1By, Long signed2By, Long signed3By) {
     }
 
     private List<Row> rows(String where, Map<String, Object> params) {
         return jdbc.sql("""
                 SELECT c.id, c.public_id, c.check_no, c.bank_account_id, c.dv_id, c.payee_name, c.amount, c.check_date, c.status, c.prepared_by,
-                       c.prepared_at, c.signed1_at, c.signed2_at, c.released_at, c.released_to, c.cleared_on, c.status_reason
+                       c.prepared_at, c.signed1_at, c.signed2_at, c.released_at, c.released_to, c.cleared_on, c.status_reason,
+                       c.signed1_by, c.signed2_by, c.signed3_by
                 FROM chk.[check] c WHERE %s
                 ORDER BY c.check_date, c.bank_account_id, c.check_no
                 """.formatted(where)).params(params).query((rs, n) -> new Row(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3),
                         rs.getLong(4), rs.getLong(5), rs.getString(6), rs.getBigDecimal(7), rs.getObject(8, LocalDate.class), rs.getString(9),
                         rs.getLong(10), instant(rs.getObject(11, LocalDateTime.class)), instant(rs.getObject(12, LocalDateTime.class)),
                         instant(rs.getObject(13, LocalDateTime.class)), instant(rs.getObject(14, LocalDateTime.class)), rs.getString(15),
-                        rs.getObject(16, LocalDate.class), rs.getString(17))).list();
+                        rs.getObject(16, LocalDate.class), rs.getString(17), rs.getObject(18, Long.class), rs.getObject(19, Long.class),
+                        rs.getObject(20, Long.class))).list();
     }
 
     private static Instant instant(LocalDateTime utc) {
@@ -124,19 +132,28 @@ class TreasuryReports {
 
     // --- Check Disbursement Record (TOR 10.1.14(14)) ---
 
+    /** {@code signatories}: who signed the check, countersignature first (TOR 10.1.6). */
     record RecordRow(UUID checkId, LocalDate checkDate, String checkNo, String dvNo, String payee, String particulars, BigDecimal amount,
-            String status, BigDecimal runningTotal) {
+            String status, BigDecimal runningTotal, String signatories) {
     }
 
+    /** {@code coverage}: the reporting dimension covered (TOR 1.2; checks by their voucher's office), empty for all offices. */
     record CheckDisbursementRecord(String bankAccountCode, String bankName, String fundCode, LocalDate from, LocalDate to, List<RecordRow> rows,
-            BigDecimal total, long cancelled) {
+            BigDecimal total, long cancelled, String coverage) {
     }
 
     /** Every check written on the account in the period, in check-date and number order; cancelled checks are shown but not added. */
     @Transactional(readOnly = true)
     public CheckDisbursementRecord checkDisbursementRecord(UUID bankAccountId, LocalDate from, LocalDate to) {
+        return checkDisbursementRecord(bankAccountId, from, to, ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the checks of vouchers of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public CheckDisbursementRecord checkDisbursementRecord(UUID bankAccountId, LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
         access.require(CheckService.READ);
         range(from, to);
+        var by = dimensions.filter(dimension, to);
         if (bankAccountId == null) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the bank account");
         }
@@ -147,14 +164,18 @@ class TreasuryReports {
         long cancelled = 0;
         for (var r : rows("c.bank_account_id = :bank AND c.check_date BETWEEN :from AND :to", Map.of("bank", bank.id(), "from", from, "to", to))) {
             var dv = l.dv(r.dvId());
+            if (!by.includes(dv.orgUnitId())) {
+                continue;
+            }
             if ("CANCELLED".equals(r.status())) {
                 cancelled++;
             } else {
                 running = running.add(r.amount());
             }
-            out.add(new RecordRow(r.publicId(), r.checkDate(), r.checkNo(), dv.dvNo(), r.payee(), dv.particulars(), r.amount(), r.status(), running));
+            out.add(new RecordRow(r.publicId(), r.checkDate(), r.checkNo(), dv.dvNo(), r.payee(), dv.particulars(), r.amount(), r.status(), running,
+                    signatories(l, r)));
         }
-        return new CheckDisbursementRecord(bank.code(), bank.bankName(), bank.fundCode(), from, to, out, running, cancelled);
+        return new CheckDisbursementRecord(bank.code(), bank.bankName(), bank.fundCode(), from, to, out, running, cancelled, by.label());
     }
 
     // --- checks disbursed / payment register (TOR 10.1.14(4); MP-7.2-10) ---
@@ -163,14 +184,21 @@ class TreasuryReports {
             String payee, String particulars, String fundCode, BigDecimal gross, BigDecimal tax, BigDecimal net, String releasedTo) {
     }
 
-    record ChecksDisbursed(LocalDate from, LocalDate to, String fundCode, List<DisbursedRow> rows, BigDecimal gross, BigDecimal tax, BigDecimal net) {
+    record ChecksDisbursed(LocalDate from, LocalDate to, String fundCode, List<DisbursedRow> rows, BigDecimal gross, BigDecimal tax, BigDecimal net,
+            String coverage) {
     }
 
     /** Checks released to payees in the period, with what each voucher paid (gross, taxes withheld, net). */
     @Transactional(readOnly = true)
     public ChecksDisbursed checksDisbursed(UUID bankAccountId, String fundCode, LocalDate from, LocalDate to) {
+        return checksDisbursed(bankAccountId, fundCode, from, to, ReportingDimensions.By.ALL);
+    }
+
+    @Transactional(readOnly = true)
+    public ChecksDisbursed checksDisbursed(UUID bankAccountId, String fundCode, LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
         access.require(CheckService.READ);
         range(from, to);
+        var by = dimensions.filter(dimension, to);
         var fund = upper(fundCode);
         var params = new HashMap<String, Object>();
         params.put("start", utcStart(from));
@@ -180,14 +208,14 @@ class TreasuryReports {
         var out = new ArrayList<DisbursedRow>();
         for (var r : rows("c.released_at >= :start AND c.released_at < :end AND (:bank IS NULL OR c.bank_account_id = :bank)", params)) {
             var dv = l.dv(r.dvId());
-            if (fund != null && !fund.equals(dv.fundCode())) {
+            if (fund != null && !fund.equals(dv.fundCode()) || !by.includes(dv.orgUnitId())) {
                 continue;
             }
             out.add(new DisbursedRow(r.publicId(), manila(r.releasedAt()), l.bank(r.bankId()).code(), r.checkNo(), r.checkDate(), dv.dvNo(), dv.dvDate(),
                     r.payee(), dv.particulars(), dv.fundCode(), dv.grossAmount(), dv.taxAmount(), r.amount(), r.releasedTo()));
         }
         out.sort(java.util.Comparator.comparing(DisbursedRow::releasedOn).thenComparing(DisbursedRow::bankAccountCode).thenComparing(DisbursedRow::checkNo));
-        return new ChecksDisbursed(from, to, fund, out, sum(out, DisbursedRow::gross), sum(out, DisbursedRow::tax), sum(out, DisbursedRow::net));
+        return new ChecksDisbursed(from, to, fund, out, sum(out, DisbursedRow::gross), sum(out, DisbursedRow::tax), sum(out, DisbursedRow::net), by.label());
     }
 
     // --- not yet available for release (TOR 10.1.14(8)) ---
@@ -199,12 +227,19 @@ class TreasuryReports {
     /** Checks prepared but not fully signed, with the signature each one waits for. */
     @Transactional(readOnly = true)
     public List<PendingRow> notYetAvailable(UUID bankAccountId) {
+        return notYetAvailable(bankAccountId, ReportingDimensions.By.ALL);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PendingRow> notYetAvailable(UUID bankAccountId, ReportingDimensions.By dimension) {
         access.require(CheckService.READ);
+        var by = dimensions.filter(dimension, clock.today());
         var params = new HashMap<String, Object>();
         params.put("bank", new SqlParameterValue(Types.BIGINT, bankId(bankAccountId)));
         var l = new Lookups();
         var today = clock.today();
         return rows("c.status IN ('PREPARED', 'PARTLY_SIGNED') AND (:bank IS NULL OR c.bank_account_id = :bank)", params).stream()
+                .filter(r -> by.includes(l.dv(r.dvId()).orgUnitId()))
                 .map(r -> new PendingRow(r.publicId(), l.bank(r.bankId()).code(), r.checkNo(), r.checkDate(), l.dv(r.dvId()).dvNo(), r.payee(), r.amount(),
                         r.signed1At() == null && r.signed2At() == null ? "Both signatures" : r.signed1At() == null ? "Countersignature" : "Principal signature",
                         ChronoUnit.DAYS.between(manila(r.preparedAt()), today), l.user(r.preparedBy()))).toList();
@@ -261,6 +296,21 @@ class TreasuryReports {
         return new PreparationTimes(from, to, out);
     }
 
+    /** "Countersigned: A; principal: B; third: C", from the signatures on the check. */
+    private static String signatories(Lookups l, Row r) {
+        var out = new ArrayList<String>();
+        if (r.signed1By() != null) {
+            out.add("countersigned: " + l.user(r.signed1By()));
+        }
+        if (r.signed2By() != null) {
+            out.add("principal: " + l.user(r.signed2By()));
+        }
+        if (r.signed3By() != null) {
+            out.add("third: " + l.user(r.signed3By()));
+        }
+        return String.join("; ", out);
+    }
+
     private static BigDecimal hours(List<Duration> ds) {
         if (ds.isEmpty()) {
             return null;
@@ -275,7 +325,7 @@ class TreasuryReports {
             long daysOutstanding) {
     }
 
-    record StaleMonitor(LocalDate asOf, Integer staleAfterDays, List<StaleRow> due, List<StaleRow> tagged) {
+    record StaleMonitor(LocalDate asOf, Integer staleAfterDays, List<StaleRow> due, List<StaleRow> tagged, String coverage) {
     }
 
     /**
@@ -284,22 +334,32 @@ class TreasuryReports {
      */
     @Transactional(readOnly = true)
     public StaleMonitor stale(LocalDate asOf) {
+        return stale(asOf, ReportingDimensions.By.ALL);
+    }
+
+    @Transactional(readOnly = true)
+    public StaleMonitor stale(LocalDate asOf, ReportingDimensions.By dimension) {
         access.require(CheckService.READ);
         var date = asOf == null ? clock.today() : asOf;
-        Integer days = config.effective(CheckService.STALE_KEY, date).map(v -> Integer.parseInt(v.value().trim())).orElse(null);
+        var by = dimensions.filter(dimension, date);
+        var rule = stalePeriod.on(date).orElse(null);
+        Integer days = rule == null ? null : rule.days() != null ? rule.days() : (int) ChronoUnit.DAYS.between(date.minusMonths(rule.months()), date);
         var l = new Lookups();
         var due = new ArrayList<StaleRow>();
         var tagged = new ArrayList<StaleRow>();
         for (var r : rows("c.status IN ('RELEASED', 'STALE_PENDING', 'STALE') AND c.cleared_on IS NULL AND c.check_date <= :d", Map.of("d", date))) {
+            if (!by.includes(l.dv(r.dvId()).orgUnitId())) {
+                continue;
+            }
             var row = new StaleRow(r.publicId(), l.bank(r.bankId()).code(), r.checkNo(), r.checkDate(), r.payee(), r.amount(), r.status(),
                     ChronoUnit.DAYS.between(r.checkDate(), date));
             if (!"RELEASED".equals(r.status())) {
                 tagged.add(row);
-            } else if (days != null && row.daysOutstanding() > days) {
+            } else if (rule != null && !rule.staleOn(r.checkDate()).isAfter(date)) {
                 due.add(row);
             }
         }
-        return new StaleMonitor(date, days, due, tagged);
+        return new StaleMonitor(date, days, due, tagged, by.label());
     }
 
     // --- per fund (TOR 15.4) ---
@@ -314,8 +374,15 @@ class TreasuryReports {
      */
     @Transactional(readOnly = true)
     public List<FundRow> byFund(LocalDate from, LocalDate to) {
+        return byFund(from, to, ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the checks of vouchers of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public List<FundRow> byFund(LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
         access.require(CheckService.READ);
         range(from, to);
+        var by = dimensions.filter(dimension, to);
         var l = new Lookups();
         var acc = new TreeMap<String, Object[]>();
         java.util.function.Function<String, Object[]> slot = f -> acc.computeIfAbsent(f, k -> new Object[] {0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L,
@@ -323,6 +390,9 @@ class TreasuryReports {
         var endUtc = utcStart(to.plusDays(1)).toInstant(ZoneOffset.UTC);
         var startUtc = utcStart(from).toInstant(ZoneOffset.UTC);
         for (var r : rows("c.check_date <= :to", Map.of("to", to))) {
+            if (!by.includes(l.dv(r.dvId()).orgUnitId())) {
+                continue;
+            }
             var fund = l.bank(r.bankId()).fundCode();
             var s = slot.apply(fund);
             var inPeriod = !r.checkDate().isBefore(from);

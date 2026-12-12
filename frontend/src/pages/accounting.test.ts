@@ -3,7 +3,7 @@ import type { AccountNode } from '../api/types'
 import { treeOrder } from './ChartOfAccountsPage'
 import { draftTotals } from './JournalsPage'
 import { sided } from './LedgerPage'
-import { nextMoves } from './PeriodsPage'
+import { nextMoves, stageLabel, unmetItems } from './PeriodsPage'
 
 describe('journal editor totals', () => {
   it('compares in centavos, so 0.1 + 0.2 balances 0.3', () => {
@@ -33,6 +33,15 @@ describe('periods', () => {
   it('offers reopening a hard close only as a request', () => {
     expect(nextMoves('HARD_CLOSED').map((m) => m.to)).toEqual(['REOPEN'])
     expect(nextMoves('SOFT_CLOSED').map((m) => m.to)).toEqual(['OPEN', 'HARD_CLOSED'])
+  })
+  it('names how far a year is in its closing (TOR 5.1, 5.3)', () => {
+    expect(stageLabel('CLOSING_ENTRIES_POSTED')).toBe('Closing entries posted; awaiting hard close')
+    expect(stageLabel(undefined)).toBe('Open')
+  })
+  it('needs an override only for required items not met (TOR 5.2)', () => {
+    const item = (code: string, status: 'PASS' | 'FAIL' | 'NOT_APPLICABLE', required = true) =>
+      ({ code, name: code, status, detail: null, required, overridable: true })
+    expect(unmetItems([item('A', 'PASS'), item('B', 'FAIL'), item('C', 'FAIL', false), item('D', 'NOT_APPLICABLE')]).map((i) => i.code)).toEqual(['B'])
   })
 })
 
@@ -72,8 +81,11 @@ describe('payables and checks helpers', async () => {
     expect(checkActions({ status: 'PREPARED', signed1: false, signed2: false, preparedByMe: true }, all)).toEqual(['cancel'])
     expect(checkActions({ status: 'PARTLY_SIGNED', signed1: true, signed2: false, preparedByMe: false }, all)).toEqual(['sign2', 'cancel'])
     expect(checkActions({ status: 'AVAILABLE', signed1: true, signed2: true, preparedByMe: false }, all)).toEqual(['release', 'cancel'])
-    expect(checkActions({ status: 'RELEASED', signed1: true, signed2: true, preparedByMe: false }, all)).toEqual(['stale', 'lost'])
+    expect(checkActions({ status: 'RELEASED', signed1: true, signed2: true, preparedByMe: false }, all)).toEqual(['stale', 'lost', 'voidReleased'])
     expect(checkActions({ status: 'STALE', signed1: true, signed2: true, preparedByMe: false }, all)).toEqual(['replacement'])
+    // the check-signing routing decides the order and whether a third signature is needed
+    expect(checkActions({ status: 'PREPARED', signed1: false, signed2: false, preparedByMe: false, nextSignature: 1 }, all)).toEqual(['sign1', 'cancel'])
+    expect(checkActions({ status: 'PARTLY_SIGNED', signed1: true, signed2: true, preparedByMe: false, nextSignature: 3 }, all)).toEqual(['sign3', 'cancel'])
   })
 })
 

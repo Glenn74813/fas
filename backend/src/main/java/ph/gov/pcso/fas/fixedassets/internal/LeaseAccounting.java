@@ -204,7 +204,8 @@ class LeaseAccounting {
                     lines.add(new PostingApi.Line(rules.account(EVENT, "DIRECT_COSTS", fund, null, date), fund, unit, null, costs, text, null, null));
                 }
                 var journal = posting.post(new PostingApi.PostingRequest(Fa.MODULE, "LEASE_RECOGNITION", (String) m.get("contract"), "RECOGNIZED",
-                        "lease:" + id, date, clock.today(), false, text, lines)).journalId();
+                        "lease:" + id, date, clock.today(), false, text, lines)
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now())).journalId();
                 jdbc.sql("UPDATE fa.lease_measurement SET status = 'APPROVED', journal_id = :j, decided_by = :by, decided_at = :at, decision_reason = :why "
                         + "WHERE public_id = :id").param("j", journal).param("by", e.actorUserId()).param("at", now).param("why", reason(e.reason()))
                         .param("id", id).update();

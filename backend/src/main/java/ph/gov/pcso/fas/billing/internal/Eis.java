@@ -35,15 +35,36 @@ import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.security.UserDirectory;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
-/** Sends a document to BIR's Electronic Invoicing System. BIR's API and formats are pending (CL-023); no real transport exists yet. */
+/**
+ * Sends a document to BIR's Electronic Invoicing System. {@link BirEisTransport} speaks the BIR's EIS e-invoice API;
+ * {@link SimulatedEisTransport} stands in for it in tests and the local portal.
+ */
 interface EisTransport {
 
-    enum Outcome { ACCEPTED, REJECTED, RETRY }
+    /** PENDING: the BIR received it and is still verifying it; ask again with the same submit ID. */
+    enum Outcome { ACCEPTED, REJECTED, RETRY, PENDING }
 
-    record Result(Outcome outcome, String ackRef, String message) {
+    /**
+     * @param payload   the system's own data of the document
+     * @param documents the document in the BIR's format, one JSON per transaction classification
+     * @param submitId  the submit ID of an earlier transmission whose result is still awaited, else null
+     */
+    record Request(String docType, String payload, List<String> documents, String submitId) {
     }
 
-    Result send(String docType, String payload);
+    /** @param submitId the submit ID under which the BIR holds the transmission, to be kept with the submission */
+    record Result(Outcome outcome, String ackRef, String message, String submitId) {
+        Result(Outcome outcome, String ackRef, String message) {
+            this(outcome, ackRef, message, null);
+        }
+    }
+
+    Result send(Request request);
+
+    /** True when only invoices go to the BIR: receipts for bills already invoiced are supplementary and stay here. */
+    default boolean invoicesOnly() {
+        return false;
+    }
 }
 
 /**
@@ -66,8 +87,8 @@ class SimulatedEisTransport implements EisTransport {
     }
 
     @Override
-    public synchronized Result send(String docType, String payload) {
-        received.add(payload);
+    public synchronized Result send(Request request) {
+        received.add(request.payload());
         var r = queued.poll();
         if (r != null) {
             return r;
@@ -78,7 +99,8 @@ class SimulatedEisTransport implements EisTransport {
 
 /**
  * What goes to BIR for a document, and the checks before it goes (TOR 26.4.2.2): the seller's registration, the
- * number, date, customer, lines and totals that add up. The field names are ours until BIR's schema is known (CL-023).
+ * number, date, customer, lines and totals that add up. This is the system's own record of the document; {@link BirEis}
+ * turns it into the BIR's JSON format.
  */
 final class EisPayload {
 
@@ -132,9 +154,11 @@ final class EisPayload {
 
 /**
  * The BIR EIS queue (TOR 26.4). Every finalized e-bill and issued (or voided) e-invoice / e-receipt gets one
- * submission. It is sent right after its document commits when real-time reporting is on, and held otherwise, when its
- * data fails the checks, or when no transport to BIR exists. Failures are retried with growing waits up to a limit;
- * rejections and final failures alert the EIS administrators. Held or failed submissions can be released again.
+ * submission, and so does every cashier receipt. Each is kept in the BIR's own JSON format beside the system's data. It
+ * is sent right after its document commits when real-time reporting is on, and held otherwise, when its data fails the
+ * checks, or when no transport to BIR exists. A transmitted submission waits (SENT) until the BIR has verified it.
+ * Failures are retried with growing waits up to a limit; rejections and final failures alert the EIS administrators.
+ * Held or failed submissions can be released again.
  */
 @Service
 class EisService {
@@ -150,9 +174,11 @@ class EisService {
     private final AuditTrail audit;
     private final ObjectMapper json;
     private final boolean scheduling;
+    private final BirEisSettings bir;
 
     EisService(EisSubmissionRepository submissions, BillSettings settings, EisSender sender, Optional<EisTransport> transport, AccessGuard access,
-            BusinessClock clock, AuditTrail audit, ObjectMapper json, @Value("${fas.scheduling.enabled:true}") boolean scheduling) {
+            BusinessClock clock, AuditTrail audit, ObjectMapper json, @Value("${fas.scheduling.enabled:true}") boolean scheduling, BirEisSettings bir) {
+        this.bir = bir;
         this.submissions = submissions;
         this.settings = settings;
         this.sender = sender;
@@ -165,8 +191,11 @@ class EisService {
     }
 
     record SubmissionView(UUID id, String docType, String docNo, String event, String status, int attempts, Instant nextAttemptAt, String lastError,
-            String ackRef, Instant createdAt, Instant updatedAt, String payload) {
+            String ackRef, Instant createdAt, Instant updatedAt, String payload, String birJson, String eisUniqueIds, String submitId) {
     }
+
+    static final String NO_CONNECTION = "No connection to BIR EIS is configured yet: it needs the accreditation ID, application keys and EIS key pair "
+            + "the BIR issues on certification (" + BirEisSettings.PREFIX + "*)";
 
     /** Queues a document in the caller's transaction; sending happens after it commits. */
     void enqueue(String docType, UUID docId, String docNo, String event, Map<String, Object> payload) {
@@ -182,14 +211,18 @@ class EisService {
             why = "Not sent, the data does not pass the checks: " + String.join("; ", problems);
         } else if (transport.isEmpty()) {
             status = EisSubmission.Status.HELD;
-            why = "No connection to BIR EIS is configured yet: it waits for BIR's current EIS specification and PCSO's accreditation";
+            why = NO_CONNECTION;
+        } else if (transport.get().invoicesOnly() && BirEis.supplementary(payload)) {
+            status = EisSubmission.Status.HELD;
+            why = "Not for the BIR: a receipt for a bill is a supplementary document; the bill itself was reported as the invoice (RR 7-2024)";
         } else if (!settings.realtime(clock.today())) {
             status = EisSubmission.Status.HELD;
             why = "Real-time reporting is off (" + Bill.REALTIME_KEY + ")";
         } else {
             status = EisSubmission.Status.QUEUED;
         }
-        var s = submissions.save(new EisSubmission(docType, docId, docNo, event, text, EisPayload.sha256(text), status, why, clock.now()));
+        var s = submissions.saveAndFlush(new EisSubmission(docType, docId, docNo, event, text, EisPayload.sha256(text), status, why, clock.now()));
+        format(s, payload);
         if (status == EisSubmission.Status.QUEUED && TransactionSynchronizationManager.isSynchronizationActive()) {
             var id = s.getId();
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -202,6 +235,27 @@ class EisService {
                     }
                 }
             });
+        }
+    }
+
+    /** Writes the submission in the BIR's format, as the application registered for its kind of document sends it. */
+    void format(EisSubmission s, Map<String, Object> payload) {
+        try {
+            var previous = new java.util.HashMap<String, String>();
+            if ("CANCEL".equals(s.getEvent())) {
+                submissions.findByDocTypeAndDocPublicIdAndEvent(s.getDocType(), s.getDocPublicId(), "ISSUE").map(EisSubmission::getEisUniqueIds)
+                        .ifPresent(ids -> {
+                            for (var id : ids.split(",")) {
+                                var part = id.substring(id.length() - 1);
+                                previous.put("0".equals(part) ? "0" : "0" + part, id);
+                            }
+                        });
+            }
+            var docs = BirEis.documents(payload, bir.profile(s.getDocType()), s.getId(), s.getCreatedAt(), previous, json);
+            s.formatted("[" + String.join(",", docs.stream().map(BirEis.Document::json).toList()) + "]",
+                    String.join(",", docs.stream().map(BirEis.Document::eisUniqueId).toList()));
+        } catch (RuntimeException e) {
+            log.warn("EIS submission {} could not be written in the BIR format: {}", s.getDocNo(), e.getMessage());
         }
     }
 
@@ -244,11 +298,18 @@ class EisService {
         access.require(Bill.EIS_ADMIN);
         var s = submissions.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("EIS submission"));
         if (transport.isEmpty()) {
-            throw new Errors.RuleViolation("EIS_NOT_CONFIGURED", "No connection to BIR EIS is configured yet: it waits for BIR's current EIS specification and PCSO's accreditation");
+            throw new Errors.RuleViolation("EIS_NOT_CONFIGURED", NO_CONNECTION);
         }
-        var problems = EisPayload.validate(read(s.getPayload()));
+        var payload = read(s.getPayload());
+        var problems = EisPayload.validate(payload);
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("EIS_INVALID", String.join("; ", problems));
+        }
+        if (transport.get().invoicesOnly() && BirEis.supplementary(payload)) {
+            throw new Errors.RuleViolation("EIS_SUPPLEMENTARY", "A receipt for a bill is a supplementary document; the bill itself was reported as the invoice");
+        }
+        if (s.getSubmitId() == null) {
+            format(s, payload); // the registration may have changed since it was queued
         }
         s.released(clock.now());
         audit.record(AuditEntry.of(Bill.MODULE, "eis", "EIS_RELEASED").object("EisSubmission", s.getDocNo()).build());
@@ -284,7 +345,7 @@ class EisService {
 
     static SubmissionView view(EisSubmission s) {
         return new SubmissionView(s.getPublicId(), s.getDocType(), s.getDocNo(), s.getEvent(), s.getStatus().name(), s.getAttempts(), s.getNextAttemptAt(),
-                s.getLastError(), s.getAckRef(), s.getCreatedAt(), s.getUpdatedAt(), s.getPayload());
+                s.getLastError(), s.getAckRef(), s.getCreatedAt(), s.getUpdatedAt(), s.getPayload(), s.getBirJson(), s.getEisUniqueIds(), s.getSubmitId());
     }
 }
 
@@ -299,9 +360,11 @@ class EisSender {
     private final BusinessClock clock;
     private final AuditTrail audit;
     private final int maxAttempts;
+    private final ObjectMapper json;
 
     EisSender(EisSubmissionRepository submissions, Optional<EisTransport> transport, NotificationApi notifications, UserDirectory users, BusinessClock clock,
-            AuditTrail audit, @Value("${fas.billing.eis-max-attempts:8}") int maxAttempts) {
+            AuditTrail audit, @Value("${fas.billing.eis-max-attempts:8}") int maxAttempts, ObjectMapper json) {
+        this.json = json;
         this.submissions = submissions;
         this.transport = transport;
         this.notifications = notifications;
@@ -314,17 +377,26 @@ class EisSender {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void attempt(long id) {
         var s = submissions.lockById(id).orElseThrow();
-        if (s.getStatus() != EisSubmission.Status.QUEUED || transport.isEmpty()) {
+        if ((s.getStatus() != EisSubmission.Status.QUEUED && s.getStatus() != EisSubmission.Status.SENT) || transport.isEmpty()) {
             return;
         }
         var now = clock.now();
         EisTransport.Result r;
         try {
-            r = transport.get().send(s.getDocType(), s.getPayload());
+            r = transport.get().send(new EisTransport.Request(s.getDocType(), s.getPayload(), documents(s), s.getSubmitId()));
         } catch (RuntimeException e) {
-            r = new EisTransport.Result(EisTransport.Outcome.RETRY, null, "Connection failed: " + e.getMessage());
+            r = new EisTransport.Result(EisTransport.Outcome.RETRY, null, "Connection failed: " + e.getMessage(), s.getSubmitId());
         }
+        s.submitted(r.submitId());
         switch (r.outcome()) {
+            case PENDING -> {
+                var tries = s.getAttempts() + 1;
+                var next = tries >= maxAttempts * 2 ? null : now.plus(Duration.ofMinutes(Math.min(tries, 30)));
+                s.awaiting(r.ackRef(), r.message(), next, now);
+                if (next == null) {
+                    alert(s, "BIR EIS has not confirmed " + s.getDocNo(), "No result after " + tries + " checks of submit ID " + s.getSubmitId());
+                }
+            }
             case ACCEPTED -> s.accepted(r.ackRef(), now);
             case REJECTED -> {
                 s.rejected(r.message(), now);
@@ -341,6 +413,20 @@ class EisSender {
         }
         audit.record(AuditEntry.of(Bill.MODULE, "eis", "EIS_" + s.getStatus().name()).object("EisSubmission", s.getDocNo())
                 .after(Map.of("attempts", s.getAttempts(), "ack", String.valueOf(s.getAckRef()))).build());
+    }
+
+    private List<String> documents(EisSubmission s) {
+        var out = new ArrayList<String>();
+        if (s.getBirJson() != null) {
+            try {
+                for (var d : json.readTree(s.getBirJson())) {
+                    out.add(json.writeValueAsString(d));
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return out;
     }
 
     private void alert(EisSubmission s, String subject, String body) {

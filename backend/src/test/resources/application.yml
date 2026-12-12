@@ -48,7 +48,12 @@ management:
 fas:
   scheduling:
     enabled: false        # tests run jobs directly
+  public-base-url: ${FAS_PUBLIC_BASE_URL:http://localhost:8181}   # the address of e-invoice links (the local portal)
   integrations:
     allow-simulators: true
+  payments:
+    callbacks:
+      allowed-ips:
+        SIMULATED: 127.0.0.1/32, ::1/128
   attachments:
     storage-path: target/test-attachments

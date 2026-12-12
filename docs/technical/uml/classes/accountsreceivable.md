@@ -35,6 +35,7 @@ classDiagram
     +long orgUnitId
     +String position
     +boolean active
+    +String employmentType
   }
   class ReceivablesApi["ReceivablesApi"] {
     <<interface>>

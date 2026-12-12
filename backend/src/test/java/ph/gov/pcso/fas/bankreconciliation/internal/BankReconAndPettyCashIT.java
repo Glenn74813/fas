@@ -159,13 +159,31 @@ class BankReconAndPettyCashIT extends SqlServerIntegrationTest {
                 WHERE a.code = :c""").param("c", code).query(BigDecimal.class).single();
     }
 
+    /** Uploads statement lines, with the opening and closing balances worked out from the bank's running balances (TOR 1.19). */
     private void uploadStatement(String rows) {
-        var csv = "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance\n" + rows;
+        var csv = "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance,opening_balance,closing_balance\n" + withBalances(rows);
         var job = Actors.as(reconciler, () -> ImportTestSupport.upload(ctx, "BANK_STATEMENT", "stmt-" + sfx + rows.hashCode() + ".csv",
                 new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8))));
         assertThat(job.status()).as(() -> Actors.as(reconciler, () -> ImportTestSupport.errors(ctx, job.id()))).isEqualTo("VALIDATED");
         Actors.as(reconciler, () -> ImportTestSupport.submit(ctx, job.id()));
         new WorkflowFixtures(ctx).approve("IMPORT_BANK_STATEMENT", job.id(), treasurer);
+    }
+
+    /** Adds the opening balance (before the first line) and the closing balance (after the last) to the first line. */
+    static String withBalances(String rows) {
+        var lines = rows.strip().split("\n");
+        var first = lines[0].split(",", -1);
+        var last = lines[lines.length - 1].split(",", -1);
+        var opening = new BigDecimal(first[7]).subtract(amount(first[6])).add(amount(first[5]));
+        var out = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            out.append(lines[i]).append(i == 0 ? "," + opening.toPlainString() + "," + last[7] : ",,").append('\n');
+        }
+        return out.toString();
+    }
+
+    private static BigDecimal amount(String v) {
+        return v == null || v.isBlank() ? BigDecimal.ZERO : new BigDecimal(v);
     }
 
     @Test
@@ -209,10 +227,151 @@ class BankReconAndPettyCashIT extends SqlServerIntegrationTest {
 
         // the same bank line uploaded again is a duplicate
         var dup = "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance\n" + code + "," + today + ",T4-" + sfx
-                + ",Service charge again,,50.00,,\n";
+                + ",Service charge again,,50.00,,40300.00\n";
         var job = Actors.as(reconciler, () -> ImportTestSupport.upload(ctx, "BANK_STATEMENT", "dup-" + sfx + ".csv",
                 new ByteArrayInputStream(dup.getBytes(StandardCharsets.UTF_8))));
         assertThat(job.duplicateRows()).isEqualTo(1);
+    }
+
+    @Test
+    @Tag("TOR-1.5")
+    void bankChargesAndInterestAreBookedByAnAdjustingJournalThatGoesThroughApproval() {
+        var acct = new AccountingFixtures(ctx);
+        synchronized (BankReconAndPettyCashIT.class) {
+            if (jdbc.sql("SELECT COUNT(*) FROM acct.posting_rule WHERE event_type = 'BANK_RECON' AND status = 'APPROVED'").query(Long.class).single() == 0) {
+                acct.rule(chief, controller, "BANK_RECON", "BANK_CHARGES", null, null, acct.account(controller, "5BC-RECON", "EXPENSE", null, true, false, null));
+                acct.rule(chief, controller, "BANK_RECON", "INTEREST_INCOME", null, null, acct.account(controller, "4BI-RECON", "INCOME", null, true, false, null));
+            }
+        }
+        var fx = new IdentityFixtures(ctx);
+        var accountant = user(fx, "Reconciling Accountant", "ACCOUNTANT");
+        fx.activeGrant(accountant, "BANK_RECONCILER");
+        var code = "BR" + sfx;
+        uploadStatement(code + "," + today + ",A1-" + sfx + ",Opening funds,,,50000.00,50000.00\n"
+                + code + "," + today + ",A2-" + sfx + ",Service charge,,75.00,,49925.00\n"
+                + code + "," + today + ",A3-" + sfx + ",Interest earned,,,20.00,49945.00\n");
+        var lines = Actors.as(accountant, () -> recon.lines(bank, today, today, null));
+        var opening = lines.stream().filter(l -> l.bankRef().startsWith("A1-")).findFirst().orElseThrow();
+        Actors.as(accountant, () -> recon.match(opening.id(), "BOOKED", null, "Funding journal F" + sfx));
+        var charge = lines.stream().filter(l -> l.bankRef().startsWith("A2-")).findFirst().orElseThrow();
+        var interest = lines.stream().filter(l -> l.bankRef().startsWith("A3-")).findFirst().orElseThrow();
+
+        // a charge is a bank debit and interest a credit; an error needs its account; the reconciler alone cannot prepare journals
+        assertThatThrownBy(() -> Actors.as(accountant, () -> recon.prepareAdjustment(new ReconService.AdjustmentInput(bank, today,
+                List.of(new ReconService.AdjustmentItem(interest.id(), "BANK_CHARGE", null)))))).isInstanceOf(Errors.RuleViolation.class);
+        assertThatThrownBy(() -> Actors.as(accountant, () -> recon.prepareAdjustment(new ReconService.AdjustmentInput(bank, today,
+                List.of(new ReconService.AdjustmentItem(charge.id(), "ERROR", null)))))).isInstanceOf(Errors.RuleViolation.class);
+        assertThatThrownBy(() -> Actors.as(reconciler, () -> recon.prepareAdjustment(new ReconService.AdjustmentInput(bank, today,
+                List.of(new ReconService.AdjustmentItem(charge.id(), "BANK_CHARGE", null)))))).isInstanceOf(Errors.Forbidden.class);
+
+        var adjustment = Actors.as(accountant, () -> recon.prepareAdjustment(new ReconService.AdjustmentInput(bank, today,
+                List.of(new ReconService.AdjustmentItem(charge.id(), "BANK_CHARGE", null), new ReconService.AdjustmentItem(interest.id(), "INTEREST", null)))));
+        assertThat(adjustment.status()).isEqualTo("PENDING");
+        assertThat(adjustment.journalId()).isNull(); // TOR 2.1.16: nothing posts before the approval
+        // a second adjustment for the same line is refused while the first is pending
+        assertThatThrownBy(() -> Actors.as(accountant, () -> recon.prepareAdjustment(new ReconService.AdjustmentInput(bank, today,
+                List.of(new ReconService.AdjustmentItem(charge.id(), "BANK_CHARGE", null)))))).isInstanceOf(Errors.Conflict.class);
+
+        // pending, the items are still not booked; once the chief accountant approves, they are in the book balance
+        var pending = Actors.as(accountant, () -> recon.reconcile(bank, today));
+        assertThat(pending.unbookedDebits()).extracting(ReconService.LineView::bankRef).contains(charge.bankRef());
+        assertThat(pending.unbookedDebits()).filteredOn(l -> l.bankRef().equals(charge.bankRef())).singleElement()
+                .satisfies(l -> assertThat(l.adjustingJournalStatus()).isEqualTo("PENDING_APPROVAL"));
+        // the preparer cannot approve it; the chief accountant's approval posts it at once, naming both (TOR 2.1.16)
+        assertThatThrownBy(() -> new WorkflowFixtures(ctx).approve(ReconAdjustments.WORKFLOW, adjustment.id(), accountant)).isInstanceOf(RuntimeException.class);
+        new WorkflowFixtures(ctx).approve(ReconAdjustments.WORKFLOW, adjustment.id(), chief);
+        var journal = ctx.getBean(ReconAdjustments.class).get(adjustment.id());
+        assertThat(journal.status()).isEqualTo("POSTED");
+        assertThat(journal.journalNo()).isNotBlank();
+        assertThat(jdbc.sql("SELECT CONCAT(status, '|', source_prepared_by, '|', source_approved_by) FROM acct.journal WHERE public_id = :j")
+                .param("j", journal.journalId()).query(String.class).single()).isEqualTo("POSTED|" + accountant + "|" + chief);
+        var lines2 = jdbc.sql("""
+                SELECT a.code, COALESCE(l.debit, 0), COALESCE(l.credit, 0) FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
+                WHERE j.public_id = :j ORDER BY l.line_no""").param("j", journal.journalId())
+                .query((rs, n) -> rs.getString(1) + "|" + rs.getBigDecimal(2).stripTrailingZeros().toPlainString() + "|"
+                        + rs.getBigDecimal(3).stripTrailingZeros().toPlainString()).list();
+        assertThat(lines2).containsExactly("5BC-RECON|75|0", bankGl + "|0|75", bankGl + "|20|0", "4BI-RECON|0|20");
+        var after = Actors.as(accountant, () -> recon.reconcile(bank, today));
+        assertThat(after.unbookedDebits()).extracting(ReconService.LineView::bankRef).doesNotContain(charge.bankRef());
+        assertThat(after.unbookedCredits()).extracting(ReconService.LineView::bankRef).doesNotContain(interest.bankRef());
+        assertThat(after.bankBalance()).isEqualByComparingTo("49945");
+        assertThat(after.bookBalance()).isEqualByComparingTo("49945");
+        assertThat(after.difference()).isEqualByComparingTo("0");
+        assertThat(Actors.as(accountant, () -> recon.lines(bank, today, today, null))).filteredOn(l -> l.bankRef().equals(charge.bankRef())).singleElement()
+                .satisfies(l -> {
+                    assertThat(l.adjustingKind()).isEqualTo("BANK_CHARGE");
+                    assertThat(l.adjustingJournalNo()).isNotBlank();
+                });
+    }
+
+    /** TOR 1.14: on a foreign-currency account the adjusting journal keeps the statement's currency, booked in pesos at the approved rate. */
+    @Test
+    @Tag("TOR-1.14")
+    void bankChargesOnAForeignCurrencyAccountAreBookedInItsCurrencyAtTheApprovedRate() {
+        var acct = new AccountingFixtures(ctx);
+        synchronized (BankReconAndPettyCashIT.class) {
+            if (jdbc.sql("SELECT COUNT(*) FROM acct.posting_rule WHERE event_type = 'BANK_RECON' AND status = 'APPROVED'").query(Long.class).single() == 0) {
+                acct.rule(chief, controller, "BANK_RECON", "BANK_CHARGES", null, null, acct.account(controller, "5BC-RECON", "EXPENSE", null, true, false, null));
+                acct.rule(chief, controller, "BANK_RECON", "INTEREST_INCOME", null, null, acct.account(controller, "4BI-RECON", "INCOME", null, true, false, null));
+            }
+        }
+        var ids = new IdentityFixtures(ctx);
+        var accountant = user(ids, "Reconciling Accountant", "ACCOUNTANT");
+        ids.activeGrant(accountant, "BANK_RECONCILER");
+        var n = System.nanoTime();
+        var code = "W" + (char) ('A' + n % 26) + (char) ('A' + (n / 26) % 26);
+        while (jdbc.sql("SELECT COUNT(*) FROM acct.currency WHERE code = :c").param("c", code).query(Long.class).single() > 0) {
+            n++;
+            code = "W" + (char) ('A' + n % 26) + (char) ('A' + (n / 26) % 26);
+        }
+        var cur = code;
+        acct.currency(accountant, cur, "Test dollar", 2);
+        acct.rate(accountant, chief, cur, today, "50.00", "Reference rate (test)");
+        // revaluation rules for the test currency, so a later fund-wide revaluation by another test can revalue it
+        acct.rule(chief, controller, "FX_REVALUATION", "UNREALIZED_GAIN", "OPERATING", cur, acct.account(controller, "4WG" + sfx, "INCOME", null, true, false, null));
+        acct.rule(chief, controller, "FX_REVALUATION", "UNREALIZED_LOSS", "OPERATING", cur, acct.account(controller, "5WL" + sfx, "EXPENSE", null, true, false, null));
+        var fxGl = acct.account(controller, "1W" + sfx, "ASSET", null, true, false, null);
+        new CashFixtures(ctx).bankAccount(treasuryOfficer, treasurer, "BW" + sfx, "Synthetic Bank", "67" + sfx, "OPERATING", unit, fxGl, cur);
+        var fxBank = jdbc.sql("SELECT public_id FROM cash.bank_account WHERE code = :c").param("c", "BW" + sfx).query(UUID.class).single();
+        Actors.as(chief, () -> tx.execute(s -> posting.post(new PostingApi.PostingRequest("test", "FUNDING", "FW" + sfx, "IN", null, today, today, false,
+                "Funding in " + cur, List.of(new PostingApi.Line(fxGl, "OPERATING", unit, new BigDecimal("50000.00"), null, null, null, null,
+                        new PostingApi.Foreign(cur, new BigDecimal("1000.00"), BigDecimal.ZERO, new BigDecimal("50"))),
+                        new PostingApi.Line(equity, "OPERATING", unit, null, new BigDecimal("50000.00"), null, null, null))))));
+        // the statement is in the account's currency
+        uploadStatement("BW" + sfx + "," + today + ",W1-" + sfx + ",Opening funds,,,1000.00,1000.00\n"
+                + "BW" + sfx + "," + today + ",W2-" + sfx + ",Service charge,,1.50,,998.50\n"
+                + "BW" + sfx + "," + today + ",W3-" + sfx + ",Interest earned,,,0.40,998.90\n");
+        var lines = Actors.as(accountant, () -> recon.lines(fxBank, today, today, null));
+        Actors.as(accountant, () -> recon.match(lines.stream().filter(l -> l.bankRef().startsWith("W1-")).findFirst().orElseThrow().id(), "BOOKED", null,
+                "Funding journal FW" + sfx));
+        var charge = lines.stream().filter(l -> l.bankRef().startsWith("W2-")).findFirst().orElseThrow();
+        var interest = lines.stream().filter(l -> l.bankRef().startsWith("W3-")).findFirst().orElseThrow();
+
+        // no date given: dated the statement date, at the approved rate of 50.00 (1.50 = 75.00, 0.40 = 20.00)
+        var adjustment = Actors.as(accountant, () -> recon.prepareAdjustment(new ReconService.AdjustmentInput(fxBank, null,
+                List.of(new ReconService.AdjustmentItem(charge.id(), "BANK_CHARGE", null), new ReconService.AdjustmentItem(interest.id(), "INTEREST", null)))));
+        assertThat(adjustment.postingDate()).isEqualTo(today);
+        // the approval posts it at once (TOR 2.1.16)
+        new WorkflowFixtures(ctx).approve(ReconAdjustments.WORKFLOW, adjustment.id(), chief);
+        var journal = ctx.getBean(ReconAdjustments.class).get(adjustment.id());
+        assertThat(journal.status()).isEqualTo("POSTED");
+        var posted = jdbc.sql("""
+                SELECT a.code, COALESCE(l.debit, 0), COALESCE(l.credit, 0), l.fc_currency, l.fc_debit, l.fc_credit, l.fx_rate FROM acct.journal_line l
+                JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
+                WHERE j.public_id = :j ORDER BY l.line_no""").param("j", journal.journalId())
+                .query((rs, i) -> rs.getString(1) + "|" + rs.getBigDecimal(2).stripTrailingZeros().toPlainString() + "|"
+                        + rs.getBigDecimal(3).stripTrailingZeros().toPlainString() + (rs.getString(4) == null ? "" : "|" + rs.getString(4).trim() + "|"
+                        + rs.getBigDecimal(5).stripTrailingZeros().toPlainString() + "|" + rs.getBigDecimal(6).stripTrailingZeros().toPlainString() + "|"
+                        + rs.getBigDecimal(7).stripTrailingZeros().toPlainString())).list();
+        assertThat(posted).containsExactly("5BC-RECON|75|0", fxGl + "|0|75|" + cur + "|0|1.5|50", fxGl + "|20|0|" + cur + "|0.4|0|50", "4BI-RECON|0|20");
+
+        // approved, the book balance in the currency agrees with the statement
+        var after = Actors.as(accountant, () -> recon.reconcile(fxBank, today));
+        assertThat(after.unbookedDebits()).isEmpty();
+        assertThat(after.unbookedCredits()).isEmpty();
+        assertThat(after.bankBalance()).isEqualByComparingTo("998.90");
+        assertThat(after.bookBalance()).isEqualByComparingTo("998.90");
+        assertThat(after.difference()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -225,9 +384,22 @@ class BankReconAndPettyCashIT extends SqlServerIntegrationTest {
         cash.collectAndDeposit(collector, cashier, unit, nature, "1500.00", bank, today);
         cash.collectAndDeposit(collector, cashier, unit, nature, "1500.00", bank, today);
         var code = "BR" + sfx;
+        // a statement whose running balance does not follow from its lines is refused (TOR 1.19)
+        var misprinted = "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance,opening_balance,closing_balance\n"
+                + code + "," + today + ",U1-" + sfx + ",Opening funds,,,50000.00,50000.00,0.00,51600.00\n"
+                + code + "," + today + ",U2-" + sfx + ",Deposit,,,1500.00,51500.00,,\n"
+                + code + "," + today + ",U3-" + sfx + ",Interest,,,10.00,51600.00,,\n";   // the bank's balance column is off by 90
+        var refused = Actors.as(reconciler, () -> ImportTestSupport.upload(ctx, "BANK_STATEMENT", "bad-" + sfx + ".csv",
+                new ByteArrayInputStream(misprinted.getBytes(StandardCharsets.UTF_8))));
+        assertThat(refused.status()).isEqualTo("HAS_ERRORS");
+        assertThat(Actors.as(reconciler, () -> ImportTestSupport.errors(ctx, refused.id()))).contains("does not follow from the previous balance");
         uploadStatement(code + "," + today + ",U1-" + sfx + ",Opening funds,,,50000.00,50000.00\n"
                 + code + "," + today + ",U2-" + sfx + ",Deposit,,,1500.00,51500.00\n"
-                + code + "," + today + ",U3-" + sfx + ",Interest,,,10.00,51600.00\n");   // the bank's balance column is off by 90
+                + code + "," + today + ",U3-" + sfx + ",Interest,,,10.00,51510.00\n");
+        // a book entry of 90 out of the bank account that the bank does not show: an unexplained difference
+        Actors.as(chief, () -> tx.execute(s -> posting.post(new PostingApi.PostingRequest("test", "ADJUST", "X" + sfx, "IN", null, today, today, false,
+                "Unexplained entry", List.of(new PostingApi.Line(expense, "OPERATING", unit, new BigDecimal("90.00"), null, null, null, null),
+                        new PostingApi.Line(bankGl, "OPERATING", unit, null, new BigDecimal("90.00"), null, null, null))))));
         var lines = Actors.as(reconciler, () -> recon.lines(bank, today, today, null));
         var credit = lines.stream().filter(l -> l.bankRef().startsWith("U2-")).findFirst().orElseThrow();
         assertThat(credit.status()).isEqualTo("UNMATCHED");
@@ -250,7 +422,7 @@ class BankReconAndPettyCashIT extends SqlServerIntegrationTest {
         assertThat(r.difference()).isEqualByComparingTo("90");
         assertThatThrownBy(() -> Actors.as(reconciler, () -> recon.submit(bank, today, null))).isInstanceOf(Errors.RuleViolation.class)
                 .hasMessageContaining("explain");
-        var kept = Actors.as(reconciler, () -> recon.submit(bank, today, "Bank misprinted the running balance; confirmed by phone"));
+        var kept = Actors.as(reconciler, () -> recon.submit(bank, today, "Entry of 90 under investigation; confirmed with the bank by phone"));
         assertThat(kept.difference()).isEqualByComparingTo("90");
         assertThat(kept.status()).isEqualTo("PENDING");
         assertThatThrownBy(() -> Actors.as(reconciler, () -> recon.submit(bank, today, "again"))).isInstanceOf(Errors.Conflict.class);

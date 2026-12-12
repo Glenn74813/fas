@@ -31,7 +31,10 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
     private final PeriodService periods;
     private final OrgDirectory org;
 
-    LedgerReports(JdbcClient jdbc, AccessGuard access, PeriodService periods, OrgDirectory org) {
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
+
+    LedgerReports(JdbcClient jdbc, AccessGuard access, PeriodService periods, OrgDirectory org, ph.gov.pcso.fas.organization.ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.jdbc = jdbc;
         this.access = access;
         this.periods = periods;
@@ -53,16 +56,29 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
 
     record TrialBalance(String periodName, LocalDate startDate, LocalDate endDate, String fundCode, UUID orgUnitId,
             List<TrialBalanceRow> rows, BigDecimal totalDebit, BigDecimal totalCredit, BigDecimal periodDebit,
-            BigDecimal periodCredit, boolean balanced) {
+            BigDecimal periodCredit, boolean balanced, String coverage) {
     }
 
+    /**
+     * A posted line with its trail (TOR 2.1.7, 2.1.8): document and posting dates, the source module and document, who
+     * prepared and approved the entry (for a journal posted from a module, its source document's preparer and approver
+     * when recorded), when it was approved and when posted.
+     */
     record LedgerLine(UUID journalId, String journalNo, LocalDate postingDate, String journalType, String description,
-            String fundCode, String orgUnitCode, BigDecimal debit, BigDecimal credit, BigDecimal balance) {
+            String fundCode, String orgUnitCode, BigDecimal debit, BigDecimal credit, BigDecimal balance, LocalDate documentDate,
+            String orgUnitName, String sourceModule, String sourceRef, String preparedBy, java.time.Instant preparedAt,
+            String approvedBy, java.time.Instant approvedAt, java.time.Instant postedAt) {
+
+        LedgerLine(UUID journalId, String journalNo, LocalDate postingDate, String journalType, String description,
+                String fundCode, String orgUnitCode, BigDecimal debit, BigDecimal credit, BigDecimal balance, LocalDate documentDate) {
+            this(journalId, journalNo, postingDate, journalType, description, fundCode, orgUnitCode, debit, credit, balance, documentDate,
+                    null, null, null, null, null, null, null, null);
+        }
     }
 
     record GeneralLedger(String accountCode, String accountName, String accountType, LocalDate from, LocalDate to,
             String fundCode, UUID orgUnitId, BigDecimal opening, List<LedgerLine> lines, BigDecimal totalDebit,
-            BigDecimal totalCredit, BigDecimal closing, boolean truncated) {
+            BigDecimal totalCredit, BigDecimal closing, boolean truncated, String coverage) {
     }
 
     @Transactional(readOnly = true)
@@ -76,8 +92,21 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
      */
     @Transactional(readOnly = true)
     public TrialBalance trialBalance(UUID periodId, String fundCode, UUID orgUnitId, boolean includeSubUnits) {
+        return trialBalance(periodId, fundCode, orgUnitId, includeSubUnits, null);
+    }
+
+    /** As above, limited to the offices under a unit of a reporting dimension (a sector, region, branch …; TOR 1.2). */
+    @Transactional(readOnly = true)
+    public TrialBalance trialBalance(UUID periodId, String fundCode, UUID orgUnitId, boolean includeSubUnits, UUID dimensionUnitId) {
+        return trialBalance(periodId, fundCode, orgUnitId, includeSubUnits, dimensionUnitId, null);
+    }
+
+    /** With the basis of the grouping (TOR 1.4): the structure as it stood at the end of the period, or as it stands now. */
+    @Transactional(readOnly = true)
+    public TrialBalance trialBalance(UUID periodId, String fundCode, UUID orgUnitId, boolean includeSubUnits, UUID dimensionUnitId, String dimensionAsOf) {
         access.require(READ);
         var p = periods.byPublicId(periodId).orElseThrow(() -> new Errors.NotFound("Period"));
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, p.getEndDate());
         var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
         Long unit = orgUnitId == null ? null : org.unitOn(orgUnitId, p.getEndDate()).map(OrgDirectory.UnitRef::id)
                 .orElseThrow(() -> new Errors.NotFound("Org unit"));
@@ -90,6 +119,16 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
                         units.add(u);
                     }
                 }
+            }
+        }
+        if (!by.all()) {
+            // the offices under the dimension, narrowed to the chosen office and its sub-units if one was chosen too
+            var under = by.unitIds();
+            if (unit == null) {
+                units.addAll(under);
+                unit = -1L;
+            } else {
+                units.retainAll(under);
             }
         }
         var fyStart = jdbc.sql("SELECT start_date FROM acct.fiscal_year WHERE id = :id").param("id", p.getFiscalYearId())
@@ -184,7 +223,7 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
             pc = pc.add(r.periodCredit());
         }
         return new TrialBalance(p.getName(), p.getStartDate(), p.getEndDate(), fund, orgUnitId, out, totalDr, totalCr, pd, pc,
-                totalDr.compareTo(totalCr) == 0 && pd.compareTo(pc) == 0);
+                totalDr.compareTo(totalCr) == 0 && pd.compareTo(pc) == 0, by.label());
     }
 
     private static BigDecimal[] acc(java.util.Map<String, BigDecimal[]> m, String code) {
@@ -194,6 +233,20 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
     /** Posted lines of one account between two dates with a running balance (TOR 6.2: drill-down to the journal). */
     @Transactional(readOnly = true)
     public GeneralLedger generalLedger(String accountCode, LocalDate from, LocalDate to, String fundCode, UUID orgUnitId) {
+        return generalLedger(accountCode, from, to, fundCode, orgUnitId, ph.gov.pcso.fas.organization.ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the offices under a unit of a reporting dimension (TOR 1.2), as the structure stood on {@code to} or stands now. */
+    @Transactional(readOnly = true)
+    public GeneralLedger generalLedger(String accountCode, LocalDate from, LocalDate to, String fundCode, UUID orgUnitId,
+            ph.gov.pcso.fas.organization.ReportingDimensions.By dimension) {
+        return generalLedger(accountCode, from, to, fundCode, orgUnitId, dimension, GL_LIMIT);
+    }
+
+    /** As above with at most {@code limit} lines ({@code truncated} past it): the printed book asks for far more than the screen. */
+    @Transactional(readOnly = true)
+    public GeneralLedger generalLedger(String accountCode, LocalDate from, LocalDate to, String fundCode, UUID orgUnitId,
+            ph.gov.pcso.fas.organization.ReportingDimensions.By dimension, int limit) {
         access.require(READ);
         if (from == null || to == null || to.isBefore(from)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
@@ -223,59 +276,94 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
         params.put("openFrom", new SqlParameterValue(Types.DATE, openingFrom == null ? null : java.sql.Date.valueOf(openingFrom)));
         params.put("fund", new SqlParameterValue(Types.NVARCHAR, fund));
         params.put("unit", new SqlParameterValue(Types.BIGINT, unit));
+        var by = dimensions.filter(dimension, to);
+        params.put("allUnits", by.sqlAll());
+        params.put("units", by.sqlUnits());
         var opening = jdbc.sql("""
                 SELECT COALESCE(SUM(l.debit - l.credit), 0) FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id
                 WHERE l.account_id = :acct AND j.status IN ('POSTED', 'REVERSED') AND j.posting_date < :from
                   AND (:openFrom IS NULL OR j.posting_date >= :openFrom)
                   AND (:fund IS NULL OR l.fund_code = :fund) AND (:unit IS NULL OR l.org_unit_id = :unit)
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
                 """).params(params).query(BigDecimal.class).single();
         var raw = jdbc.sql("""
                 SELECT TOP (%d) j.public_id, j.journal_no, j.posting_date, j.journal_type,
-                       COALESCE(l.description, j.description), l.fund_code, l.org_unit_id, l.debit, l.credit
+                       COALESCE(l.description, j.description), l.fund_code, l.org_unit_id, l.debit, l.credit, j.document_date,
+                       j.source_module, j.source_ref, COALESCE(spu.display_name, pu.display_name),
+                       CASE WHEN j.source_prepared_by IS NOT NULL THEN j.source_prepared_at ELSE j.prepared_at END,
+                       COALESCE(au.display_name, sau.display_name),
+                       CASE WHEN j.approved_by IS NULL AND j.source_approved_at IS NOT NULL THEN j.source_approved_at ELSE j.approved_at END,
+                       j.posted_at
                 FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id
+                LEFT JOIN iam.v_user pu ON pu.id = j.prepared_by
+                LEFT JOIN iam.v_user au ON au.id = j.approved_by
+                LEFT JOIN iam.v_user spu ON spu.id = j.source_prepared_by
+                LEFT JOIN iam.v_user sau ON sau.id = j.source_approved_by
                 WHERE l.account_id = :acct AND j.status IN ('POSTED', 'REVERSED') AND j.posting_date BETWEEN :from AND :to
                   AND (:fund IS NULL OR l.fund_code = :fund) AND (:unit IS NULL OR l.org_unit_id = :unit)
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
                 ORDER BY j.posting_date, j.journal_no, l.line_no
-                """.formatted(GL_LIMIT + 1)).params(params).query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)),
+                """.formatted(limit + 1)).params(params).query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)),
                         rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4), rs.getString(5), rs.getString(6),
-                        rs.getLong(7), rs.getBigDecimal(8), rs.getBigDecimal(9)}).list();
-        var truncated = raw.size() > GL_LIMIT;
-        var unitCodes = new HashMap<Long, String>();
+                        rs.getLong(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getObject(10, LocalDate.class), rs.getString(11),
+                        rs.getString(12), rs.getString(13), instant(rs, 14), rs.getString(15), instant(rs, 16),
+                        instant(rs, 17)}).list();
+        var truncated = raw.size() > limit;
+        var unitRefs = new HashMap<Long, java.util.Optional<OrgDirectory.UnitRef>>();
         var lines = new ArrayList<LedgerLine>();
         var running = opening;
         var td = BigDecimal.ZERO;
         var tc = BigDecimal.ZERO;
-        for (var r : raw.subList(0, Math.min(raw.size(), GL_LIMIT))) {
+        for (var r : raw.subList(0, Math.min(raw.size(), limit))) {
             var d = (BigDecimal) r[7];
             var c = (BigDecimal) r[8];
             running = running.add(d).subtract(c);
             td = td.add(d);
             tc = tc.add(c);
-            var unitCode = unitCodes.computeIfAbsent((Long) r[6], id -> org.unit(id).map(OrgDirectory.UnitRef::code).orElse(null));
+            var unitRef = unitRefs.computeIfAbsent((Long) r[6], org::unit);
             lines.add(new LedgerLine((UUID) r[0], (String) r[1], (LocalDate) r[2], (String) r[3], (String) r[4], (String) r[5],
-                    unitCode, d, c, running));
+                    unitRef.map(OrgDirectory.UnitRef::code).orElse(null), d, c, running, (LocalDate) r[9],
+                    unitRef.map(OrgDirectory.UnitRef::name).orElse(null), (String) r[10], (String) r[11], (String) r[12],
+                    (java.time.Instant) r[13], (String) r[14], (java.time.Instant) r[15], (java.time.Instant) r[16]));
         }
         return new GeneralLedger(code, (String) account[2], type, from, to, fund, orgUnitId, opening, lines, td, tc, running,
-                truncated);
+                truncated, by.label());
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<AccountBalance> balances(int yearNo, int throughPeriodNo, String fundCode) {
+        return balances(yearNo, throughPeriodNo, fundCode, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountBalance> balances(int yearNo, int throughPeriodNo, String fundCode, java.util.Collection<Long> orgUnitIds) {
         var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
+        // TOR 5.1: the year's own closing entries are left out, so its statements show the year's result after its
+        // adjustment periods (before or after audit adjustments, by the period chosen) rather than income and expense at nil
         return jdbc.sql("""
+                WITH b AS (
+                    SELECT b.account_id, b.fund_code, b.org_unit_id, b.period_id, b.debit_total - b.credit_total AS net FROM acct.gl_balance b
+                    UNION ALL
+                    SELECT l.account_id, l.fund_code, l.org_unit_id, j.period_id, l.credit - l.debit
+                    FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id
+                    JOIN acct.accounting_period cp ON cp.id = j.period_id JOIN acct.fiscal_year cy ON cy.id = cp.fiscal_year_id
+                    WHERE j.entry_kind = 'CLOSING' AND j.status IN ('POSTED', 'REVERSED') AND cy.year_no = :year
+                )
                 SELECT a.id, a.code, a.account_type,
-                       SUM(CASE WHEN y.year_no = :year AND p.period_no <= :pno THEN b.debit_total - b.credit_total ELSE 0 END),
-                       SUM(b.debit_total - b.credit_total)
-                FROM acct.gl_balance b
+                       SUM(CASE WHEN y.year_no = :year AND p.period_no <= :pno THEN b.net ELSE 0 END),
+                       SUM(b.net)
+                FROM b
                 JOIN acct.accounting_period p ON p.id = b.period_id
                 JOIN acct.fiscal_year y ON y.id = p.fiscal_year_id
                 JOIN acct.account a ON a.id = b.account_id
                 WHERE (y.year_no < :year OR (y.year_no = :year AND p.period_no <= :pno))
-                  AND (:fund IS NULL OR b.fund_code = :fund)
+                  AND (:fund IS NULL OR b.fund_code = :fund) AND (:allUnits = 1 OR b.org_unit_id IN (:units))
                 GROUP BY a.id, a.code, a.account_type
                 ORDER BY a.code
                 """).param("year", yearNo).param("pno", throughPeriodNo).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                .param("allUnits", orgUnitIds == null ? 1 : 0).param("units", units(orgUnitIds))
                 .query((rs, n) -> new AccountBalance(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4),
                         rs.getBigDecimal(5))).list();
     }
@@ -302,6 +390,13 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
     @Override
     @Transactional(readOnly = true)
     public List<AccountBalance> cashFlows(int yearNo, int throughPeriodNo, String fundCode, java.util.Collection<Long> cashAccountIds) {
+        return cashFlows(yearNo, throughPeriodNo, fundCode, cashAccountIds, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountBalance> cashFlows(int yearNo, int throughPeriodNo, String fundCode, java.util.Collection<Long> cashAccountIds,
+            java.util.Collection<Long> orgUnitIds) {
         if (cashAccountIds == null || cashAccountIds.isEmpty()) {
             return List.of();
         }
@@ -313,15 +408,15 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
                     JOIN acct.journal j ON j.id = l.journal_id
                     JOIN acct.accounting_period p ON p.id = j.period_id JOIN acct.fiscal_year y ON y.id = p.fiscal_year_id
                     WHERE y.year_no = :year AND p.period_no <= :pno AND j.status IN ('POSTED', 'REVERSED') AND l.account_id IN (:cash)
-                      AND (:fund IS NULL OR l.fund_code = :fund))
+                      AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)))
                 SELECT a.id, a.code, a.account_type, SUM(l.credit - l.debit)
                 FROM acct.journal_line l JOIN cj ON cj.journal_id = l.journal_id JOIN acct.account a ON a.id = l.account_id
-                WHERE l.account_id NOT IN (:cash) AND (:fund IS NULL OR l.fund_code = :fund)
+                WHERE l.account_id NOT IN (:cash) AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
                 GROUP BY a.id, a.code, a.account_type
                 HAVING SUM(l.credit - l.debit) <> 0
                 ORDER BY a.code
                 """).param("year", yearNo).param("pno", throughPeriodNo).param("cash", List.copyOf(cashAccountIds))
-                .param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                .param("fund", new SqlParameterValue(Types.NVARCHAR, fund)).param("allUnits", orgUnitIds == null ? 1 : 0).param("units", units(orgUnitIds))
                 .query((rs, n) -> new AccountBalance(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getBigDecimal(4))).list();
     }
 
@@ -345,6 +440,17 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
                 .query(BigDecimal.class).single();
     }
 
+    /** For an IN list: the offices, never empty (an empty set matches none). */
+    private static List<Long> units(java.util.Collection<Long> orgUnitIds) {
+        return orgUnitIds == null || orgUnitIds.isEmpty() ? List.of(-1L) : List.copyOf(orgUnitIds);
+    }
+
+    /** A DATETIME2 column kept in UTC (as Hibernate writes Instants), read whatever the JVM's time zone. */
+    private static java.time.Instant instant(java.sql.ResultSet rs, int column) throws java.sql.SQLException {
+        var t = rs.getTimestamp(column, java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")));
+        return t == null ? null : t.toInstant();
+    }
+
     private static boolean blank(String s) {
         return s == null || s.isBlank();
     }
@@ -352,15 +458,127 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
     @Override
     @Transactional(readOnly = true)
     public List<Restatement> restatements(Integer postedInYear, Integer restatesYear, String fundCode) {
+        return restatements(postedInYear, restatesYear, fundCode, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Restatement> restatements(Integer postedInYear, Integer restatesYear, String fundCode, java.util.Collection<Long> orgUnitIds) {
         var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
         return jdbc.sql("""
                 SELECT a.id, a.code, SUM(l.debit - l.credit) FROM acct.journal_tag t JOIN acct.journal j ON j.id = t.journal_id
                 JOIN acct.journal_line l ON l.journal_id = j.id JOIN acct.account a ON a.id = l.account_id
-                WHERE t.kind = 'PRIOR_PERIOD_ERROR' AND j.status = 'POSTED'
+                WHERE t.kind IN ('PRIOR_PERIOD_ERROR', 'CHANGE_IN_ACCOUNTING_POLICY') AND j.status = 'POSTED'
                   AND (:posted IS NULL OR YEAR(j.posting_date) = :posted) AND (:restated IS NULL OR t.restates_year = :restated)
-                  AND (:fund IS NULL OR l.fund_code = :fund)
+                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
                 GROUP BY a.id, a.code""").param("posted", new SqlParameterValue(Types.INTEGER, postedInYear))
+                .param("allUnits", orgUnitIds == null ? 1 : 0).param("units", units(orgUnitIds))
                 .param("restated", new SqlParameterValue(Types.INTEGER, restatesYear)).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
                 .query((rs, n) -> new Restatement(rs.getLong(1), rs.getString(2), rs.getBigDecimal(3))).list();
+    }
+
+    /** The first day of the fiscal year holding {@code d} (1 January when no fiscal year covers it). */
+    private LocalDate fiscalYearStart(LocalDate d) {
+        return jdbc.sql("SELECT TOP 1 start_date FROM acct.fiscal_year WHERE start_date <= :d AND end_date >= :d").param("d", d)
+                .query(LocalDate.class).optional().orElse(d.withDayOfYear(1));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DatedBalance> balancesBetween(LocalDate from, LocalDate to, String fundCode, java.util.Collection<Long> orgUnitIds, boolean excludeClosing) {
+        if (from == null || to == null || to.isBefore(from)) {
+            throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
+        }
+        var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
+        return jdbc.sql("""
+                SELECT a.id, a.code, a.account_type, l.fund_code, l.org_unit_id,
+                       SUM(CASE WHEN j.posting_date < :from THEN l.debit - l.credit ELSE 0 END),
+                       SUM(CASE WHEN j.posting_date < :from AND j.posting_date >= :ys THEN l.debit - l.credit ELSE 0 END),
+                       SUM(CASE WHEN j.posting_date >= :from THEN l.debit ELSE 0 END),
+                       SUM(CASE WHEN j.posting_date >= :from THEN l.credit ELSE 0 END)
+                FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
+                WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :to
+                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:noClosing = 0 OR j.entry_kind <> 'CLOSING' OR j.posting_date < :cys)
+                GROUP BY a.id, a.code, a.account_type, l.fund_code, l.org_unit_id
+                ORDER BY a.code
+                """).param("from", from).param("to", to).param("ys", fiscalYearStart(from)).param("cys", fiscalYearStart(to))
+                .param("fund", new SqlParameterValue(Types.NVARCHAR, fund)).param("allUnits", orgUnitIds == null ? 1 : 0).param("units", units(orgUnitIds))
+                .param("noClosing", excludeClosing ? 1 : 0)
+                .query((rs, n) -> new DatedBalance(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getBigDecimal(6),
+                        rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9))).list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SegmentedBalance> balancesBetweenBySegment(LocalDate from, LocalDate to, String fundCode, java.util.Collection<Long> orgUnitIds,
+            boolean excludeClosing, String segmentCode) {
+        if (from == null || to == null || to.isBefore(from)) {
+            throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
+        }
+        if (blank(segmentCode)) {
+            throw new Errors.RuleViolation("REQUIRED", "Choose the chart segment");
+        }
+        var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
+        return jdbc.sql("""
+                SELECT a.id, a.code, a.account_type, l.fund_code, l.org_unit_id,
+                       SUM(CASE WHEN j.posting_date < :from THEN l.debit - l.credit ELSE 0 END),
+                       SUM(CASE WHEN j.posting_date < :from AND j.posting_date >= :ys THEN l.debit - l.credit ELSE 0 END),
+                       SUM(CASE WHEN j.posting_date >= :from THEN l.debit ELSE 0 END),
+                       SUM(CASE WHEN j.posting_date >= :from THEN l.credit ELSE 0 END),
+                       s.value_code
+                FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
+                LEFT JOIN acct.journal_line_segment s ON s.journal_line_id = l.id AND s.segment_code = :seg
+                WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :to
+                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:noClosing = 0 OR j.entry_kind <> 'CLOSING' OR j.posting_date < :cys)
+                GROUP BY a.id, a.code, a.account_type, l.fund_code, l.org_unit_id, s.value_code
+                ORDER BY a.code
+                """).param("from", from).param("to", to).param("ys", fiscalYearStart(from)).param("cys", fiscalYearStart(to))
+                .param("seg", segmentCode.trim().toUpperCase())
+                .param("fund", new SqlParameterValue(Types.NVARCHAR, fund)).param("allUnits", orgUnitIds == null ? 1 : 0).param("units", units(orgUnitIds))
+                .param("noClosing", excludeClosing ? 1 : 0)
+                .query((rs, n) -> new SegmentedBalance(new DatedBalance(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5),
+                        rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9)), rs.getString(10))).list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<SegmentNames> segmentNames(String segmentCode) {
+        if (blank(segmentCode)) {
+            return java.util.Optional.empty();
+        }
+        var code = segmentCode.trim().toUpperCase();
+        return jdbc.sql("SELECT name FROM acct.coa_segment WHERE code = :c").param("c", code).query(String.class).optional().map(name -> {
+            var values = new java.util.LinkedHashMap<String, String>();
+            jdbc.sql("SELECT code, name FROM acct.coa_segment_value WHERE segment_code = :c ORDER BY code").param("c", code)
+                    .query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).list().forEach(v -> values.put(v[0], v[1]));
+            return new SegmentNames(code, name, values);
+        });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountBalance> cashFlowsBetween(LocalDate from, LocalDate to, String fundCode, java.util.Collection<Long> cashAccountIds,
+            java.util.Collection<Long> orgUnitIds) {
+        if (cashAccountIds == null || cashAccountIds.isEmpty()) {
+            return List.of();
+        }
+        var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
+        return jdbc.sql("""
+                WITH cj AS (
+                    SELECT DISTINCT l.journal_id FROM acct.journal_line l
+                    JOIN acct.journal j ON j.id = l.journal_id
+                    WHERE j.posting_date BETWEEN :from AND :to AND j.status IN ('POSTED', 'REVERSED') AND l.account_id IN (:cash)
+                      AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)))
+                SELECT a.id, a.code, a.account_type, SUM(l.credit - l.debit)
+                FROM acct.journal_line l JOIN cj ON cj.journal_id = l.journal_id JOIN acct.account a ON a.id = l.account_id
+                WHERE l.account_id NOT IN (:cash) AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                GROUP BY a.id, a.code, a.account_type
+                HAVING SUM(l.credit - l.debit) <> 0
+                ORDER BY a.code
+                """).param("from", from).param("to", to).param("cash", List.copyOf(cashAccountIds))
+                .param("fund", new SqlParameterValue(Types.NVARCHAR, fund)).param("allUnits", orgUnitIds == null ? 1 : 0).param("units", units(orgUnitIds))
+                .query((rs, n) -> new AccountBalance(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getBigDecimal(4))).list();
     }
 }

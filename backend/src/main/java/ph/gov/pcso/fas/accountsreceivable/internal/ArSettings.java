@@ -19,6 +19,8 @@ class ArSettings {
     static final String WRITE_OFF_THRESHOLD = "ar.writeoff-threshold";
     static final String PENALTY_RULES = "ar.penalty-rules";
     static final String LETTER_TEMPLATES = "ar.letter-templates";
+    /** Increment 160: the write-off policy (eligibility, documents, bands, accounting); see {@link WriteOffPolicy}. */
+    static final String WRITE_OFF_POLICY = "ar.writeoff-policy";
 
     record VersionedList<T>(List<T> items, UUID versionId) {
     }
@@ -46,8 +48,29 @@ class ArSettings {
         });
     }
 
+    /**
+     * The largest residual agent balance written off as a rounding difference (TOR 25.1.20): the write-off policy's
+     * residual limit when the approved policy sets one, otherwise the older setting {@value #WRITE_OFF_THRESHOLD}.
+     */
     Optional<BigDecimal> writeOffThreshold(LocalDate date) {
+        var fromPolicy = writeOffPolicy(date).map(p -> p.policy().residualLimit());
+        if (fromPolicy.isPresent()) {
+            return fromPolicy;
+        }
         return config.effective(WRITE_OFF_THRESHOLD, date).map(v -> new BigDecimal(v.value().trim()));
+    }
+
+    record VersionedPolicy(WriteOffPolicy.Policy policy, UUID versionId, LocalDate effectiveFrom) {
+    }
+
+    /** The approved write-off policy on {@code date} (Increment 160), if any. */
+    Optional<VersionedPolicy> writeOffPolicy(LocalDate date) {
+        return config.effective(WRITE_OFF_POLICY, date).map(v -> {
+            var problems = new ArrayList<String>();
+            var policy = WriteOffPolicy.parse(v.value(), mapper, problems);
+            invalidIf(problems, WRITE_OFF_POLICY);
+            return new VersionedPolicy(policy, v.versionId(), v.effectiveFrom());
+        });
     }
 
     /** The approved penalty and fee rules on {@code date} (TOR 25.1.11), if any. */

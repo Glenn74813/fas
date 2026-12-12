@@ -16,7 +16,21 @@ public final class LocalPortal {
     private LocalPortal() {
     }
 
+    /** The online demo (cloudflare/README.md), whose address e-invoice links and QR codes carry. */
+    static final String DEMO_SITE = "https://fas-demo.pages.dev";
+
     public static void main(String[] args) {
+        // Buyers' e-invoice links and QR codes point at the online demo, which forwards them here, so they open from
+        // any phone. FAS_PUBLIC_BASE_URL (or -Dfas.public-base-url) overrides it.
+        if (System.getenv("FAS_PUBLIC_BASE_URL") == null && System.getProperty("fas.public-base-url") == null) {
+            System.setProperty("fas.public-base-url", DEMO_SITE);
+        }
+        // Demo sessions last a working day of inactivity (production keeps FAS_SESSION_IDLE_TIMEOUT, 30 min by default),
+        // so a demo left open is not signed out; the page also renews the session while the user works.
+        if (System.getenv("FAS_SESSION_IDLE_TIMEOUT") == null && System.getProperty("spring.session.timeout") == null) {
+            System.setProperty("spring.session.timeout", "8h");
+            System.setProperty("server.servlet.session.timeout", "8h");
+        }
         SpringApplication.from(FasApplication::main).with(LocalPortalConfig.class).run(args);
     }
 }

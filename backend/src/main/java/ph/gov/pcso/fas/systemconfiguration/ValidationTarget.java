@@ -40,4 +40,15 @@ public interface ValidationTarget {
     String appliedWhen();
 
     List<Field> fields();
+
+    /**
+     * A target described by data, for a module that registers several targets as {@code @Bean}s (each module keeps its
+     * targets with the documents they describe).
+     */
+    static ValidationTarget of(String code, String name, String appliedWhen, Field... fields) {
+        return new Described(code, name, appliedWhen, List.of(fields));
+    }
+
+    record Described(String code, String name, String appliedWhen, List<Field> fields) implements ValidationTarget {
+    }
 }

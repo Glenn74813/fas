@@ -26,7 +26,17 @@ final class WithholdingTaxes {
      * BUSINESS (money payments subject to withholding of business tax).
      */
     record Entry(String code, String name, BigDecimal rate, String base, BigDecimal vatRate, String rounding,
-            List<String> categories, String atc, String section) {
+            List<String> categories, String atc, String section, List<String> vatStatuses) {
+
+        Entry(String code, String name, BigDecimal rate, String base, BigDecimal vatRate, String rounding, List<String> categories, String atc,
+                String section) {
+            this(code, name, rate, base, vatRate, rounding, categories, atc, section, null);
+        }
+
+        /** Whether the entry applies to a supplier of this VAT status ({@code vatStatuses} empty: to every supplier). */
+        boolean appliesTo(String vatStatus) {
+            return vatStatuses == null || vatStatuses.isEmpty() || (vatStatus != null && vatStatuses.contains(vatStatus));
+        }
 
         String atcOrCode() {
             return atc == null || atc.isBlank() ? code : atc.trim();
@@ -42,7 +52,8 @@ final class WithholdingTaxes {
     record Tax(String code, String name, BigDecimal base, BigDecimal rate, BigDecimal amount) {
     }
 
-    private static final Set<String> BASES = Set.of("GROSS", "NET_OF_VAT");
+    /** EXCL_VAT: net of VAT for a VAT-registered supplier, the gross for any other (RR 2-98 Sec. 2.57.2 as amended). */
+    private static final Set<String> BASES = Set.of("GROSS", "NET_OF_VAT", "EXCL_VAT");
     private static final Set<String> ROUNDINGS = Set.of("HALF_UP", "HALF_EVEN");
 
     private WithholdingTaxes() {
@@ -59,7 +70,7 @@ final class WithholdingTaxes {
         for (var e : entries) {
             if (e.code() == null || e.rate() == null || e.rate().signum() < 0 || e.rate().compareTo(BigDecimal.ONE) >= 0
                     || e.base() == null || !BASES.contains(e.base()) || e.rounding() == null || !ROUNDINGS.contains(e.rounding()) || e.categories() == null
-                    || ("NET_OF_VAT".equals(e.base()) && (e.vatRate() == null || e.vatRate().signum() <= 0))) {
+                    || (("NET_OF_VAT".equals(e.base()) || "EXCL_VAT".equals(e.base())) && (e.vatRate() == null || e.vatRate().signum() <= 0))) {
                 throw new Errors.RuleViolation("TAX_TABLE_INVALID", "Tax table entry " + e.code() + " is incomplete: it needs a rate "
                         + "below 1, a base (GROSS or NET_OF_VAT, with vatRate), a rounding (HALF_UP or HALF_EVEN) and categories");
             }
@@ -72,16 +83,21 @@ final class WithholdingTaxes {
 
     /** Taxes for {@code gross} paid to a supplier in {@code category}; empty if the category has none. */
     static List<Tax> compute(List<Entry> table, String category, BigDecimal gross) {
+        return compute(table, category, null, gross);
+    }
+
+    /** As above for a supplier of {@code vatStatus} (VAT, NON_VAT, EXEMPT): entries limited to other statuses are skipped. */
+    static List<Tax> compute(List<Entry> table, String category, String vatStatus, BigDecimal gross) {
         var out = new ArrayList<Tax>();
         if (category == null) {
             return out;
         }
         for (var e : table) {
-            if (!e.categories().contains(category)) {
+            if (!e.categories().contains(category) || !e.appliesTo(vatStatus)) {
                 continue;
             }
             var mode = RoundingMode.valueOf(e.rounding());
-            var base = "GROSS".equals(e.base()) ? gross
+            var base = "GROSS".equals(e.base()) || ("EXCL_VAT".equals(e.base()) && !"VAT".equals(vatStatus)) ? gross
                     : gross.divide(BigDecimal.ONE.add(e.vatRate()), MathContext.DECIMAL128).setScale(2, mode);
             var amount = base.multiply(e.rate()).setScale(2, mode);
             out.add(new Tax(e.code(), e.name() == null ? e.code() : e.name(), base, e.rate(), amount));

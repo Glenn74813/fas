@@ -12,5 +12,35 @@ erDiagram
         bigint id PK
         uniqueidentifier public_id UK
     }
+    intg_pcso_feed {
+        nvarchar_20 code PK
+        bigint run_as_user_id FK
+        bigint updated_by FK
+    }
+    intg_pcso_feed_record {
+        bigint id PK
+        uniqueidentifier public_id UK
+        nvarchar_20 feed_code FK
+        bigint run_id FK
+        bigint resolved_by FK
+    }
+    intg_pcso_feed_run {
+        bigint id PK
+        uniqueidentifier public_id UK
+        nvarchar_20 feed_code FK
+        bigint triggered_by FK
+        bigint run_as_user_id FK
+    }
+    iam_fas_user {
+        bigint id PK
+    }
     intg_outbox_message ||--o{ intg_integration_attempt : "message_id"
+    iam_fas_user |o--o{ intg_pcso_feed : "run_as_user_id"
+    iam_fas_user |o--o{ intg_pcso_feed : "updated_by"
+    intg_pcso_feed ||--o{ intg_pcso_feed_record : "feed_code"
+    iam_fas_user |o--o{ intg_pcso_feed_record : "resolved_by"
+    intg_pcso_feed_run ||--o{ intg_pcso_feed_record : "run_id"
+    iam_fas_user |o--o{ intg_pcso_feed_run : "run_as_user_id"
+    iam_fas_user |o--o{ intg_pcso_feed_run : "triggered_by"
+    intg_pcso_feed ||--o{ intg_pcso_feed_run : "feed_code"
 ```

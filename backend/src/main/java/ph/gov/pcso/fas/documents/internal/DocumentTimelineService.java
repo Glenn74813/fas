@@ -52,10 +52,17 @@ class DocumentTimelineService {
         var types = workflowTypes == null ? List.<String>of() : workflowTypes.stream().map(t -> t.trim().toUpperCase(Locale.ROOT)).filter(t -> !t.isEmpty()).toList();
         var ids = new LinkedHashSet<String>();
         (refs == null ? List.<String>of() : refs).stream().map(String::trim).filter(r -> !r.isEmpty() && r.length() <= 100).forEach(ids::add);
-        if (types.isEmpty() || ids.isEmpty() || ids.size() > 5 || types.size() > 5) {
-            throw new Errors.RuleViolation("INVALID_REQUEST", "Name the document's workflow types and its references (up to 5 each)");
+        if (types.isEmpty() || ids.isEmpty() || ids.size() > 5 || types.size() > 8) {
+            throw new Errors.RuleViolation("INVALID_REQUEST", "Name the document's workflow types (up to 8) and its references (up to 5)");
         }
         requireAccess(types);
+        // documents approved under their own ID that belong to this one's history (e.g. a check's void after release)
+        var given = List.copyOf(ids);
+        for (var t : types) {
+            for (var s : sources) {
+                s.relatedRefs(t, given).stream().filter(r -> r != null && !r.isBlank() && r.length() <= 100).limit(50).forEach(ids::add);
+            }
+        }
         var events = new ArrayList<Event>();
         var instances = jdbc.sql("""
                 SELECT i.id, d.name, i.status, i.started_at, i.completed_at, i.outcome_reason, u.display_name

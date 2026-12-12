@@ -130,6 +130,23 @@ class ValidationRuleService implements DataValidation {
                 .orElse(List.of());
     }
 
+    @Override
+    public void enforce(String code, LocalDate date, Subject subject, String what) {
+        var target = rules.target(code).orElseThrow(() -> new IllegalArgumentException("No validation target " + code));
+        var broken = config.effective(ValidationRuleValidator.key(code), "", date == null ? clock.today() : date)
+                .map(v -> ValidationRules.broken(target, set(v.versionId(), v.value()), clock.today(), subject))
+                .orElse(List.of());
+        if (broken.isEmpty()) {
+            return;
+        }
+        var names = broken.stream().map(b -> b.rule().name() == null || b.rule().name().isBlank() ? b.rule().id() : b.rule().name().trim())
+                .distinct().map(n -> "\u201c" + n + "\u201d").toList();
+        throw new Errors.RuleViolation("VALIDATION_RULES", "The " + what + " does not meet the validation rule" + (names.size() == 1 ? " " : "s ")
+                + String.join(", ", names) + ": " + broken.get(0).violation().message()
+                + (broken.size() > 1 ? " (and " + (broken.size() - 1) + " more)" : ""),
+                broken.stream().map(ValidationRules.Broken::violation).toList());
+    }
+
     private ValidationTarget target(String code) {
         return rules.target(code).orElseThrow(() -> new Errors.NotFound("Kind of record " + code));
     }
@@ -162,8 +179,7 @@ class ValidationRuleService implements DataValidation {
         var out = new ArrayList<ValidationRules.Rule>();
         for (var r : proposed) {
             if (r != null && (r.id() == null || r.id().isBlank())) {
-                r = new ValidationRules.Rule("R" + (++next), r.name(), r.field(), r.check(), r.number(), r.text(), r.values(),
-                        r.when(), r.message());
+                r = r.withId("R" + (++next));
             }
             out.add(r);
         }

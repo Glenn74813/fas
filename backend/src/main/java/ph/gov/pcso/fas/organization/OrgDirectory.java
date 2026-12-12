@@ -33,6 +33,16 @@ public interface OrgDirectory {
     /** The unit and its parents up to the top, nearest first, with each one's type (for area/region/branch roll-ups, TOR 19.3). */
     java.util.List<Placement> lineageOn(long unitId, LocalDate date);
 
+    /**
+     * The unit named to take over a closing unit's records and balances (TOR 1.3), from {@code effectiveDate}; the
+     * balance-transfer journal prepared for it, if any.
+     */
+    record Successor(UUID successionId, long unitId, UUID unitPublicId, String code, LocalDate effectiveDate, UUID transferJournalId) {
+    }
+
+    /** The standing successor of a unit, if one was named. */
+    java.util.Optional<Successor> successorOf(long unitId);
+
     /** Where a unit sits in the area / region / branch structure (TOR 19.3); a level is null if the unit has none above it. */
     record AreaRegionBranch(Placement area, Placement region, Placement branch) {
     }

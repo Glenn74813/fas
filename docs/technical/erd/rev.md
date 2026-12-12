@@ -33,8 +33,12 @@ erDiagram
         uniqueidentifier public_id UK
         bigint agent_id FK
         bigint branch_unit_id FK
+        bigint created_by FK
     }
     ar_agent {
+        bigint id PK
+    }
+    iam_fas_user {
         bigint id PK
     }
     org_fund {
@@ -50,4 +54,5 @@ erDiagram
     rev_sales_line ||--o{ rev_reallocation_line : "sales_line_id"
     ar_agent ||--o{ rev_sales_line : "agent_id"
     org_org_unit ||--o{ rev_sales_line : "branch_unit_id"
+    iam_fas_user |o--o{ rev_sales_line : "created_by"
 ```

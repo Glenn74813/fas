@@ -192,7 +192,17 @@ class WorkflowStep {
     @Column(name = "escalation_permission", length = 100, updatable = false)
     private String escalationPermission;
 
+    /** A reminder goes to the approvers when this share of the SLA has passed (e.g. 75). */
+    @Column(name = "reminder_percent", updatable = false)
+    private Integer reminderPercent;
+
     protected WorkflowStep() {
+    }
+
+    WorkflowStep(long versionId, int stepNo, String name, String approverPermission, BigDecimal minAmount,
+            String fundCode, Integer slaHours, String escalationPermission, Integer reminderPercent) {
+        this(versionId, stepNo, name, approverPermission, minAmount, fundCode, slaHours, escalationPermission);
+        this.reminderPercent = reminderPercent;
     }
 
     WorkflowStep(long versionId, int stepNo, String name, String approverPermission, BigDecimal minAmount,
@@ -241,6 +251,102 @@ class WorkflowStep {
 
     String getEscalationPermission() {
         return escalationPermission;
+    }
+
+    Integer getReminderPercent() {
+        return reminderPercent;
+    }
+
+    Long getId() {
+        return id;
+    }
+}
+
+/**
+ * One escalation tier of a step: after {@code afterHours} working hours from the task's opening, notify or reassign to a
+ * permission's holders or one person; a notification may repeat every {@code repeatHours} working hours while the task
+ * stays open.
+ */
+@Entity
+@Table(name = "escalation_tier", schema = "wf")
+class WorkflowEscalationTier {
+
+    enum Action { NOTIFY, REASSIGN }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "step_id", nullable = false, updatable = false)
+    private long stepId;
+
+    @Column(name = "tier_no", nullable = false, updatable = false)
+    private int tierNo;
+
+    @Column(name = "after_hours", nullable = false, updatable = false)
+    private int afterHours;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "action", nullable = false, updatable = false, length = 10)
+    private Action action;
+
+    @Column(name = "target_permission", length = 100, updatable = false)
+    private String targetPermission;
+
+    @Column(name = "target_user_id", updatable = false)
+    private Long targetUserId;
+
+    @Column(name = "repeat_hours", updatable = false)
+    private Integer repeatHours;
+
+    protected WorkflowEscalationTier() {
+    }
+
+    WorkflowEscalationTier(long stepId, int tierNo, int afterHours, Action action, String targetPermission, Long targetUserId, Integer repeatHours) {
+        this.stepId = stepId;
+        this.tierNo = tierNo;
+        this.afterHours = afterHours;
+        this.action = action;
+        this.targetPermission = targetPermission;
+        this.targetUserId = targetUserId;
+        this.repeatHours = repeatHours;
+    }
+
+    /** How many times the tier has become due after {@code elapsedMinutes} working minutes (0 = not yet). */
+    int firingsDue(long elapsedMinutes) {
+        long after = afterHours * 60L;
+        if (elapsedMinutes < after) {
+            return 0;
+        }
+        return repeatHours == null ? 1 : (int) Math.min(1000, 1 + (elapsedMinutes - after) / (repeatHours * 60L));
+    }
+
+    long getStepId() {
+        return stepId;
+    }
+
+    int getTierNo() {
+        return tierNo;
+    }
+
+    int getAfterHours() {
+        return afterHours;
+    }
+
+    Action getAction() {
+        return action;
+    }
+
+    String getTargetPermission() {
+        return targetPermission;
+    }
+
+    Long getTargetUserId() {
+        return targetUserId;
+    }
+
+    Integer getRepeatHours() {
+        return repeatHours;
     }
 }
 
@@ -472,17 +578,39 @@ class ApprovalTask extends BaseEntity {
     @Column(name = "comment", length = 1000)
     private String comment;
 
+    @Column(name = "sla_hours", updatable = false)
+    private Integer slaHours;
+
+    @Column(name = "reminder_at", updatable = false)
+    private Instant reminderAt;
+
+    @Column(name = "reminded_at")
+    private Instant remindedAt;
+
+    /** A permission the task was reassigned to by an escalation tier; its holders may act too. */
+    @Column(name = "reassigned_permission", length = 100)
+    private String reassignedPermission;
+
     protected ApprovalTask() {
     }
 
-    ApprovalTask(long instanceId, WorkflowStep step, Instant now) {
+    /** {@code dueAt} and {@code reminderAt} are working-time instants from the business calendar (null without an SLA). */
+    ApprovalTask(long instanceId, WorkflowStep step, Instant now, Instant dueAt, Instant reminderAt) {
         this.instanceId = instanceId;
         this.stepNo = step.getStepNo();
         this.stepName = step.getName();
         this.approverPermission = step.getApproverPermission();
         this.escalationPermission = step.getEscalationPermission();
         this.openedAt = now;
-        this.dueAt = step.getSlaHours() == null ? null : now.plusSeconds(step.getSlaHours() * 3600L);
+        this.slaHours = step.getSlaHours();
+        this.dueAt = dueAt;
+        this.reminderAt = reminderAt;
+    }
+
+    void reassignToPermission(String permission) {
+        requireOpen();
+        reassignedPermission = permission;
+        assignedUserId = null;
     }
 
     void act(Status outcome, long actor, Long onBehalfOf, Instant now, String comment) {
@@ -514,7 +642,8 @@ class ApprovalTask extends BaseEntity {
     /** Before escalation the step's approvers act; afterwards holders of the escalation permission may act too. */
     boolean actableWith(java.util.function.Predicate<String> holds) {
         return holds.test(approverPermission)
-                || (escalatedAt != null && escalationPermission != null && holds.test(escalationPermission));
+                || (escalatedAt != null && escalationPermission != null && holds.test(escalationPermission))
+                || (reassignedPermission != null && holds.test(reassignedPermission));
     }
 
     long getInstanceId() {
@@ -571,6 +700,22 @@ class ApprovalTask extends BaseEntity {
 
     String getComment() {
         return comment;
+    }
+
+    Integer getSlaHours() {
+        return slaHours;
+    }
+
+    Instant getReminderAt() {
+        return reminderAt;
+    }
+
+    Instant getRemindedAt() {
+        return remindedAt;
+    }
+
+    String getReassignedPermission() {
+        return reassignedPermission;
     }
 }
 

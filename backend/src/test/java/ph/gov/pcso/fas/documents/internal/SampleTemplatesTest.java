@@ -13,7 +13,8 @@ class SampleTemplatesTest {
     void samplesAreSafeBalancedAndUseOnlyKnownFields() throws Exception {
         try (var files = Files.list(DocumentFixtures.SAMPLES)) {
             var html = files.filter(p -> p.toString().endsWith(".html")).toList();
-            assertThat(html).hasSize(69);
+            // At least the samples present when this was last checked; each new document type adds its own sample.
+            assertThat(html).hasSizeGreaterThanOrEqualTo(90);
             for (var f : html) {
                 var body = Files.readString(f);
                 assertThat(TemplateRenderer.problems(body)).as(f.toString()).isEmpty();

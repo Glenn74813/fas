@@ -1,6 +1,6 @@
 # B. Requirements Register — Guide
 
-**Version 0.3: reconciled with the TOR.** This covers Section VII Technical Specifications §§1–30 (`docs/TOR.pdf`, re-uploaded 2026-10-22) **and the TOR narrative sections I–XVI** from the earlier full bidding document.
+**Version 0.4: reconciled with the re-bid TOR (`docs/TOR1.pdf`, 2026-11-27).** This covers Section VII Technical Specifications §§1–30 **and the TOR narrative sections I–XVI** (Section VI). Both match the earlier TOR word for word except for two clauses that now say FAS instead of CAS (19.12, 26.1.4); no clause was added, removed or renumbered.
 
 Two files make up the traceability matrix:
 
@@ -15,10 +15,10 @@ The relationship is many-to-many. A shared capability is one register row cited 
 
 | Part | Source | Clause labels |
 |---|---|---|
-| Technical Specifications §§1–30 | `docs/TOR.pdf` (75 pages, Section VII only). Its text is identical to Section VII of the earlier 175-page bidding document (machine-compared after removing the compliance-form boilerplate). | `1.1` … `30.8`; report items `6.4(3)` |
-| TOR narrative I–XVI (Project Title through Penalties) | The Terms of Reference part of Section VI (Schedule of Requirements) in the **earlier 175-page bidding document** (pp. 69–74). The re-upload replaced that PDF, so the text is kept verbatim in [tools/tor-narrative-I-XVI.txt](tools/tor-narrative-I-XVI.txt) (pdftotext extract). | `N-<section>` for opening prose, `N-<section>.<k>` for the k-th list item, `N-<section>.p<k>` for prose after a list |
+| Technical Specifications §§1–30 | `docs/TOR1.pdf`, the scanned 176-page re-bid bidding documents (First Edition, May 2025; Section VII on pp. 75–150), checked clause by clause on 2026-11-27. Its text is identical to `docs/TOR.pdf` (75 pages, Section VII only, the machine-readable copy used for parsing) except that 19.12 and 26.1.4 now say FAS where the earlier text said CAS; the index carries the TOR1 wording. `docs/TOR.pdf` in turn matched the earlier 175-page bidding document. | `1.1` … `30.8`; report items `6.4(3)` |
+| TOR narrative I–XVI (Project Title through Penalties) | The Terms of Reference part of Section VI (Schedule of Requirements), `docs/TOR1.pdf` pp. 69–74, checked clause by clause on 2026-11-27 and identical in text to the **earlier 175-page bidding document** it was first traced from. That text is kept verbatim in [tools/tor-narrative-I-XVI.txt](tools/tor-narrative-I-XVI.txt) (pdftotext extract of the earlier edition). | `N-<section>` for opening prose, `N-<section>.<k>` for the k-th list item, `N-<section>.p<k>` for prose after a list |
 
-The narrative lists don't follow a single numbering: XI's items are printed 12–17 and XIII's 18–25, continuing on from earlier lists. Labels use position within the section, and the printed number is recorded in `notes`.
+Labels use position within each section. TOR1 numbers each list from 1; the earlier edition continued the numbering (XI's items were printed 12–17 and XIII's 18–25), and `notes` records both.
 
 Not traced: the bid process (Instructions to Bidders, Bid Data Sheet), the General/Special Conditions of Contract, the lot table of the Schedule of Requirements and the bid forms. They govern the procurement, not the system. They can be added the same way if PCSO wants them.
 

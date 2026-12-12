@@ -1,6 +1,8 @@
 import type { ValidationField, ValidationKind, ValidationRule } from '../api/types'
 
-export const CHECKS: Record<string, { label: string; kinds: ValidationKind[]; needs: 'number' | 'whole' | 'text' | 'values' | null }> = {
+export type CheckInput = 'number' | 'whole' | 'text' | 'values' | 'range' | 'field' | null
+
+export const CHECKS: Record<string, { label: string; kinds: ValidationKind[]; needs: CheckInput }> = {
   REQUIRED: { label: 'is required', kinds: ['TEXT', 'AMOUNT', 'DATE'], needs: null },
   MIN_LENGTH: { label: 'has at least … characters', kinds: ['TEXT'], needs: 'whole' },
   MAX_LENGTH: { label: 'has at most … characters', kinds: ['TEXT'], needs: 'whole' },
@@ -11,9 +13,16 @@ export const CHECKS: Record<string, { label: string; kinds: ValidationKind[]; ne
   MAX: { label: 'is at most', kinds: ['AMOUNT'], needs: 'number' },
   NOT_FUTURE: { label: 'is not in the future', kinds: ['DATE'], needs: null },
   MAX_AGE_DAYS: { label: 'is not older than … days', kinds: ['DATE'], needs: 'whole' },
+  STARTS_WITH: { label: 'starts with', kinds: ['TEXT'], needs: 'values' },
+  BETWEEN: { label: 'is within the range', kinds: ['TEXT', 'AMOUNT', 'DATE'], needs: 'range' },
+  SAME_AS_FIELD: { label: 'is the same as the field', kinds: ['TEXT', 'AMOUNT', 'DATE'], needs: 'field' },
+  NOT_SAME_AS_FIELD: { label: 'is not the same as the field', kinds: ['TEXT', 'AMOUNT', 'DATE'], needs: 'field' },
+  AT_MOST_FIELD: { label: 'is not more than (not after) the field', kinds: ['AMOUNT', 'DATE'], needs: 'field' },
+  AT_LEAST_FIELD: { label: 'is not less than (not before) the field', kinds: ['AMOUNT', 'DATE'], needs: 'field' },
 }
 
-export const CONDITIONS: Record<string, { label: string; kinds: ValidationKind[]; values: boolean }> = {
+/** {@code input}: what the condition compares with besides a list of values: a range or another field. */
+export const CONDITIONS: Record<string, { label: string; kinds: ValidationKind[]; values: boolean; input?: 'range' | 'field' }> = {
   IS: { label: 'is', kinds: ['TEXT', 'AMOUNT', 'DATE'], values: true },
   IS_NOT: { label: 'is not', kinds: ['TEXT', 'AMOUNT', 'DATE'], values: true },
   BLANK: { label: 'is blank', kinds: ['TEXT', 'AMOUNT', 'DATE'], values: false },
@@ -22,6 +31,12 @@ export const CONDITIONS: Record<string, { label: string; kinds: ValidationKind[]
   LESS_THAN: { label: 'is less than', kinds: ['AMOUNT'], values: true },
   AT_LEAST: { label: 'is at least', kinds: ['AMOUNT'], values: true },
   AT_MOST: { label: 'is at most', kinds: ['AMOUNT'], values: true },
+  STARTS_WITH: { label: 'starts with', kinds: ['TEXT'], values: true },
+  BETWEEN: { label: 'is within the range', kinds: ['TEXT', 'AMOUNT', 'DATE'], values: true, input: 'range' },
+  SAME_AS_FIELD: { label: 'is the same as the field', kinds: ['TEXT', 'AMOUNT', 'DATE'], values: false, input: 'field' },
+  NOT_SAME_AS_FIELD: { label: 'is not the same as the field', kinds: ['TEXT', 'AMOUNT', 'DATE'], values: false, input: 'field' },
+  MORE_THAN_FIELD: { label: 'is more than (after) the field', kinds: ['AMOUNT', 'DATE'], values: false, input: 'field' },
+  LESS_THAN_FIELD: { label: 'is less than (before) the field', kinds: ['AMOUNT', 'DATE'], values: false, input: 'field' },
 }
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -45,9 +60,18 @@ export function conditionFields(fields: ValidationField[], ruleField: string): V
   return fields.filter((f) => f.key !== ruleField && (own?.line || !f.line))
 }
 
+/**
+ * Fields a value may be compared with (the *_FIELD checks and conditions, TOR 2.1.12): of the same kind, not the field
+ * itself, and no line field when the rule is on the record.
+ */
+export function comparableFields(fields: ValidationField[], field: string, lineRule: boolean): ValidationField[] {
+  const own = fields.find((f) => f.key === field)
+  return fields.filter((f) => own && f.key !== field && f.kind === own.kind && (lineRule || !f.line))
+}
+
 export function newRule(fields: ValidationField[]): ValidationRule {
   const first = fields[0]
-  return { id: null, name: '', field: first?.key ?? '', check: 'REQUIRED', number: null, text: null, values: null, when: null, message: null }
+  return { id: null, name: '', field: first?.key ?? '', check: 'REQUIRED', number: null, text: null, values: null, when: null, message: null, otherField: null }
 }
 
 /** Splits a typed list ("A, B") into values. */
@@ -71,13 +95,23 @@ export function describeRule(rule: ValidationRule, fields: ValidationField[]): s
     text += `${c.label} ${(rule.values ?? []).join(', ')}`
   } else if (c.needs === 'text') {
     text += `${c.label} ${rule.text ?? ''}`
+  } else if (c.needs === 'range') {
+    text += `is from ${rule.values?.[0] ?? '…'} to ${rule.values?.[1] ?? '…'}`
+  } else if (c.needs === 'field') {
+    text += `${c.label.replace(' the field', '')} ${rule.otherField ? label(rule.otherField) : '…'}`
   } else {
     text += c.label
   }
   if (rule.when) {
     const w = CONDITIONS[rule.when.op]
-    text += ` when ${label(rule.when.field)} ${w?.label ?? rule.when.op}`
-    if (w?.values) text += ` ${(rule.when.values ?? []).join(', ')}`
+    if (w?.input === 'range') {
+      text += ` when ${label(rule.when.field)} is from ${rule.when.values?.[0] ?? '…'} to ${rule.when.values?.[1] ?? '…'}`
+    } else if (w?.input === 'field') {
+      text += ` when ${label(rule.when.field)} ${w.label.replace(' the field', '')} ${rule.when.otherField ? label(rule.when.otherField) : '…'}`
+    } else {
+      text += ` when ${label(rule.when.field)} ${w?.label ?? rule.when.op}`
+      if (w?.values) text += ` ${(rule.when.values ?? []).join(', ')}`
+    }
   }
   return text
 }
@@ -86,14 +120,20 @@ export function describeRule(rule: ValidationRule, fields: ValidationField[]): s
 export function cleanRule(rule: ValidationRule): ValidationRule {
   const needs = CHECKS[rule.check]?.needs
   const when = rule.when && rule.when.field
-    ? { field: rule.when.field, op: rule.when.op, values: CONDITIONS[rule.when.op]?.values ? rule.when.values ?? [] : null }
+    ? {
+        field: rule.when.field,
+        op: rule.when.op,
+        values: CONDITIONS[rule.when.op]?.values ? rule.when.values ?? [] : null,
+        otherField: CONDITIONS[rule.when.op]?.input === 'field' ? rule.when.otherField ?? null : null,
+      }
     : null
   return {
     ...rule,
     name: rule.name.trim(),
     number: needs === 'number' || needs === 'whole' ? rule.number : null,
     text: needs === 'text' ? rule.text : null,
-    values: needs === 'values' ? rule.values ?? [] : null,
+    values: needs === 'values' || needs === 'range' ? rule.values ?? [] : null,
+    otherField: needs === 'field' ? rule.otherField ?? null : null,
     when,
     message: rule.message?.trim() ? rule.message.trim() : null,
   }
@@ -106,6 +146,13 @@ export function ruleReady(rule: ValidationRule): boolean {
   if ((needs === 'number' || needs === 'whole') && (rule.number == null || Number.isNaN(rule.number))) return false
   if (needs === 'text' && !rule.text) return false
   if (needs === 'values' && !(rule.values?.length)) return false
-  if (rule.when && rule.when.field && CONDITIONS[rule.when.op]?.values && !(rule.when.values?.length)) return false
+  if (needs === 'range' && !(rule.values?.length === 2 && rule.values.every((v) => v.trim()))) return false
+  if (needs === 'field' && !rule.otherField) return false
+  if (rule.when && rule.when.field) {
+    const w = CONDITIONS[rule.when.op]
+    if (w?.input === 'range' && !(rule.when.values?.length === 2 && rule.when.values.every((v) => v.trim()))) return false
+    if (w?.input === 'field' && !rule.when.otherField) return false
+    if (w?.values && !w.input && !(rule.when.values?.length)) return false
+  }
   return true
 }

@@ -8,6 +8,6 @@ class BillingDocumentsTest {
 
     @Test
     void everyBillingDocumentHasAMatchingSampleTemplate() throws Exception {
-        TemplateFieldCheck.check(new BillingDocuments(null, null, null, null, null, null, null));
+        TemplateFieldCheck.check(new BillingDocuments(null, null, null, null, null, null, null, null, null));
     }
 }

@@ -373,5 +373,33 @@
         ]
       }
     ]
+  },
+  "GATE_PASS_REGISTER": {
+    "source": "Gate_Passes_20260101-20261110.xlsx",
+    "cells": {
+      "A4": "{{periodLabel}}",
+      "A6": "Entity Name: {{taxpayerName}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 9,
+        "deleteRows": [
+          10,
+          13
+        ],
+        "columns": {
+          "A": "passNo",
+          "B": "released",
+          "C": "propertyNo",
+          "D": "description",
+          "E": "carriedBy",
+          "F": "purpose",
+          "G": "expectedBack",
+          "H": "returned",
+          "I": "status"
+        }
+      }
+    ]
   }
 }

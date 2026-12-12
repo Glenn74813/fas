@@ -33,7 +33,12 @@ public final class ReportingTestSupport {
 
     /** The subsidiary ledger reconciliation as "code|agrees|records|ledger" per section. */
     public List<String> subledgerReconciliation(long user) {
-        return Actors.as(user, () -> ctx.getBean(SubledgerReconciliationService.class).reconcile()).sections().stream()
+        return subledgerReconciliation(user, null);
+    }
+
+    /** The same as of the end of a date (null: today). */
+    public List<String> subledgerReconciliation(long user, LocalDate asOf) {
+        return Actors.as(user, () -> ctx.getBean(SubledgerReconciliationService.class).reconcile(asOf)).sections().stream()
                 .map(s -> s.code() + "|" + s.agrees() + "|" + s.records().toPlainString() + "|" + s.ledger().toPlainString()).toList();
     }
 

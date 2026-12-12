@@ -1,0 +1,61 @@
+<style>
+  .c { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; }
+  .c table { width: 100%; border-collapse: collapse; }
+  .c .g td, .c .g th { border: 1px solid #000; padding: 2px 4px; vertical-align: top; }
+  .c .g th { font-weight: bold; text-align: center; vertical-align: middle; background: #f2f2f2; }
+  .c .g td { height: 13px; }
+  .c .r { text-align: right; } .c .ce { text-align: center; } .c .b { font-weight: bold; }
+  .c .nb td { border: none; padding: 2px 0; vertical-align: bottom; }
+  .c .title { font-size: 14px; font-weight: bold; text-align: center; letter-spacing: 0.5px; margin-top: 4px; }
+  .c .copy { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 4px; margin-left: 6px; }
+  .c .rev { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 4px; margin-left: 6px; font-weight: bold; }
+  .c .mark { border: 2px solid #000; padding: 3px 6px; margin: 4px 0; font-weight: bold; }
+  .c .box { border: 1px solid #000; padding: 4px 6px; margin-top: -1px; white-space: pre-wrap; }
+  .c .lbl { font-weight: bold; font-size: 9px; text-transform: uppercase; margin-top: 6px; }
+  .c .sig td { border: none; text-align: center; vertical-align: bottom; padding: 22px 6px 0; font-size: 9px; }
+  .c .sig .line { border-top: 1px solid #000; padding-top: 1px; }
+  .c .sig .who { font-weight: bold; text-transform: uppercase; }
+  .c .note { font-size: 8px; color: #444; margin-top: 4px; }
+  .c .tot td { font-weight: bold; background: #f2f2f2; }
+  .c .stub { margin-top: 10px; border-top: 1px dashed #000; padding-top: 4px; }
+</style>
+<div class="c">
+  <span class="copy">{{copyLabel}}</span>{{#isRevised}}<span class="rev">{{revisionLabel}}</span>{{/isRevised}}
+  <div style="text-align: center"><b style="font-size: 13px">{{sellerName}}</b><br>{{sellerAddress}}<br>TIN {{sellerTin}}{{#layoutHeader}}<br>{{text}}{{/layoutHeader}}</div>
+  <div class="title">{{layoutTitle}}</div>
+  <table class="nb" style="margin-top: 4px"><tr><td>Bill No. <b style="font-size: 12px">{{billNo}}</b></td><td class="r">Date: <b>{{billDate}}</b> · Due: <b>{{dueDate}}</b></td></tr></table>
+  {{#correctionNote}}<div class="mark">{{correctionNote}}</div>{{/correctionNote}}
+  {{#penaltyNote}}<div class="note">{{penaltyNote}}</div>{{/penaltyNote}}
+  <table class="g">
+    <tr><td style="width: 22%">Customer</td><td><b>{{customerName}}</b> ({{customerNo}})</td></tr>
+    <tr><td>TIN</td><td>{{customerTin}}</td></tr>
+    <tr><td>Address</td><td>{{customerAddress}}</td></tr>
+    <tr><td>Fund · Office</td><td>{{fund}} · {{office}}</td></tr>
+    <tr><td>Particulars</td><td>{{particulars}}</td></tr>
+  </table>
+  {{#hasNarrative}}<div class="lbl">Services provided</div><div class="box">{{narrative}}</div>{{/hasNarrative}}
+  <table class="g" style="margin-top: 6px">
+    <tr><th style="width: 5%">No.</th><th>Description</th><th style="width: 8%">Qty</th><th style="width: 12%">Unit price</th><th style="width: 10%">Discount</th><th style="width: 8%">Tax</th><th style="width: 10%">Tax amount</th><th style="width: 13%">Amount</th></tr>
+    {{#lines}}<tr><td class="ce">{{lineNo}}</td><td>{{description}}</td><td class="r">{{quantity}}</td><td class="r">{{unitPrice}}</td><td class="r">{{discount}}</td><td class="ce">{{taxCode}}</td><td class="r">{{taxAmount}}</td><td class="r">{{amount}}</td></tr>{{/lines}}
+  </table>
+  <table class="g" style="margin-top: -1px; width: 45%; margin-left: 55%">
+    <tr><td>Amount net of tax</td><td class="r">{{netTotal}}</td></tr>
+    <tr><td>Discounts</td><td class="r">{{discountTotal}}</td></tr>
+    <tr><td>Tax</td><td class="r">{{taxTotal}}</td></tr>
+    <tr class="tot"><td>TOTAL AMOUNT DUE</td><td class="r">{{total}}</td></tr>
+    <tr><td>Less: payments received</td><td class="r">{{paid}}</td></tr>
+    <tr class="tot"><td>BALANCE</td><td class="r">{{balance}}</td></tr>
+  </table>
+  {{#foreignCurrency}}<div class="note">{{foreignCurrency}}</div>{{/foreignCurrency}}
+  {{#hasCollectionInstructions}}<div class="lbl">How to pay</div><div class="box">{{collectionInstructions}}</div>{{/hasCollectionInstructions}}
+  <table class="sig" style="margin-top: 6px"><tr><td style="text-align: left">Prepared by:</td></tr><tr><td><span class="who">{{preparedBy}}</span></td></tr><tr><td class="line" style="width: 40%">Billing Officer</td></tr><tr><td style="padding-top: 1px">Date: {{preparedOn}}</td></tr></table>
+  {{#isRevised}}<div class="lbl">Revisions of wording</div>
+  <table class="g">{{#revisions}}<tr><td style="width: 8%" class="ce">{{revisionNo}}</td><td style="width: 14%">{{date}}</td><td style="width: 22%">{{by}}</td><td>{{reason}}</td></tr>{{/revisions}}</table>{{/isRevised}}
+  {{#layoutFooter}}<div class="note">{{text}}</div>{{/layoutFooter}}
+  <div class="stub">
+    <table class="nb"><tr><td><b>PAYMENT STUB</b> — return with your payment</td><td class="r">Status when printed: {{status}}</td></tr></table>
+    <table class="g"><tr><td style="width: 25%">Bill No.</td><td><b>{{billNo}}</b></td><td style="width: 20%">Due date</td><td>{{dueDate}}</td></tr>
+      <tr><td>Customer</td><td>{{customerName}} ({{customerNo}})</td><td>Amount due</td><td class="r"><b>{{balance}}</b></td></tr></table>
+  </div>
+  <div class="note">{{taxpayerName}} · {{softwareName}} version {{softwareVersion}} · generated {{printedAt}} by {{printedBy}}. A billing statement is not an invoice or official receipt. Format following the Government Accounting Manual.</div>
+</div>

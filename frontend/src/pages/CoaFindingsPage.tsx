@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { formatAmount } from './TasksPage'
+import { PickField } from '../app/PickField'
 
 interface Recommendation {
   id: string; auditYear: number; reportReference: string; observation: string; recommendation: string; officeCode: string | null; officeName: string | null
@@ -61,10 +62,10 @@ function Recommendations() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Audit year" value={year} onChange={(e) => setYear(e.target.value)} sx={{ minWidth: 150 }}>
+        <PickField size="small" label="Audit year" value={year} onChange={(e) => setYear(e.target.value)} sx={{ minWidth: 150 }}>
           <MenuItem value="">All years</MenuItem>
           {(year ? [Number(year)] : years).map((y) => <MenuItem key={y} value={String(y)}>CY {y}</MenuItem>)}
-        </TextField>
+        </PickField>
         {summary.data && Object.entries(summary.data.byStatus).map(([k, n]) =>
           <Chip key={k} size="small" color={REC_COLOR[k]} variant="outlined" label={`${REC_STATUS[k]}: ${n}`} />)}
         {summary.data && summary.data.overdue > 0 && <Chip size="small" color="error" label={`Past target date: ${summary.data.overdue}`} />}
@@ -114,10 +115,10 @@ function Recommendations() {
               <TextField label="Audit observation" required multiline minRows={2} value={form.observation} onChange={(e) => setForm({ ...form, observation: e.target.value })} />
               <TextField label="Recommendation" required multiline minRows={2} value={form.recommendation} onChange={(e) => setForm({ ...form, recommendation: e.target.value })} />
               <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-                <TextField select label="Office" value={form.officeId} onChange={(e) => setForm({ ...form, officeId: e.target.value })} sx={{ minWidth: 260, flex: 1 }}>
+                <PickField label="Office" value={form.officeId} onChange={(e) => setForm({ ...form, officeId: e.target.value })} sx={{ minWidth: 260, flex: 1 }}>
                   <MenuItem value="">None</MenuItem>
                   {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
-                </TextField>
+                </PickField>
                 <TextField label="Responsible" value={form.responsible} onChange={(e) => setForm({ ...form, responsible: e.target.value })} sx={{ minWidth: 220 }} />
                 <TextField type="date" label="Target date" value={form.targetDate} onChange={(e) => setForm({ ...form, targetDate: e.target.value })}
                   slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 180 }} />
@@ -138,9 +139,9 @@ function Recommendations() {
             <ErrorAlert error={update.error} />
             <Typography variant="body2" sx={{ mb: 2 }}>{statusOf.reportReference}: {statusOf.recommendation}</Typography>
             <Stack sx={{ gap: 2 }}>
-              <TextField select label="Status" value={st.status} onChange={(e) => setSt({ ...st, status: e.target.value })}>
+              <PickField label="Status" value={st.status} onChange={(e) => setSt({ ...st, status: e.target.value })}>
                 {Object.entries(REC_STATUS).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
-              </TextField>
+              </PickField>
               <TextField label="Management action taken" multiline minRows={2} required={st.status !== 'NOT_IMPLEMENTED'} value={st.actionTaken}
                 onChange={(e) => setSt({ ...st, actionTaken: e.target.value })} />
               {st.status !== 'IMPLEMENTED' && (
@@ -219,9 +220,9 @@ function Notices() {
             <ErrorAlert error={save.error} />
             <Stack sx={{ gap: 2 }}>
               <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-                <TextField select label="Notice" value={form.noticeType} onChange={set('noticeType')} sx={{ minWidth: 240 }}>
+                <PickField label="Notice" value={form.noticeType} onChange={set('noticeType')} sx={{ minWidth: 240 }}>
                   {Object.entries(NOTICE_TYPE).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
-                </TextField>
+                </PickField>
                 <TextField label="Notice number" required value={form.noticeNo} onChange={set('noticeNo')} sx={{ minWidth: 200 }} />
                 <TextField type="date" label="Dated" value={form.noticeDate} onChange={set('noticeDate')} slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 170 }} />
                 <TextField type="date" label="Received" value={form.receivedOn} onChange={set('receivedOn')} slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 170 }} />

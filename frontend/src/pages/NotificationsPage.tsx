@@ -14,13 +14,18 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader title="Notifications"
-        actions={<Button variant="outlined" onClick={() => readAll.mutate(undefined)} disabled={readAll.isPending}>Mark all read</Button>} />
+        actions={
+          <>
+            <Button onClick={() => navigate('/notifications/settings')}>Notification settings</Button>
+            <Button variant="outlined" onClick={() => readAll.mutate(undefined)} disabled={readAll.isPending}>Mark all read</Button>
+          </>
+        } />
       <ErrorAlert error={inbox.error ?? read.error} />
       <List aria-label="Notifications">
         {(inbox.data ?? []).map((n) => (
           <ListItemButton key={n.id} selected={!n.read}
             onClick={() => read.mutate(n.id, { onSuccess: () => n.link && navigate(n.link) })}>
-            <ListItemText primary={n.subject} secondary={`${formatDateTime(n.createdAt)} — ${n.body}`}
+            <ListItemText primary={n.subject} secondary={`${formatDateTime(n.createdAt)} · ${n.category} — ${n.body}`}
               slotProps={{ primary: { sx: { fontWeight: n.read ? 400 : 600 } } }} />
           </ListItemButton>
         ))}

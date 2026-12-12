@@ -18,6 +18,7 @@ import ph.gov.pcso.fas.accountsreceivable.ReceivablesApi;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
 import ph.gov.pcso.fas.organization.OrgDirectory;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
@@ -47,9 +48,12 @@ class SalesService {
     private final AccessGuard access;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final ReportingDimensions dimensions;
 
     SalesService(SalesLineRepository sales, GameRepository games, RevSettings settings, AgentDirectory agents, ReceivablesApi receivables,
-            PostingApi posting, AccountDetermination rules, OrgDirectory org, AccessGuard access, BusinessClock clock, AuditTrail audit) {
+            PostingApi posting, AccountDetermination rules, OrgDirectory org, AccessGuard access, BusinessClock clock, AuditTrail audit,
+            ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.sales = sales;
         this.games = games;
         this.settings = settings;
@@ -220,15 +224,16 @@ class SalesService {
     // --- reports ---
 
     record AllocationRow(String areaCode, String regionCode, String branchCode, String gameCode, String salesType, String fundCode,
-            String category, BigDecimal gross, BigDecimal deductions, BigDecimal net) {
+            String category, BigDecimal gross, BigDecimal deductions, BigDecimal net, String period) {
     }
 
     record Reconciliation(BigDecimal sourceGross, BigDecimal allocatedGross, BigDecimal sourceNet, BigDecimal allocatedNet, int lines,
             int linesNotPosted, boolean balanced) {
     }
 
+    /** {@code coverage}: the reporting dimension covered (TOR 1.2), empty for all offices. */
     record AllocationReport(LocalDate from, LocalDate to, String level, List<AllocationRow> rows, Map<String, BigDecimal> grossByFund,
-            Reconciliation reconciliation) {
+            Reconciliation reconciliation, String coverage, String period) {
     }
 
     /**
@@ -237,9 +242,39 @@ class SalesService {
      */
     @Transactional(readOnly = true)
     public AllocationReport allocation(LocalDate from, LocalDate to, String level, String salesType) {
+        return allocation(from, to, level, salesType, ReportingDimensions.By.ALL);
+    }
+
+    /**
+     * As above for the branches under a unit of a reporting dimension (TOR 1.2). Branches are grouped by area, region and
+     * branch with their placements across the structure: as the structure stood on each sale's date, or, on the
+     * {@value ReportingDimensions#AS_OF_CURRENT} basis, as it stands now (TOR 1.4: reports after a re-categorisation).
+     */
+    @Transactional(readOnly = true)
+    public AllocationReport allocation(LocalDate from, LocalDate to, String level, String salesType, ReportingDimensions.By dimension) {
+        return allocation(from, to, level, salesType, dimension, null);
+    }
+
+    /** Periods the allocation can be broken down by: the whole range, each day or each month (TOR 19.3). */
+    static final List<String> PERIODS = List.of("TOTAL", "DAY", "MONTH");
+
+    /**
+     * As above, with each row also per day or per month of the sales date when {@code period} is DAY or MONTH, so the
+     * daily and the monthly allocation come from the same figures (TOR 19.3, 19.5).
+     */
+    @Transactional(readOnly = true)
+    public AllocationReport allocation(LocalDate from, LocalDate to, String level, String salesType, ReportingDimensions.By dimension, String period) {
         access.require(GameService.READ);
+        var per = period == null || period.isBlank() ? "TOTAL" : period.trim().toUpperCase(Locale.ROOT);
+        if (!PERIODS.contains(per)) {
+            throw new Errors.RuleViolation("INVALID_PERIOD", "Period is TOTAL, DAY or MONTH");
+        }
         var t = to == null ? clock.today() : to;
         var f = from == null ? t : from;
+        var by = dimensions.filter(dimension, t);
+        var current = dimension != null && ReportingDimensions.AS_OF_CURRENT.equalsIgnoreCase(dimension.basis() == null ? "" : dimension.basis());
+        var today = clock.today();
+        var onDate = new HashMap<String, OrgDirectory.AreaRegionBranch>();
         var lv = level == null || level.isBlank() ? "BRANCH" : level.trim().toUpperCase(Locale.ROOT);
         if (!List.of("AREA", "REGION", "BRANCH").contains(lv)) {
             throw new Errors.RuleViolation("INVALID_LEVEL", "Level is AREA, REGION or BRANCH");
@@ -252,20 +287,27 @@ class SalesService {
         BigDecimal srcGross = BigDecimal.ZERO, srcNet = BigDecimal.ZERO, allocGross = BigDecimal.ZERO, allocNet = BigDecimal.ZERO;
         int n = 0, unposted = 0;
         for (var s : sales.between(f, t)) {
-            if (type != null && !type.equals(s.getSalesType())) {
+            if (type != null && !type.equals(s.getSalesType()) || !by.includes(s.getBranchUnitId())) {
                 continue;
             }
             n++;
             unposted += s.getJournalId() == null ? 1 : 0;
             srcGross = srcGross.add(s.getGrossSales());
             srcNet = srcNet.add(s.getNetDue());
-            var p = places.computeIfAbsent(s.getBranchUnitId(), id -> org.areaRegionBranch(id, s.getBusinessDate()));
+            var p = current ? places.computeIfAbsent(s.getBranchUnitId(), id -> org.areaRegionBranch(id, today))
+                    : onDate.computeIfAbsent(s.getBranchUnitId() + "|" + s.getBusinessDate(), k -> org.areaRegionBranch(s.getBranchUnitId(), s.getBusinessDate()));
             var area = p.area() == null ? null : p.area().code();
             var region = lv.equals("AREA") || p.region() == null ? null : p.region().code();
             var branch = lv.equals("BRANCH") ? (p.branch() == null ? org.unit(s.getBranchUnitId()).orElseThrow().code() : p.branch().code()) : null;
+            var when = switch (per) {
+                case "DAY" -> s.getBusinessDate().toString();
+                case "MONTH" -> s.getBusinessDate().toString().substring(0, 7);
+                default -> null;
+            };
             for (var a : s.getAllocation()) {
-                var k = area + "|" + region + "|" + branch + "|" + s.getGameCode() + "|" + s.getSalesType() + "|" + a.getFundCode() + "|" + a.getCategory();
-                keys.putIfAbsent(k, new String[] {area, region, branch, s.getGameCode(), s.getSalesType(), a.getFundCode(), a.getCategory()});
+                var k = when + "|" + area + "|" + region + "|" + branch + "|" + s.getGameCode() + "|" + s.getSalesType() + "|" + a.getFundCode() + "|"
+                        + a.getCategory();
+                keys.putIfAbsent(k, new String[] {area, region, branch, s.getGameCode(), s.getSalesType(), a.getFundCode(), a.getCategory(), when});
                 var v = grouped.computeIfAbsent(k, x -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
                 v[0] = v[0].add(a.getGrossShare());
                 v[1] = v[1].add(a.getDeductionShare());
@@ -277,11 +319,11 @@ class SalesService {
         }
         var rows = grouped.entrySet().stream().map(e -> {
             var k = keys.get(e.getKey());
-            return new AllocationRow(k[0], k[1], k[2], k[3], k[4], k[5], k[6], e.getValue()[0], e.getValue()[1], e.getValue()[2]);
+            return new AllocationRow(k[0], k[1], k[2], k[3], k[4], k[5], k[6], e.getValue()[0], e.getValue()[1], e.getValue()[2], k[7]);
         }).toList();
         var recon = new Reconciliation(srcGross, allocGross, srcNet, allocNet, n, unposted,
                 srcGross.compareTo(allocGross) == 0 && srcNet.compareTo(allocNet) == 0 && unposted == 0);
-        return new AllocationReport(f, t, lv, rows, byFund, recon);
+        return new AllocationReport(f, t, lv, rows, byFund, recon, by.label(), per);
     }
 
     record AdvanceRow(LocalDate businessDate, LocalDate drawDate, String areaCode, String regionCode, String branchCode, String gameCode,

@@ -34,7 +34,10 @@ class DemoData {
 
     /** The records behind each part of the menu, in this order (approvals for the all-roles account come last). */
     static final List<DemoArea> AREAS = List.of(new TreasuryPayablesDemo(), new ReceivablesDemo(), new SupplyPropertyDemo(), new AccountingAdminDemo(), new BirDemo(),
-            new ComplianceDemo());
+            new ComplianceDemo(), new PfrsDemo(), new PfrsMeasurementDemo(), new DimensionsDemo(), new RetentionDemo(), new IntegrityDemo(), new ForeignCurrencyDemo(),
+            new WorkflowDemo(), new ValidationRulesDemo(), new TemplatesDemo(), new UploadTransferGatewayDemo(), new GlInquiryDemo(), new JournalEntryDemo(),
+            new ChartControlDemo(), new CostAllocationDemo(), new GlControlsDemo(), new FundUtilizationDemo(), new ManagementToolsDemo(),
+            new NotificationsDemo(), new DataIntegrationDemo(), new CollectionsDepositsDemo(), new CashManagementGeneralDemo(), new SupplierMasterDemo(), new TaxComplianceDemo(), new PaymentProcessingDemo(), new BillWordingDemo(), new CheckLifeCycleDemo(), new CashPositionForecastDemo(), new CheckPreparationDemo(), new CheckLifeCycleGapsDemo(), new ApLedgerConfirmationDemo(), new BillingTemplatesDemo(), new AccountStatementsDemo(), new PettyCashMatchingDemo(), new PcsoRulesDemo(), new PcsoDecisionsDemo(), new PcsoFeedsDemo(), new BankReconDailyDemo(), new RevenueAllocationDemo(), new SettingsFormsDemo(), new WriteOffPolicyDemo(), new ClosingDemo()); // closing (TOR 5.x) last: it closes last year after the others have posted
 
     static final List<DemoUser> USERS = List.of(
             new DemoUser("Demo All Roles", "Demo only: holds every role, so every menu and action is open."
@@ -53,6 +56,7 @@ class DemoData {
             new DemoUser("Hana Supplier Approver", "Approves supplier changes", List.of("SUPPLIER_APPROVER")),
             new DemoUser("Kim Collecting Officer", "Issues orders of payment", List.of("COLLECTING_OFFICER")),
             new DemoUser("Leo Cashier", "Collects payments, issues receipts, records deposits", List.of("CASHIER")),
+            new DemoUser("Rod Cashier", "Second cashier at the Head Office, on a receipt series of his own (C02)", List.of("CASHIER")),
             new DemoUser("Mia Treasury Officer", "Opens bank accounts, requests fund transfers", List.of("TREASURY_OFFICER")),
             new DemoUser("Noel Treasurer", "Approves bank accounts, receipt cancellations and transfers", List.of("TREASURER")),
             new DemoUser("Olga AP Clerk", "Prepares disbursement vouchers, enters and matches supplier invoices", List.of("AP_CLERK")),
@@ -77,12 +81,21 @@ class DemoData {
             new DemoUser("Pat Property Officer", "Registers property, issues PAR/ICS, prepares transfers, depreciation and disposals", List.of("PROPERTY_OFFICER")),
             new DemoUser("Ray Property Approver", "Approves property registrations, transfers and disposals", List.of("PROPERTY_APPROVER")),
             new DemoUser("Bea Billing Officer", "Keeps customers, prepares bills, records payments, issues e-invoices and e-receipts", List.of("BILLING_OFFICER")),
-            new DemoUser("Bo Billing Supervisor", "Approves billing templates and cancellations; watches the BIR EIS queue", List.of("BILLING_SUPERVISOR")),
+            new DemoUser("Bo Billing Supervisor", "Approves billing templates, cancellations and penalty or fee adjustments; watches the BIR EIS queue", List.of("BILLING_SUPERVISOR")),
             new DemoUser("Ivan Config Maker", "Proposes settings and number formats", List.of("CONFIG_MAKER")),
             new DemoUser("Joy Config Approver", "Approves settings and number formats", List.of("CONFIG_APPROVER")),
             new DemoUser("Yna Records Clerk", "Staff with no system roles: sees her own property accountability", List.of()),
             new DemoUser("Iris Integration Admin", "Watches outbound integrations; releases held or failed messages", List.of("INTEGRATION_ADMIN")),
-            new DemoUser("Sid System Admin", "Watches the error and transaction logs; acknowledges and resolves errors", List.of("SYSTEM_ADMIN")));
+            new DemoUser("Sid System Admin", "Watches the error and transaction logs; acknowledges and resolves errors", List.of("SYSTEM_ADMIN")),
+            new DemoUser("Rhea Records Officer", "Keeps the records retention schedule, archives records, prepares disposal requests", List.of("RECORDS_OFFICER")),
+            new DemoUser("Rex Records Approver", "Approves the retention schedule and records disposals", List.of("RECORDS_APPROVER")),
+            new DemoUser("Wally Workflow Approver", "Approves routing changes, holidays and office hours", List.of("WORKFLOW_APPROVER")),
+            new DemoUser("Agnes AGM Corporate", "AGM, Corporate Services: approval level above the Finance Head", List.of("AGM_CORPORATE")),
+            new DemoUser("Gil General Manager", "General Manager: last approval level of the largest amounts", List.of("GENERAL_MANAGER")),
+            new DemoUser("Tito Third Signatory", "Third signature on checks above the amount PCSO sets", List.of("CHECK_SIGNATORY_3")),
+            // A second account with every role, for the automated screen checks: one user is signed in at one terminal
+            // only, so a check that signed in as Demo All Roles would sign out the person using it.
+            new DemoUser("Screen Check (all roles)", "Demo only: used by the automated screen checks, so they do not sign Demo All Roles out", ALL_ROLES));
 
     private final ApplicationContext ctx;
 
@@ -110,7 +123,7 @@ class DemoData {
         var year = today.getYear();
         acct.year(chief, year);
         acct.openYear(chief, year);
-        var ho = new OrgFixtures(ctx).unit(userIds.get("Ana Administrator"), "HO", AccountingFixtures.EPOCH);
+        var ho = new OrgFixtures(ctx).named(userIds.get("Ana Administrator"), "HO", "Head Office (demo)", "HEAD_OFFICE", null, AccountingFixtures.EPOCH);
 
         // The COA chart for government corporations (COA Circular 2020-002, updated 2019), as the ACCOUNTS import would load it.
         acct.chart(controller, "/localportal/chart-of-accounts-2019.csv");
@@ -143,6 +156,12 @@ class DemoData {
         var posting = ctx.getBean(PostingApi.class);
         var tx = new TransactionTemplate(ctx.getBean(PlatformTransactionManager.class));
         var first = today.withDayOfMonth(1);
+        // the operating account funds the demo investments placed four to two months ago (PfrsMeasurementDemo,
+        // ComplianceDemo), so it is funded first, on the day of the earliest placement: without this its book cash ran
+        // below zero, which a government bank account never shows. Kept apart from "Demo opening balance", which the
+        // browser tests count.
+        post(tx, posting, chief, "DEMO-0", first.minusMonths(4), "Demo funding of the operating account before its investment placements",
+                ho, "10102020", "30101020", "5000000.00");
         post(tx, posting, chief, "DEMO-1", first, "Demo opening balance", ho, "10102020", "30101020", "1000000.00");
         post(tx, posting, chief, "DEMO-2", first.plusDays(2), "Demo collection", ho, "10101030", "40201990", "125000.00");
         post(tx, posting, chief, "DEMO-3", first.plusDays(5), "Demo office supplies", ho, "50203010", "10102020", "18500.50");
@@ -160,9 +179,9 @@ class DemoData {
         new ph.gov.pcso.fas.documents.internal.DocumentFixtures(ctx).approveSamples(userIds.get("Ivan Config Maker"), userIds.get("Joy Config Approver"));
         // a bank statement for HO-OPR-01 (opening funds and a service charge) for Tess to match and reconcile
         upload(userIds.get("Tess Bank Reconciler"), userIds.get("Noel Treasurer"), "BANK_STATEMENT", "IMPORT_BANK_STATEMENT", "demo-statement.csv",
-                "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance\n"
-                        + "HO-OPR-01," + today.withDayOfMonth(1) + ",DEMO-ST-1,Opening funds (demo),,,1000000.00,1000000.00\n"
-                        + "HO-OPR-01," + today + ",DEMO-ST-2,Service charge (demo),,250.00,,999750.00\n");
+                "bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance,opening_balance,closing_balance\n"
+                        + "HO-OPR-01," + today.withDayOfMonth(1) + ",DEMO-ST-1,Opening funds (demo),,,1000000.00,1000000.00,0.00,999750.00\n"
+                        + "HO-OPR-01," + today + ",DEMO-ST-2,Service charge (demo),,250.00,,999750.00,,\n");
         // the lease register: a canteen space PCSO leases out, and a warehouse it rents
         var fa = new ph.gov.pcso.fas.fixedassets.internal.FaTestSupport(ctx);
         fa.lease(userIds.get("Pat Property Officer"), "LESSOR", "Canteen space, ground floor (demo)", "Head office", "Demo Caterer Inc.", "LC-DEMO-01",
@@ -178,6 +197,7 @@ class DemoData {
             log.info("Loading demo records: {}", area.getClass().getSimpleName());
             area.load(demo);
         }
+        PcsoRulesDemo.afterAllAreas(demo); // increment 101: kinds of claim, DST and LGU tables once every area has its vouchers and games
         // the COA Circular 2022-004 low-valued limit, set once the demo property is loaded so new ICSs are low- or high-valued
         new ph.gov.pcso.fas.systemconfiguration.internal.ConfigTestSupport(ctx).approved(userIds.get("Ivan Config Maker"), userIds.get("Joy Config Approver"),
                 "fa.semi-expendable-low-value-limit", "5000.00", AccountingFixtures.EPOCH);
@@ -195,15 +215,17 @@ class DemoData {
                  {"code":"DEMO_FT1","name":"Demo final tax 20% on rentals (not a BIR rate)","rate":0.20,"base":"GROSS","vatRate":0.12,
                   "rounding":"HALF_UP","categories":["DEMO_FINAL"],"atc":"WF-DEMO","section":"FINAL"}]""", AccountingFixtures.EPOCH);
         cfg.approved(maker, checker, "ap.withholding-agent", """
-                {"tin":"000000000000","name":"Philippine Charity Sweepstakes Office (demo details)","address":"Demo address, Mandaluyong City",
-                 "zip":"1550","signatoryName":"Carla Chief Accountant","signatoryTin":"000000000000","signatoryTitle":"Chief Accountant (demo)"}""",
+                {"tin":"000000000000","name":"Philippine Charity Sweepstakes Office","address":"Sun Plaza Building, 571 Shaw Blvd. (corner Princeton St.), Mandaluyong City, Metro Manila",
+                 "zip":"1552","signatoryName":"Carla Chief Accountant","signatoryTin":"000000000000","signatoryTitle":"Chief Accountant (demo)"}""",
                 AccountingFixtures.EPOCH);
         cfg.approved(maker, checker, "checks.stale-after-days", "180", AccountingFixtures.EPOCH);
         cfg.series(maker, checker, "DISBURSEMENT_VOUCHER", "Disbursement vouchers (demo)", "DISBURSEMENT_VOUCHER", List.of("FUND"),
                 "DV-{FUND}-{YYYY}-{SEQ:5}", AccountingFixtures.EPOCH);
         acct.rule(chief, controller, "AP_VOUCHER", "WITHHOLDING", null, "DEMO_WT1", "20201010");
         acct.rule(chief, controller, "AP_VOUCHER", "WITHHOLDING", null, "DEMO_FT1", "20201010");
-        acct.rule(chief, controller, "CHECK", "STALE", null, null, "29999050");
+        // increment 131: the stale-checks account is a placeholder posting rule, Other Payables per the GAM, until PCSO approves its own
+        acct.rule(chief, controller, "CHECK", "STALE", null, null, "29999990", "PLACEHOLDER: stale checks to Other Payables (GAM) until PCSO "
+                + "approves its own account (TOR 15.8)", "Placeholder in force until PCSO decides (pcso-decisions row 7); replace by approving a new rule");
         var officeSupplier = new ph.gov.pcso.fas.suppliers.internal.SupplierFixtures(ctx).supplier(u.get("Gio Supplier Admin"), u.get("Hana Supplier Approver"),
                 "SUP-0001", "Demo Office Supplies Corp.", "123456789-00000", "DEMO_GOODS", "20101010");
         var csv = "year,fund_code,org_unit_code,account_code,amount\n" + year + ",OPERATING,HO,50203010,500000.00\n" + year
@@ -234,7 +256,7 @@ class DemoData {
                 "PCV-{FUND}-{YYYY}-{SEQ:5}", AccountingFixtures.EPOCH);
         var custodianPayee = new ph.gov.pcso.fas.suppliers.internal.SupplierFixtures(ctx).supplier(u.get("Gio Supplier Admin"),
                 u.get("Hana Supplier Approver"), "SUP-0002", "Uma Petty Cash Custodian (payee)", "987654321-00000", null, "20101010");
-        new ph.gov.pcso.fas.cashmanagement.internal.CashTestSupport(ctx).pettyCashFund(u.get("Noel Treasurer"), "PCF-HO-01", ho,
+        new ph.gov.pcso.fas.cashmanagement.internal.CashTestSupport(ctx).pettyCashFund(u.get("Noel Treasurer"), u.get("Dante Controller"), "PCF-HO-01", ho,
                 u.get("Uma Petty Cash Custodian"), custodianPayee, "10101020", "10000.00");
         post(new TransactionTemplate(ctx.getBean(PlatformTransactionManager.class)), ctx.getBean(PostingApi.class), chief, "DEMO-4",
                 ctx.getBean(BusinessClock.class).today().withDayOfMonth(1).plusDays(1), "Demo petty cash fund established", ho,
@@ -258,9 +280,9 @@ class DemoData {
             ph.gov.pcso.fas.systemconfiguration.internal.ConfigTestSupport cfg, long chief, long controller, java.util.UUID ho, LocalDate today) {
         long admin = u.get("Ana Administrator");
         var org = new OrgFixtures(ctx);
-        var luzon = org.typed(admin, "LUZON", "AREA", ho, AccountingFixtures.EPOCH);
-        var ncr = org.typed(admin, "NCR", "REGION", luzon, AccountingFixtures.EPOCH);
-        var branch = org.typed(admin, "NCR-01", "BRANCH", ncr, AccountingFixtures.EPOCH);
+        var luzon = org.named(admin, "LUZON", "Luzon Area (demo)", "AREA", ho, AccountingFixtures.EPOCH);
+        var ncr = org.named(admin, "NCR", "National Capital Region (demo)", "REGION", luzon, AccountingFixtures.EPOCH);
+        var branch = org.named(admin, "NCR-01", "NCR Branch 1 (demo)", "BRANCH", ncr, AccountingFixtures.EPOCH);
         // inter-branch: the reciprocal accounts, the head office's fund to NCR-01, and supplies it sent that the branch has not booked yet
         cfg.approved(u.get("Ivan Config Maker"), u.get("Joy Config Approver"), "acct.reciprocal-accounts",
                 "{\"dueFromBranches\":\"10304070\",\"dueToHeadOffice\":\"20301060\",\"branchTypes\":[\"BRANCH\"]}", AccountingFixtures.EPOCH);
@@ -465,7 +487,7 @@ class DemoData {
         cfg.series(maker, checker, "PROPERTY_NUMBER", "Property numbers (demo)", "PROPERTY_NUMBER", List.of("FUND", "CLASS"), "{YYYY}-{CLASS}-{FUND}-{SEQ:6}",
                 AccountingFixtures.EPOCH);
         for (var s : List.of(new String[] {"PAR", "PAR"}, new String[] {"ICS", "ICS"}, new String[] {"PROPERTY_TRANSFER", "PTR"},
-                new String[] {"PROPERTY_DISPOSAL", "DSP"}, new String[] {"PROPERTY_COUNT", "CNT"})) {
+                new String[] {"PROPERTY_DISPOSAL", "DSP"}, new String[] {"PROPERTY_COUNT", "CNT"}, new String[] {"GATE_PASS", "GP"})) {
             cfg.series(maker, checker, s[0], s[0] + " (demo)", s[0], List.of("FUND"), s[1] + "-{FUND}-{YYYY}-{SEQ:5}", AccountingFixtures.EPOCH);
         }
         cfg.approved(maker, checker, "fa.depreciation-policy", "{\"start\":\"NEXT_MONTH\"}", AccountingFixtures.EPOCH);
@@ -513,7 +535,8 @@ class DemoData {
         cfg.approved(maker, checker, "bill.tax-rates", "[{\"code\":\"VAT\",\"name\":\"Demo VAT 12% (illustrative)\",\"rate\":0.12,\"inclusive\":false}]",
                 AccountingFixtures.EPOCH);
         cfg.approved(maker, checker, "bill.payment-priority", "[\"PENALTY\",\"INTEREST\",\"PRINCIPAL\"]", AccountingFixtures.EPOCH);
-        cfg.approved(maker, checker, "bill.seller", "{\"tin\":\"000-000-000-000\",\"name\":\"PCSO (demo seller, not registered)\",\"address\":\"Demo\",\"branchCode\":\"000\"}",
+        cfg.approved(maker, checker, "bill.seller", "{\"tin\":\"000-000-000-000\",\"name\":\"Philippine Charity Sweepstakes Office\",\"address\":\"Sun Plaza Building, 571 Shaw Blvd. (corner Princeton St.), Mandaluyong City, 1552 Metro Manila\",\"branchCode\":\"000\","
+                + "\"email\":\"billing@demo.invalid\",\"ptiNumber\":\"PTI-DEMO-0000 (not issued by the BIR)\"}",
                 AccountingFixtures.EPOCH);
         cfg.approved(maker, checker, "bill.eis-realtime", "true", AccountingFixtures.EPOCH);
         for (var s : List.of(new String[] {"E_BILL", "EB"}, new String[] {"E_INVOICE", "EI"}, new String[] {"E_RECEIPT", "ER"})) {
@@ -563,8 +586,8 @@ class DemoData {
      */
     private void loadForeignCurrency(java.util.Map<String, Long> u, AccountingFixtures acct, long chief, long controller, java.util.UUID ho, LocalDate today) {
         long accountant = u.get("Ben Accountant");
-        acct.currency(accountant, "USD", "US dollar", 2);
-        acct.currency(accountant, "JPY", "Japanese yen", 0);
+        acct.currency(accountant, chief, "USD", "US dollar", 2); // added on the chief accountant's approval (TOR 2.1.14)
+        acct.currency(accountant, chief, "JPY", "Japanese yen", 0);
         var first = today.withDayOfMonth(1);
         acct.rate(accountant, chief, "USD", first, "56.10", "Reference rate adopted for the day (demo)");
         acct.foreignJournal(accountant, chief, first, ho, "10103020", "USD", "10000.00", "30101020", "Opening of the US dollar account (demo)");
@@ -584,8 +607,8 @@ class DemoData {
             java.util.UUID ho, LocalDate today) {
         long accountant = u.get("Ben Accountant");
         var org = new OrgFixtures(ctx);
-        var finance = org.child(u.get("Ana Administrator"), "HO-FIN", ho, AccountingFixtures.EPOCH);
-        var operations = org.child(u.get("Ana Administrator"), "HO-OPS", ho, AccountingFixtures.EPOCH);
+        var finance = org.named(u.get("Ana Administrator"), "HO-FIN", "Finance Department (demo)", "DEPARTMENT", ho, AccountingFixtures.EPOCH);
+        var operations = org.named(u.get("Ana Administrator"), "HO-OPS", "Operations Department (demo)", "DEPARTMENT", ho, AccountingFixtures.EPOCH);
         post(tx, ctx.getBean(PostingApi.class), chief, "DEMO-RENT", today.withDayOfMonth(1), "Office rent for the month (demo)", ho, "50299050", "10102020",
                 "120000.00");
         acct.allocationRule(accountant, chief, "RENT", "Head office rent by floor area (demo)", "50299050", ho, "RATIO", null, "50299990",

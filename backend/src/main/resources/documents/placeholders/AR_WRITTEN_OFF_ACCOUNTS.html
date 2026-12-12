@@ -1,0 +1,24 @@
+<style>
+  .f { font-family: "Times New Roman", Times, serif; font-size: 11.5px; color: #000; width: 270mm; margin: 0 auto; line-height: 1.35; }
+  .f table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 5px; }
+  .f th { text-align: center; } .f .r { text-align: right; }
+  .f .head { text-align: center; margin-bottom: 10px; }
+  .f .note { font-size: 8px; color: #444; margin-top: 10px; font-family: Arial, sans-serif; }
+</style>
+<div class="f">
+  <div class="head"><b>{{taxpayerName}}</b><br><b>REPORT OF ACCOUNTS WRITTEN OFF AND RECOVERED</b><br>{{period}}</div>
+  <p><b>Accounts written off</b></p>
+  <table>
+    <tr><th>Request no.</th><th>Kind</th><th>Debtor</th><th>Ground</th><th>Posted</th><th>Approving authority</th><th>COA decision</th><th>Written off</th><th>Recovered</th><th>Outstanding</th></tr>
+    {{#rows}}<tr><td>{{requestNo}}</td><td>{{debtorKind}}</td><td>{{partyName}}</td><td>{{ground}}</td><td>{{postedOn}}</td><td>{{authority}}</td><td>{{externalRef}}</td><td class="r">{{amount}}</td><td class="r">{{recovered}}</td><td class="r">{{outstanding}}</td></tr>{{/rows}}
+    <tr><th colspan="7" class="r">Total written off</th><th class="r">{{totalWrittenOff}}</th><th colspan="2"></th></tr>
+  </table>
+  <p><b>Recoveries of accounts written off</b></p>
+  <table>
+    <tr><th>Request no.</th><th>Debtor</th><th>Date collected</th><th>Receipt / reference</th><th>Amount</th></tr>
+    {{#recoveries}}<tr><td>{{requestNo}}</td><td>{{partyName}}</td><td>{{recoveredOn}}</td><td>{{receiptRef}}</td><td class="r">{{amount}}</td></tr>{{/recoveries}}
+    <tr><th colspan="4" class="r">Total recovered</th><th class="r">{{totalRecovered}}</th></tr>
+  </table>
+  <div class="note">Placeholder format (demo): COA Circular No. 2016-005 and No. 2022-001. Printed by {{printedBy}} on {{printedAt}}.</div>
+</div>

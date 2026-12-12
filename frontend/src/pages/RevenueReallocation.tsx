@@ -2,11 +2,13 @@ import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
+import { DocumentHistory } from '../app/DocumentHistory'
 import type { Game } from '../api/types'
 import { ErrorAlert, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 import { percent } from './RevenuePage'
+import { PickField } from '../app/PickField'
 
 export interface Change { fundCode: string; category: string; oldRate: number; newRate: number; oldGross: number; newGross: number; oldNet: number; newNet: number }
 
@@ -76,6 +78,7 @@ export function Reallocations() {
               Requested by {open.preparedBy}{open.decidedBy ? ` · decided by ${open.decidedBy}` : ''}{open.decisionReason ? `: ${open.decisionReason}` : ''} · posted on {formatDate(open.postingDate)}
             </Typography>
             <ChangesTable changes={open.changes} />
+            <DocumentHistory types={['REV_REALLOCATION']} refs={[open.id]} />
           </DialogContent>
           <DialogActions><Button onClick={() => setOpen(null)}>Close</Button></DialogActions>
         </Dialog>
@@ -116,9 +119,9 @@ function RequestDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={preview.error ?? submit.error} />
         <Stack direction="row" sx={{ gap: 2, mt: 1, mb: 2, flexWrap: 'wrap' }}>
-          <TextField select label="Game" value={form.gameCode} onChange={set('gameCode')}>
+          <PickField label="Game" value={form.gameCode} onChange={set('gameCode')}>
             {(games.data ?? []).map((g) => <MenuItem key={g.code} value={g.code}>{g.code} · {g.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Sales date" value={form.businessDate} onChange={set('businessDate')} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label="Post the differences on" value={form.postingDate} onChange={set('postingDate')} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>

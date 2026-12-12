@@ -101,6 +101,13 @@ class DelegationService {
                 .map(Delegation::getDelegatorUserId).distinct().toList();
     }
 
+    /** Delegates who may exercise {@code delegator}'s authority today for {@code documentType}. */
+    @Transactional(readOnly = true)
+    public List<Long> activeDelegatesOf(long delegator, String documentType) {
+        return delegations.findActiveFrom(delegator, documentType, clock.today()).stream()
+                .map(Delegation::getDelegateUserId).distinct().toList();
+    }
+
     private DelegationView view(Delegation d, long viewer) {
         return new DelegationView(d.getPublicId(), name(d.getDelegatorUserId()), name(d.getDelegateUserId()),
                 d.getDocumentType(), d.getValidFrom(), d.getValidTo(), d.getReason(), d.getStatus().name(),

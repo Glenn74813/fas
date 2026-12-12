@@ -7,10 +7,17 @@ a new effective-dated version, which is itself approved; documents keep the vers
 
 | Document type | Workflow | Steps (version in force) |
 |---|---|---|
+| `ACCT_ALLOC_REVERSE` | Cost allocation reversal | 1. Accounting review (acct:alloc:approve) |
 | `ACCT_ALLOC_RULE` | Cost allocation rule | 1. Accounting review (acct:alloc:approve) |
 | `ACCT_ALLOC_RUN` | Cost allocation run | 1. Accounting review (acct:alloc:approve) |
+| `ACCT_ALLOC_STAT` | Allocation statistic | 1. Accounting review (acct:alloc:approve) |
+| `ACCT_ALLOC_STATVAL` | Allocation statistic figures | 1. Accounting review (acct:alloc:approve) |
 | `ACCT_COA_CHANGE` | Chart of accounts change | 1. Controller approval (acct:coa:approve) |
+| `ACCT_COA_DELETE` | Account deletion | 1. Controller approval (acct:coa:approve) |
+| `ACCT_COA_SEGMENT` | Account segment change | 1. Controller approval (acct:coa:approve) |
+| `ACCT_FX_CURRENCY` | Currency change | 1. Currency verification (acct:fx:approve) |
 | `ACCT_FX_RATE` | Exchange rate | 1. Rate verification (acct:fx:approve) |
+| `ACCT_FX_REVALUATION` | Foreign-currency revaluation | 1. Revaluation review (acct:fx:revaluation_approve) |
 | `ACCT_JOURNAL` | Journal entry | 1. Accounting review (acct:journal:approve) |
 | `ACCT_JOURNAL_REVERSAL` | Journal reversal | 1. Accounting review (acct:journal:approve) |
 | `ACCT_PERIOD_REOPEN` | Period reopening | 1. Controller approval (acct:period:reopen) |
@@ -28,19 +35,36 @@ a new effective-dated version, which is itself approved; documents keep the vers
 | `AR_LIQUIDATION` | Cash advance liquidation | 1. Liquidation approval (ar:liquidation:approve) |
 | `AR_REMITTANCE_TRANSFER` | Transfer of allocated collections | 1. Treasurer approval (ar:transfer:approve) |
 | `AR_WRITE_OFF` | AR write-off | 1. Supervisor approval (ar:writeoff:approve) |
+| `AR_WRITE_OFF_RECOVERY` | Recovery of a written-off account | 1. AR Supervisor approval (ar:writeoff:approve) |
+| `AR_WRITE_OFF_REQUEST` | Write-off of receivables | 1. AR Supervisor review (ar:writeoff:approve); 2. Chief Accountant certification (ar:writeoff:certify); 3. Legal review (ar:writeoff:legal, from 100,000.00); 4. General Manager approval (ar:writeoff:authorize, from 100,000.00) |
 | `BILL_CANCEL` | Billing cancellation | 1. Cancellation approval (bill:cancel:approve) |
+| `BILL_CHARGE_ADJUST` | Penalty and fee adjustment | 1. Adjustment approval (bill:charge:approve) |
+| `BILL_GATEWAY_RESOLUTION` | Online payment resolution | 1. Billing supervisor approval (bill:gateway:approve) |
 | `BILL_NOTE` | Credit or debit note | 1. Note approval (bill:note:approve) |
+| `BILL_REFUND` | Gateway refund | 1. Billing supervisor approval (bill:gateway:approve) |
 | `BILL_TEMPLATE` | Billing template | 1. Template approval (bill:template:approve) |
+| `BREC_ADJUSTMENT` | Bank reconciliation adjustment | 1. Accounting review (acct:journal:approve) |
 | `BREC_RECON` | Bank reconciliation | 1. Reviewer approval (brec:recon:approve) |
 | `BUDGET_AMENDMENT` | Budget amendment | 1. Budget approval (bud:budget:approve) |
 | `BUDGET_OVERRIDE` | Budget override | 1. Override approval (bud:override:approve) |
 | `BUDGET_PROPOSAL` | Budget proposal | 1. Budget approval (bud:budget:approve) |
 | `CASH_BANK_ACCOUNT` | Bank account | 1. Treasurer approval (cash:bank:approve) |
+| `CASH_COUNT_VARIANCE` | Cash count shortage or overage | 1. Supervisor approval (cash:variance:record) |
 | `CASH_FUND_TRANSFER` | Fund transfer | 1. Treasurer approval (cash:transfer:approve) |
 | `CASH_INVESTMENT` | Investment placement | 1. Treasurer approval (cash:transfer:approve) |
+| `CASH_PETTY_FUND` | Petty cash fund | 1. Finance Head approval (cash:pcf:approve) |
 | `CASH_RECEIPT_CANCEL` | Receipt cancellation | 1. Treasurer approval (cash:receipt:cancel_approve) |
+| `CASH_TRANSFER_LIMIT` | Fund transfer limit | 1. Finance Head approval (cash:limit:approve) |
 | `CFG_CHANGE` | Configuration change | 1. Configuration approval (cfg:config:approve) |
+| `CHK_ASSIGN_RULE` | Check assignment rule | 1. Treasurer approval (chk:rule:approve, 16 h) |
+| `CHK_BANK_INTERFACE` | Bank interface profile | 1. Treasurer approval (chk:interface:approve, 16 h) |
 | `CHK_CANCEL` | Check cancellation | 1. Treasurer approval (chk:check:approve) |
+| `CHK_FORM_VOID` | Spoiled check form | 1. Treasurer approval (chk:check:approve) |
+| `CHK_MANUAL` | Manual check | 1. Treasurer approval (chk:manual:approve, 8 h); 2. Finance Head approval (wf:level:finance-head, from 500,000.00, 8 h); 3. General Manager approval (wf:level:gm, from 5,000,000.00, 16 h) |
+| `CHK_OUTSIDE_PAY` | Payment made outside FAS | 1. Treasurer approval (chk:check:approve) |
+| `CHK_RELEASED_VOID` | Void a released check | 1. Treasurer approval (chk:check:approve) |
+| `CHK_REPRINT` | Check reprint | 1. Treasurer approval (chk:reprint:approve, 8 h) |
+| `CHK_SIGN` | Check signing | 1. Countersignature (chk:check:sign1); 2. Principal signature (chk:check:sign2) |
 | `CHK_STALE` | Stale check | 1. Treasurer approval (chk:check:approve) |
 | `DOC_TEMPLATE` | Document template | 1. Template approval (doc:template:approve) |
 | `FA_ADJUSTMENT` | PPE improvement or reclassification | 1. Chief accountant approval (fa:impairment:approve) |
@@ -56,10 +80,15 @@ a new effective-dated version, which is itself approved; documents keep the vers
 | `IMPORT_ACCOUNT_CHANGES` | Chart of accounts changes upload | 1. Controller approval (acct:coa:approve) |
 | `IMPORT_ACCOUNTS` | Chart of accounts upload | 1. Controller approval (acct:coa:approve) |
 | `IMPORT_AGENT_MASTER` | Agent master file upload | 1. Checker approval (ar:agent:approve) |
+| `IMPORT_ALLOC_STATISTICS` | Allocation statistics upload | 1. Accounting review (acct:alloc:approve) |
 | `IMPORT_APP_ITEMS` | Annual procurement plan upload | 1. Budget approval (bud:budget:approve) |
 | `IMPORT_BANK_STATEMENT` | Bank statement upload | 1. Checker approval (brec:recon:read) |
 | `IMPORT_BUDGET_LINES` | Budget upload | 1. Budget approval (bud:budget:approve) |
+| `IMPORT_EXCHANGE_RATES` | Exchange rate upload | 1. Rate verification (acct:fx:approve) |
+| `IMPORT_GATEWAY_SETTLEMENT` | Gateway settlement upload | 1. Reconciliation review (brec:recon:approve) |
+| `IMPORT_INVESTMENT_STATEMENT` | Investment statement upload | 1. Checker approval (brec:recon:read) |
 | `IMPORT_JOURNALS` | Journal upload | 1. Accounting review (acct:journal:approve) |
+| `IMPORT_LEAVE_BALANCES` | Leave credits upload | 1. Controller approval (rpt:statement:approve) |
 | `IMPORT_ORG_UNITS` | Org unit upload | 1. Org structure approval (org:unit:manage) |
 | `IMPORT_PRIZE_CLAIMS` | Prize claims upload | 1. Checker approval (rev:sales:approve) |
 | `IMPORT_PRIZES` | Prizes upload | 1. Checker approval (rev:sales:approve) |
@@ -80,5 +109,11 @@ a new effective-dated version, which is itself approved; documents keep the vers
 | `PROC_PO_CANCEL` | Purchase order cancellation | 1. PO cancellation approval (proc:po:approve) |
 | `PROC_PR` | Purchase request | 1. PR approval (proc:pr:approve) |
 | `REV_REALLOCATION` | Revenue reallocation | 1. Revenue review (rev:realloc:approve) |
+| `RPT_DISCLOSURE` | Disclosure | 1. Controller approval (rpt:statement:approve) |
+| `RPT_GRANT` | Grant received | 1. Controller approval (rpt:statement:approve) |
+| `RPT_GRANT_INCOME` | Grant income | 1. Controller approval (rpt:statement:approve) |
+| `RPT_INCOME_TAX` | Income tax | 1. Controller approval (rpt:statement:approve) |
+| `RPT_LEAVE_ACCRUAL` | Leave accrual | 1. Controller approval (rpt:statement:approve) |
+| `RPT_NOTE` | Statement note | 1. Controller approval (rpt:statement:approve) |
 | `RPT_STATEMENT` | Financial statement layout | 1. Controller approval (rpt:statement:approve) |
 | `SUPPLIER_CHANGE` | Supplier change | 1. Supplier approval (sup:supplier:approve) |

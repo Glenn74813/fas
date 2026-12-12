@@ -40,7 +40,10 @@ class AgentService implements AgentDirectory {
     private final BusinessClock clock;
     private final AuditTrail audit;
 
-    AgentService(AgentRepository agents, OrgDirectory org, AccessGuard access, BusinessClock clock, AuditTrail audit) {
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    AgentService(AgentRepository agents, OrgDirectory org, AccessGuard access, BusinessClock clock, AuditTrail audit, ph.gov.pcso.fas.systemconfiguration.DataValidation validation) {
+        this.validation = validation;
         this.agents = agents;
         this.org = org;
         this.access = access;
@@ -111,13 +114,16 @@ class AgentService implements AgentDirectory {
         var code = code(in.agencyCode());
         var existing = agents.lockByAgencyCode(code);
         if (existing.isEmpty()) {
-            var a = agents.save(new Agent(code, details(in, true), clock.now()));
+            var created = new Agent(code, details(in, true), clock.now());
+            created.imported(jobId);
+            var a = agents.save(created);
             audit.record(AuditEntry.of(MODULE, "agents", "AGENT_CREATED").object("Agent", code).transactionRef(jobId).after(snapshot(a)).build());
             return true;
         }
         var a = existing.get();
         var before = snapshot(a);
         a.update(details(in, a.active()), clock.now());
+        a.imported(jobId);
         audit.record(AuditEntry.of(MODULE, "agents", "AGENT_UPDATED").object("Agent", code).transactionRef(jobId)
                 .before(before).after(snapshot(a)).build());
         return false;
@@ -177,6 +183,11 @@ class AgentService implements AgentDirectory {
         if (in.email() != null && !in.email().isBlank() && !EMAIL.matcher(in.email().trim()).matches()) {
             problems.add(v("email", "INVALID_EMAIL", "The email address is not valid"));
         }
+        // TOR 1.11, 1.12: the user-defined rules for agents
+        problems.addAll(validation.check(ArValidationTargets.AGENT, clock.today(), ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject.of(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("agencyCode",
+                in.agencyCode() == null ? null : in.agencyCode().trim().toUpperCase(Locale.ROOT), "agencyName", blank(in.agencyName()), "branchCode",
+                blank(in.branchCode()), "agentType", blank(in.agentType()), "bondType", bondType, "bondAmount", in.bondAmount(), "bondExpiry", in.bondExpiry(),
+                "agreementExpiry", in.agreementExpiry(), "address", blank(in.address()), "email", blank(in.email()), "contactNo", blank(in.contactNo())))));
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_AGENT", "The agent record has errors", problems);
         }
@@ -195,6 +206,38 @@ class AgentService implements AgentDirectory {
                 d.bondType(), d.bondAmount(), d.bondExpiry(), d.insuranceClaimsAmount(), d.agreementExpiry(), d.address(), d.email(),
                 d.contactNo(), a.active() ? "ACTIVE" : "INACTIVE", d.bondExpiry() != null && d.bondExpiry().isBefore(today),
                 d.agreementExpiry() != null && d.agreementExpiry().isBefore(today));
+    }
+
+    /**
+     * The agent on file in the agent master file's columns, for comparing an uploaded row with it (duplicate or update)
+     * and keeping the values before an update. Empty when the agency is new.
+     */
+    Optional<Map<String, String>> templateValues(String agencyCode) {
+        if (agencyCode == null || agencyCode.isBlank()) {
+            return Optional.empty();
+        }
+        return agents.findByAgencyCode(agencyCode.trim().toUpperCase(Locale.ROOT)).map(a -> {
+            var d = a.details();
+            var m = new java.util.LinkedHashMap<String, String>();
+            m.put("agency_code", a.getAgencyCode());
+            m.put("agency_name", d.agencyName());
+            m.put("branch_code", org.unit(d.branchUnitId()).map(OrgDirectory.UnitRef::code).orElse(""));
+            m.put("agent_type", nz(d.agentType()));
+            m.put("bond_type", nz(d.bondType()));
+            m.put("bond_amount", d.bondAmount() == null ? "" : d.bondAmount().stripTrailingZeros().toPlainString());
+            m.put("bond_expiry", d.bondExpiry() == null ? "" : d.bondExpiry().toString());
+            m.put("insurance_claims_amount", d.insuranceClaimsAmount() == null ? "" : d.insuranceClaimsAmount().stripTrailingZeros().toPlainString());
+            m.put("agreement_expiry", d.agreementExpiry() == null ? "" : d.agreementExpiry().toString());
+            m.put("address", nz(d.address()));
+            m.put("email", nz(d.email()));
+            m.put("contact_no", nz(d.contactNo()));
+            m.put("status", d.active() ? "ACTIVE" : "INACTIVE");
+            return m;
+        });
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
     }
 
     private static Map<String, Object> snapshot(Agent a) {

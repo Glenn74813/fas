@@ -1,0 +1,30 @@
+[
+  {
+    "game": "*",
+    "rounding": "HALF_UP",
+    "deductionsBorneBy": "OPERATING/OPERATING",
+    "shares": [
+      {
+        "fund": "PRIZE",
+        "category": "PRIZE",
+        "rate": 0.55
+      },
+      {
+        "fund": "CHARITY",
+        "category": "CHARITY",
+        "rate": 0.3
+      },
+      {
+        "fund": "OPERATING",
+        "category": "OPERATING",
+        "rate": 0.12
+      },
+      {
+        "fund": "OPERATING",
+        "category": "PRINTING_COST",
+        "rate": 0.03
+      }
+    ],
+    "basis": "RA 1169 Sec. 6 as amended by BP 42: prize fund 55%, charity fund 30%, operating fund 15% (printing cost 3% within it: PLACEHOLDER)"
+  }
+]

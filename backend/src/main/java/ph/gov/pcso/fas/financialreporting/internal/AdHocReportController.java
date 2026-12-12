@@ -46,6 +46,15 @@ class AdHocReportController {
                 .body(csv.content().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** The report as an Excel workbook: numbers as numbers, codes as text (TOR 7.8). */
+    @PostMapping(value = "/export.xlsx", produces = TableExport.XLSX)
+    public ResponseEntity<byte[]> exportXlsx(@RequestBody AdHocReportService.RunRequest in) {
+        var f = reports.exportXlsx(in);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(f.fileName()).build().toString())
+                .contentType(MediaType.parseMediaType(TableExport.XLSX)).body(f.content());
+    }
+
     @GetMapping("/saved")
     public List<AdHocReportService.SavedView> saved() {
         return reports.saved();

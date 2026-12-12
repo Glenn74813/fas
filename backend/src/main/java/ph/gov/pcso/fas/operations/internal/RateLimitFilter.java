@@ -54,7 +54,9 @@ class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith(request.getContextPath() + "/api/");
+        // the API, and the buyers' e-invoice links: public pages that each cost a database lookup
+        var path = request.getRequestURI().substring(request.getContextPath().length());
+        return !path.startsWith("/api/") && !path.startsWith("/e-invoice/") && !path.startsWith("/supplier-confirmation/");
     }
 
     @Override

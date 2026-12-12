@@ -130,6 +130,35 @@ class AdHocReportService {
         return new Csv("adhoc-" + r.dataset().toLowerCase(Locale.ROOT).replace('_', '-') + "-" + r.from() + "-to-" + r.to() + ".csv", out.toString(), r.truncated());
     }
 
+    /**
+     * The report as an Excel workbook (TOR 7.8; increment 82): amounts and counts as numbers, dates as dates and text
+     * (codes) as text, with the same row limit, truncation note and audit record as the CSV.
+     */
+    @Transactional
+    public TableExport.File exportXlsx(RunRequest in) {
+        var limit = config.effective(EXPORT_LIMIT_KEY, clock.today()).map(v -> Math.min(EXPORT_MAX, Math.max(1, Integer.parseInt(v.value().trim()))))
+                .orElse(EXPORT_LIMIT);
+        var r = execute(in, limit);
+        var columns = r.columns().stream().map(h -> new TableExport.Column(h.label(), h.kind())).toList();
+        var rows = new ArrayList<List<Object>>(r.rows());
+        if (r.totals() != null) {
+            var totals = new ArrayList<>(r.totals());
+            if (!totals.isEmpty() && totals.get(0) == null) {
+                totals.set(0, "Total");
+            }
+            rows.add(totals);
+        }
+        var heading = new ArrayList<String>(List.of(r.datasetName(), r.from() + " to " + r.to()));
+        if (r.truncated()) {
+            heading.add("Only the first " + String.format("%,d", limit) + " rows are included; narrow the filters to export the rest");
+        }
+        var bytes = TableExport.xlsx(heading, List.of(new TableExport.Sheet(r.datasetName(), columns, rows)));
+        audit.record(AuditEntry.of("financialreporting", "adhoc", "ADHOC_REPORT_EXPORTED").object("AdHocDataset", r.dataset())
+                .transactionRef(r.from() + " to " + r.to()).after(java.util.Map.of("rows", r.rows().size(), "truncated", r.truncated(), "format", "xlsx")).build());
+        return new TableExport.File("adhoc-" + r.dataset().toLowerCase(Locale.ROOT).replace('_', '-') + "-" + r.from() + "-to-" + r.to() + ".xlsx",
+                TableExport.XLSX, bytes);
+    }
+
     private Result execute(RunRequest in, int limit) {
         access.require(RUN);
         if (in == null || in.definition() == null) {

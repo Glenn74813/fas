@@ -111,10 +111,17 @@ Created in `V4_4__fixed_assets.sql`.
 | `improvement_cost` | decimal(19,4) | no |  | default `((0))` |
 | `item_code` | nvarchar(50) | yes |  |  |
 | `estimate_revised` | bit | no |  | default `((0))` |
+| `held_for_sale` | bit | no |  | default `((0))` |
+| `revaluation_surplus` | decimal(19,4) | no |  | default `((0))` |
+| `fair_value` | decimal(19,2) | yes |  |  |
+| `fair_value_on` | date | yes |  |  |
+| `fair_value_level` | tinyint | yes |  |  |
+| `fair_value_basis` | nvarchar(1000) | yes |  |  |
 
 - unique: uq_asset_public (public_id)
 - check ck_asset_accum: `([accumulated_depreciation]>=(0) AND [accumulated_impairment]>=(0) AND ([accumulated_depreciation]+[accumulated_impairment])<=([acquisition_cost]-[residual_value]))`
 - check ck_asset_cost: `([acquisition_cost]>=(0))`
+- check ck_asset_fv_level: `([fair_value_level]=(3) OR [fair_value_level]=(2) OR [fair_value_level]=(1))`
 - check ck_asset_residual: `([residual_value]>=(0) AND [residual_value]<=[acquisition_cost])`
 - check ck_asset_source: `([source]='CONSTRUCTION' OR [source]='TRANSFER_IN' OR [source]='DONATION' OR [source]='OPENING' OR [source]='IAR')`
 - check ck_asset_status: `([status]='LIFE_ENDED' OR [status]='REJECTED' OR [status]='DISPOSED' OR [status]='DESTROYED' OR [status]='DAMAGED' OR [status]='STOLEN' OR [status]='LOST' OR [status]='UNSERVICEABLE' OR [status]='FOR_REPAIR' OR [status]='ISSUED' OR [status]='IN_STORAGE' OR [status]='PENDING')`
@@ -173,7 +180,7 @@ Created in `V4_4__fixed_assets.sql`.
 | `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
 | `code` | nvarchar(30) | no |  | also the subtype of the FA posting rules |
 | `name` | nvarchar(200) | no |  |  |
-| `kind` | nvarchar(16) | no |  | Allowed values: INTANGIBLE, PPE, SEMI_EXPENDABLE |
+| `kind` | nvarchar(16) | no |  | Allowed values: INTANGIBLE, INVESTMENT_PROP, PPE, SEMI_EXPENDABLE |
 | `useful_life_months` | int | yes |  |  |
 | `residual_percent` | decimal(9,4) | yes |  |  |
 | `status` | nvarchar(10) | no |  | Allowed values: ACTIVE, INACTIVE, PENDING, REJECTED |
@@ -183,11 +190,14 @@ Created in `V4_4__fixed_assets.sql`.
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
 | `depreciable` | bit | no |  | False for PPE that is not depreciated: land, construction in progress (GAM Vol. I ch. 10).; default `((1))` |
+| `measurement` | nvarchar(12) | no |  | COST or REVALUATION (PAS 16 ¶29), changed only by an approved change of policy.; Allowed values: COST, REVALUATION; default `('COST')` |
 
 - unique: uq_aclass_code (code)
 - unique: uq_aclass_public (public_id)
-- check ck_aclass_kind: `([kind]='INTANGIBLE' OR [kind]='SEMI_EXPENDABLE' OR [kind]='PPE')`
+- check ck_aclass_kind: `([kind]='INVESTMENT_PROP' OR [kind]='INTANGIBLE' OR [kind]='SEMI_EXPENDABLE' OR [kind]='PPE')`
+- check ck_aclass_measurement: `([measurement]='REVALUATION' OR [measurement]='COST')`
 - check ck_aclass_ppe: `([kind]='SEMI_EXPENDABLE' OR [depreciable]=(0) OR [useful_life_months]>(0) AND [residual_percent]>=(0) AND [residual_percent]<(100))`
+- check ck_aclass_reval_kind: `([measurement]='COST' OR [kind]='PPE')`
 - check ck_aclass_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
 - check ck_aclass_status: `([status]='INACTIVE' OR [status]='REJECTED' OR [status]='ACTIVE' OR [status]='PENDING')`
 
@@ -202,7 +212,7 @@ Created in `V4_4__fixed_assets.sql`.
 | `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
 | `asset_id` | bigint | no | FK → `fa.asset.id` |  |
 | `event_date` | date | no |  |  |
-| `event_type` | nvarchar(14) | no |  | Allowed values: ACQUIRED, COUNTED, DEPRECIATED, DISPOSED, IMPAIRED, IMPROVED, ISSUED, LIFE_ENDED, LOSS_REPORTED, RECLASSIFIED, RELIEF, REPAIR, RETURNED, STATUS, TAGGED, TRANSFERRED, UPDATED, VOIDED |
+| `event_type` | nvarchar(14) | no |  | Allowed values: ACQUIRED, CAPITALISED, COUNTED, DECLASSIFIED, DEPRECIATED, DISPOSED, FAIR_VALUE, GATE_PASS, HELD_FOR_SALE, IMPAIRED, IMPROVED, ISSUED, LIFE_ENDED, LOSS_REPORTED, RECLASSIFIED, RELIEF, REPAIR, RETURNED, REVALUED, STATUS, TAGGED, TRANSFERRED, UPDATED, VOIDED |
 | `doc_type` | nvarchar(12) | yes |  |  |
 | `doc_no` | nvarchar(60) | yes |  |  |
 | `custodian_id` | bigint | yes |  |  |
@@ -214,7 +224,7 @@ Created in `V4_4__fixed_assets.sql`.
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `created_by` | bigint | yes |  | User who created it. |
 
-- check ck_aevent_type: `([event_type]='RELIEF' OR [event_type]='LOSS_REPORTED' OR [event_type]='LIFE_ENDED' OR [event_type]='RECLASSIFIED' OR [event_type]='IMPROVED' OR [event_type]='REPAIR' OR [event_type]='COUNTED' OR [event_type]='TAGGED' OR [event_type]='IMPAIRED' OR [event_type]='UPDATED' OR [event_type]='VOIDED' OR [event_type]='DISPOSED' OR [event_type]='DEPRECIATED' OR [event_type]='STATUS' OR [event_type]='TRANSFERRED' OR [event_type]='RETURNED' OR [event_type]='ISSUED' OR [event_type]='ACQUIRED')`
+- check ck_aevent_type: `([event_type]='FAIR_VALUE' OR [event_type]='CAPITALISED' OR [event_type]='REVALUED' OR [event_type]='DECLASSIFIED' OR [event_type]='HELD_FOR_SALE' OR [event_type]='GATE_PASS' OR [event_type]='RELIEF' OR [event_type]='LOSS_REPORTED' OR [event_type]='LIFE_ENDED' OR [event_type]='RECLASSIFIED' OR [event_type]='IMPROVED' OR [event_type]='REPAIR' OR [event_type]='COUNTED' OR [event_type]='TAGGED' OR [event_type]='IMPAIRED' OR [event_type]='UPDATED' OR [event_type]='VOIDED' OR [event_type]='DISPOSED' OR [event_type]='DEPRECIATED' OR [event_type]='STATUS' OR [event_type]='TRANSFERRED' OR [event_type]='RETURNED' OR [event_type]='ISSUED' OR [event_type]='ACQUIRED')`
 - index ix_aevent_asset (asset_id, event_date, id)
 
 ## fa.asset_image
@@ -246,6 +256,49 @@ Created in `V6_7__asset_images.sql`.
 - check ck_asset_image_status: `([status]='REMOVED' OR [status]='ACTIVE')`
 - index ix_asset_image_asset (asset_id, status)
 
+## fa.asset_measure
+
+A PFRS measurement of one asset, prepared by one person and approved (and posted) by another: HFS_CLASSIFY   PFRS 5 ¶6-15: held for sale at the lower of carrying amount and fair value less costs to sell HFS_REMEASURE  PFRS 5 ¶20-21: a later write-down, or a gain up to the losses recognised before HFS_DECLASSIFY PFRS 5 ¶26-29: no longer held for sale; back to PPE, catching up the depreciation not charged HFS_SALE       PFRS 5 / PAS 16 ¶67-72: sold, with the gain or loss on the sale REVALUATION    PAS 16 ¶31-42: carried at the revalued amount (elimination of accumulated depreciation, ¶35(b)) BORROWING_COST PAS 23 ¶8-25: borrowing costs capitalised on a qualifying asset under construction IP_FAIR_VALUE  PAS 40 ¶79(e), PFRS 13 ¶93: fair value of investment property disclosed under the cost model (no journal)
+
+Created in `V8_8__pfrs_measurement.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `asset_id` | bigint | no | FK → `fa.asset.id` |  |
+| `kind` | nvarchar(16) | no |  | Allowed values: BORROWING_COST, HFS_CLASSIFY, HFS_DECLASSIFY, HFS_REMEASURE, HFS_SALE, IP_FAIR_VALUE, REVALUATION |
+| `measure_date` | date | no |  |  |
+| `carrying_amount` | decimal(19,2) | no |  | before the measurement; recomputed at approval |
+| `fair_value` | decimal(19,2) | yes |  | fair value (HFS, revaluation, investment property) |
+| `costs_to_sell` | decimal(19,2) | yes |  | HFS: incremental costs of the sale |
+| `fair_value_level` | tinyint | yes |  |  |
+| `amount` | decimal(19,2) | yes |  | HFS_SALE: proceeds; BORROWING_COST: the amount capitalised |
+| `profit_effect` | decimal(19,2) | yes |  | gain (+) or loss (-) in profit or loss, set at approval |
+| `surplus_change` | decimal(19,2) | yes |  | REVALUATION: change in the revaluation surplus (equity) |
+| `rate` | decimal(9,6) | yes |  | BORROWING_COST: capitalisation rate, % a year (PAS 23 ¶14) |
+| `period_from` | date | yes |  | BORROWING_COST: capitalisation period (PAS 23 ¶17-25) |
+| `period_to` | date | yes |  |  |
+| `expenditure` | decimal(19,2) | yes |  | BORROWING_COST: weighted average accumulated expenditure on the asset |
+| `borrowing` | nvarchar(300) | yes |  | BORROWING_COST: the borrowing (loan agreement) |
+| `basis` | nvarchar(1000) | no |  | appraisal, board approval of the sale plan, loan agreement |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `journal_id` | uniqueidentifier | yes |  |  |
+| `journal_no` | nvarchar(40) | yes |  |  |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+
+- unique: uq_asset_measure_public (public_id)
+- check ck_asset_measure_kind: `([kind]='IP_FAIR_VALUE' OR [kind]='BORROWING_COST' OR [kind]='REVALUATION' OR [kind]='HFS_SALE' OR [kind]='HFS_DECLASSIFY' OR [kind]='HFS_REMEASURE' OR [kind]='HFS_CLASSIFY')`
+- check ck_asset_measure_level: `([fair_value_level]=(3) OR [fair_value_level]=(2) OR [fair_value_level]=(1))`
+- check ck_asset_measure_period: `([period_to] IS NULL OR [period_to]>=[period_from])`
+- check ck_asset_measure_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_asset_measure_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index unique index: uq_asset_measure_open (asset_id) filtered
+
 ## fa.asset_tag
 
 Property tags (TOR 22.4.11): one active tag per item; a damaged or lost tag is superseded by a new one.
@@ -268,6 +321,31 @@ Created in `V4_7__property_completion.sql`.
 - unique: uq_tag_version (asset_id, version_no)
 - check ck_tag_status: `([status]='SUPERSEDED' OR [status]='ACTIVE')`
 - index unique index: uq_tag_active (asset_id) filtered
+
+## fa.class_measurement_change
+
+A change of a class's measurement model (PAS 16 ¶29, ¶36: a whole class; PAS 8 ¶17: applied as a revaluation).
+
+Created in `V8_8__pfrs_measurement.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `class_id` | bigint | no | FK → `fa.asset_class.id` |  |
+| `measurement` | nvarchar(12) | no |  | Allowed values: COST, REVALUATION |
+| `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+
+- unique: uq_class_meas_public (public_id)
+- check ck_class_meas_model: `([measurement]='REVALUATION' OR [measurement]='COST')`
+- check ck_class_meas_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_class_meas_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index unique index: uq_class_meas_open (class_id) filtered
 
 ## fa.depreciation_line
 
@@ -364,6 +442,39 @@ Created in `V4_4__fixed_assets.sql`.
 
 - unique: uq_displ (disposal_id, asset_id)
 - check ck_displ_proceeds: `([proceeds]>=(0))`
+
+## fa.gate_pass
+
+Property taken out of PCSO's premises on a gate pass (GAM Vol. I ch. 10 safekeeping of property): who carries it out, why, and when it is expected back. The item stays with its accountable officer; the pass is closed when it returns.
+
+Created in `V8_1__gate_pass_cnas_cos.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `pass_no` | nvarchar(50) | no |  |  |
+| `number_allocation_id` | uniqueidentifier | yes |  |  |
+| `asset_id` | bigint | no | FK → `fa.asset.id` |  |
+| `released_on` | date | no |  |  |
+| `carried_by` | nvarchar(300) | no |  |  |
+| `purpose` | nvarchar(1000) | no |  |  |
+| `expected_back` | date | yes |  | null: not coming back on this pass (e.g. a transfer to another office) |
+| `returned_on` | date | yes |  |  |
+| `remarks` | nvarchar(1000) | yes |  |  |
+| `status` | nvarchar(10) | no |  | Allowed values: RELEASED, RETURNED |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | User who created it. |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `returned_by` | bigint | yes |  | User who returned it. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_gate_pass_no (pass_no)
+- unique: uq_gate_pass_public (public_id)
+- check ck_gate_pass_dates: `(([expected_back] IS NULL OR [expected_back]>=[released_on]) AND ([returned_on] IS NULL OR [returned_on]>=[released_on]))`
+- check ck_gate_pass_returned: `([status]='RETURNED' AND [returned_on] IS NOT NULL OR [status]='RELEASED' AND [returned_on] IS NULL)`
+- check ck_gate_pass_status: `([status]='RETURNED' OR [status]='RELEASED')`
+- index ix_gate_pass_released (released_on)
+- index unique index: uq_gate_pass_open (asset_id) filtered
 
 ## fa.impairment
 

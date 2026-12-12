@@ -8,48 +8,54 @@ refused. Roles are PCSO's to adjust: this is what a new installation starts with
 
 | Role | Name | What it is for | Permissions |
 |---|---|---|---|
-| `ACCOUNTANT` | Accountant | Prepares journals, requests reversals and COA changes, reads ledgers. | `acct:alloc:manage`, `acct:alloc:read`, `acct:coa:manage`, `acct:coa:read`, `acct:fx:maintain`, `acct:fx:read`, `acct:interbranch:post`, `acct:journal:create`, `acct:journal:read`, `acct:journal:reverse`, `acct:period:read`, `acct:report:read`, `ap:dv:read`, `ap:schedule:manage`, `ap:schedule:read`, `ar:allowance:prepare`, `bill:read`, `bud:budget:read`, `bud:override:request`, `cash:report:read`, `chk:check:read`, `coa:findings:read`, `fa:impairment:prepare`, `fa:loss:manage`, `fa:read`, `imp:job:upload`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `sup:supplier:read` |
-| `AP_CLERK` | Accounts Payable Clerk | Prepares disbursement vouchers. | `acct:coa:read`, `ap:dv:create`, `ap:dv:read`, `ap:invoice:create`, `ap:rfp:create`, `ap:rfp:read`, `ap:schedule:read`, `bud:budget:read`, `bud:override:request`, `inv:read`, `org:unit:read`, `proc:read`, `rpt:adhoc:run`, `sup:supplier:read` |
+| `ACCOUNTANT` | Accountant | Prepares journals, requests reversals and COA changes, reads ledgers. | `acct:alloc:manage`, `acct:alloc:read`, `acct:coa:manage`, `acct:coa:read`, `acct:fx:maintain`, `acct:fx:read`, `acct:interbranch:post`, `acct:journal:create`, `acct:journal:read`, `acct:journal:reverse`, `acct:period:read`, `acct:report:read`, `ap:confirm:manage`, `ap:dv:read`, `ap:ledger:review`, `ap:schedule:manage`, `ap:schedule:read`, `ar:allowance:prepare`, `bill:read`, `bud:budget:read`, `bud:override:request`, `cash:report:read`, `chk:check:read`, `chk:disbursed:receive`, `coa:findings:read`, `fa:impairment:prepare`, `fa:loss:manage`, `fa:read`, `imp:job:upload`, `intg:feed:read`, `intg:feed:run`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `rpt:forecast:prepare`, `sup:claimant:read`, `sup:supplier:read` |
+| `AGM_CORPORATE` | Assistant General Manager, Corporate Services | Approves at the AGM level of the approval matrix. | `ap:dv:read`, `chk:check:read`, `wf:delegation:create`, `wf:level:agm`, `wf:report:read` |
+| `AP_CLERK` | Accounts Payable Clerk | Prepares disbursement vouchers. | `acct:coa:read`, `acct:fx:read`, `ap:confirm:manage`, `ap:dv:create`, `ap:dv:read`, `ap:invoice:create`, `ap:rfp:create`, `ap:rfp:read`, `ap:schedule:read`, `ap:tax:prepare`, `bud:budget:read`, `bud:override:request`, `intg:feed:read`, `intg:feed:run`, `inv:read`, `org:unit:read`, `proc:read`, `rpt:adhoc:run`, `sup:claimant:read`, `sup:supplier:read` |
 | `AP_DEPARTMENT_MANAGER` | Department Manager (AP) | Approves matched supplier invoices before their AP clearing entry posts. | `ap:dv:read`, `ap:match:approve`, `ap:penalty:approve`, `ap:rfp:approve`, `ap:rfp:read`, `inv:read`, `org:unit:read`, `proc:read`, `rpt:adhoc:run`, `rpt:adhoc:share`, `sup:supplier:read` |
 | `AR_ACCOUNTANT` | Accounts Receivable Accountant | Keeps agents; uploads and applies remittances; requests write-offs and transfers. | `acct:coa:read`, `ar:agent:manage`, `ar:agent:read`, `ar:allowance:prepare`, `ar:collection:manage`, `ar:employee:manage`, `ar:fee:request`, `ar:letter:generate`, `ar:penalty:assess`, `ar:remittance:upload`, `ar:transfer:request`, `ar:writeoff:request`, `cash:bank:read`, `imp:job:upload`, `org:unit:read`, `rev:report:read`, `rpt:adhoc:run` |
-| `AR_SUPERVISOR` | Accounts Receivable Supervisor | Approves sales, agent and remittance uploads and write-offs. | `ar:agent:approve`, `ar:agent:read`, `ar:collection:legal`, `ar:collection:manage`, `ar:fee:approve`, `ar:letter:release`, `ar:liquidation:approve`, `ar:remittance:approve`, `ar:writeoff:approve`, `rev:realloc:approve`, `rev:report:read`, `rev:sales:approve`, `rpt:adhoc:run`, `rpt:adhoc:share` |
-| `AUDITOR` | Internal/COA Auditor (read-only) | Reads audit log, access and configuration. Cannot change anything. | `acct:alloc:read`, `acct:coa:read`, `acct:fx:read`, `acct:journal:read`, `acct:period:read`, `acct:report:read`, `ap:dv:read`, `ap:rfp:read`, `ap:schedule:read`, `ar:agent:read`, `aud:audit:read`, `aud:audit:verify`, `bill:read`, `brec:recon:read`, `bud:budget:read`, `cash:bank:read`, `cash:report:read`, `cfg:config:read`, `cfg:numbering:read`, `chk:check:read`, `coa:findings:read`, `doc:template:read`, `fa:read`, `iam:grant:read`, `iam:role:read`, `iam:user:read`, `imp:job:read`, `intg:outbox:read`, `inv:read`, `ops:log:read`, `ops:retention:read`, `org:unit:read`, `proc:read`, `rev:report:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `sup:supplier:read`, `wf:definition:read`, `wf:instance:read` |
+| `AR_SUPERVISOR` | Accounts Receivable Supervisor | Approves sales, agent and remittance uploads and write-offs. | `ar:agent:approve`, `ar:agent:read`, `ar:collection:legal`, `ar:collection:manage`, `ar:fee:approve`, `ar:letter:release`, `ar:liquidation:approve`, `ar:remittance:approve`, `ar:writeoff:approve`, `intg:feed:read`, `rev:realloc:approve`, `rev:report:read`, `rev:sales:approve`, `rpt:adhoc:run`, `rpt:adhoc:share` |
+| `AUDITOR` | Internal/COA Auditor (read-only) | Reads audit log, access and configuration. Cannot change anything. | `acct:alloc:read`, `acct:coa:read`, `acct:fx:read`, `acct:journal:read`, `acct:period:read`, `acct:report:read`, `ap:dv:read`, `ap:rfp:read`, `ap:schedule:read`, `ar:agent:read`, `aud:audit:read`, `aud:audit:verify`, `bill:read`, `brec:recon:read`, `bud:budget:read`, `cash:bank:read`, `cash:report:read`, `cfg:config:read`, `cfg:numbering:read`, `chk:check:read`, `coa:findings:read`, `doc:template:read`, `fa:read`, `iam:grant:read`, `iam:role:read`, `iam:user:read`, `imp:job:read`, `intg:feed:read`, `intg:outbox:read`, `inv:read`, `ntf:delivery:read`, `ops:log:read`, `ops:retention:read`, `ops:retention:witness`, `org:unit:read`, `proc:read`, `rev:report:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `sup:claimant:read`, `sup:supplier:read`, `wf:definition:read`, `wf:instance:read`, `wf:report:read` |
 | `BANK_RECONCILER` | Bank Reconciler | Uploads bank statements and reconciles bank accounts. | `brec:recon:match`, `brec:recon:read`, `cash:bank:read`, `cash:report:read`, `chk:check:read`, `imp:job:upload` |
-| `BILLING_OFFICER` | Billing Officer | Keeps customers, prepares and sends bills, records payments and issues e-invoices / e-receipts. | `bill:bill:create`, `bill:customer:manage`, `bill:payment:record`, `bill:read`, `bill:template:manage`, `org:unit:read` |
-| `BILLING_SUPERVISOR` | Billing Supervisor | Approves templates and cancellations; watches the BIR EIS queue. | `bill:cancel:approve`, `bill:eis:admin`, `bill:note:approve`, `bill:read`, `bill:template:approve` |
+| `BILLING_OFFICER` | Billing Officer | Keeps customers, prepares and sends bills, records payments and issues e-invoices / e-receipts. | `acct:fx:read`, `bill:bill:create`, `bill:customer:manage`, `bill:payment:record`, `bill:read`, `bill:template:manage`, `brec:recon:read`, `org:unit:read` |
+| `BILLING_SUPERVISOR` | Billing Supervisor | Approves templates and cancellations; watches the BIR EIS queue. | `bill:cancel:approve`, `bill:charge:approve`, `bill:eis:admin`, `bill:gateway:approve`, `bill:note:approve`, `bill:read`, `bill:template:approve`, `brec:recon:read` |
 | `BUDGET_APPROVER` | Budget Approver | Approves budgets, amendments and overrides. | `acct:coa:read`, `bud:budget:approve`, `bud:budget:read`, `bud:override:approve`, `org:unit:read`, `wf:delegation:create` |
-| `BUDGET_OFFICER` | Budget Officer | Loads budgets, requests amendments, monitors utilization. | `acct:coa:read`, `bud:budget:manage`, `bud:budget:read`, `imp:job:upload`, `org:unit:read`, `proc:app:manage`, `proc:read` |
-| `CASHIER` | Cashier | Collects payments, issues receipts, records deposits. | `cash:bank:read`, `cash:deposit:create`, `cash:receipt:issue`, `cash:report:read`, `org:unit:read` |
-| `CHECK_PREPARER` | Check Preparer | Prepares checks and registers check booklets. | `ap:dv:read`, `cash:bank:read`, `chk:check:prepare`, `chk:check:read` |
+| `BUDGET_OFFICER` | Budget Officer | Loads budgets, requests amendments, monitors utilization. | `acct:coa:read`, `bud:budget:manage`, `bud:budget:read`, `imp:job:upload`, `ntf:delivery:read`, `org:unit:read`, `proc:app:manage`, `proc:read` |
+| `CASHIER` | Cashier | Collects payments, issues receipts, records deposits. | `acct:fx:read`, `cash:bank:read`, `cash:deposit:create`, `cash:receipt:issue`, `cash:report:read`, `org:unit:read` |
+| `CHECK_PREPARER` | Check Preparer | Prepares checks and registers check booklets. | `acct:fx:read`, `ap:dv:read`, `cash:bank:read`, `chk:check:prepare`, `chk:check:read`, `chk:positive-pay:manage` |
 | `CHECK_SIGNATORY_1` | Check Signatory (countersign) | First signature on checks. | `ap:dv:read`, `chk:check:read`, `chk:check:sign1` |
 | `CHECK_SIGNATORY_2` | Check Signatory (principal) | Principal signature on checks. | `ap:dv:read`, `chk:check:read`, `chk:check:sign2` |
-| `CHIEF_ACCOUNTANT` | Chief Accountant / Accounting Reviewer | Approves journals; manages periods. | `acct:alloc:approve`, `acct:alloc:read`, `acct:coa:read`, `acct:control_account:manual_adjust`, `acct:fx:approve`, `acct:fx:read`, `acct:fx:revalue`, `acct:interbranch:post`, `acct:journal:approve`, `acct:journal:read`, `acct:journal:tag`, `acct:period:manage`, `acct:period:post_soft_closed`, `acct:period:read`, `acct:report:read`, `acct:rule:manage`, `ap:dv:approve`, `ap:dv:read`, `ap:rfp:read`, `ap:schedule:approve`, `ap:schedule:read`, `ar:agent:read`, `ar:allowance:approve`, `ar:liquidation:approve`, `bill:read`, `brec:recon:approve`, `brec:recon:read`, `cash:dishonored:record`, `cash:report:read`, `chk:check:read`, `coa:findings:manage`, `coa:findings:read`, `fa:class:approve`, `fa:depreciation:approve`, `fa:impairment:approve`, `fa:loss:manage`, `fa:read`, `inv:adjust:approve`, `inv:costing:approve`, `inv:read`, `ops:retention:hold`, `ops:retention:read`, `org:fund:request`, `org:unit:read`, `proc:read`, `rev:report:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `rpt:adhoc:share`, `rpt:statement:manage`, `sup:supplier:read`, `wf:delegation:create` |
+| `CHECK_SIGNATORY_3` | Check Signatory (third) | Third signature on checks of the amounts that need one. | `ap:dv:read`, `chk:check:read`, `chk:check:sign3` |
+| `CHIEF_ACCOUNTANT` | Chief Accountant / Accounting Reviewer | Approves journals; manages periods. | `acct:alloc:approve`, `acct:alloc:read`, `acct:coa:delete`, `acct:coa:read`, `acct:control_account:manual_adjust`, `acct:fx:approve`, `acct:fx:read`, `acct:fx:revaluation_approve`, `acct:fx:revalue`, `acct:interbranch:post`, `acct:journal:approve`, `acct:journal:read`, `acct:journal:tag`, `acct:period:close_override`, `acct:period:manage`, `acct:period:post_soft_closed`, `acct:period:read`, `acct:report:read`, `acct:rule:manage`, `acct:segment:manage`, `ap:confirm:manage`, `ap:dv:approve`, `ap:dv:read`, `ap:ledger:review`, `ap:rfp:read`, `ap:schedule:approve`, `ap:schedule:read`, `ap:tax:approve`, `ap:tax:confidential`, `ar:agent:read`, `ar:allowance:approve`, `ar:liquidation:approve`, `ar:writeoff:certify`, `bill:read`, `brec:recon:approve`, `brec:recon:read`, `brec:recon:review`, `cash:dishonored:record`, `cash:report:read`, `chk:check:read`, `chk:disbursed:receive`, `coa:findings:manage`, `coa:findings:read`, `fa:class:approve`, `fa:depreciation:approve`, `fa:impairment:approve`, `fa:loss:manage`, `fa:read`, `imp:job:upload`, `intg:feed:read`, `inv:adjust:approve`, `inv:costing:approve`, `inv:read`, `ops:retention:hold`, `ops:retention:read`, `org:fund:request`, `org:unit:read`, `proc:read`, `rev:report:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `rpt:adhoc:share`, `rpt:forecast:approve`, `rpt:statement:manage`, `sup:claimant:read`, `sup:supplier:read`, `wf:delegation:create` |
 | `COLLECTING_OFFICER` | Collecting / Billing Officer | Issues orders of payment. | `cash:op:issue`, `cash:report:read`, `org:unit:read` |
+| `CONFIG_ADMIN` | Configuration Administrator | Proposes settings like a Configuration Maker and may also view and edit their values as raw JSON. Cannot approve settings. | `cfg:config:define`, `cfg:config:propose`, `cfg:config:raw`, `cfg:config:read`, `cfg:numbering:read`, `org:unit:read` |
 | `CONFIG_APPROVER` | Configuration Approver | Approves or rejects proposed configuration values. | `cfg:config:approve`, `cfg:config:read`, `cfg:numbering:read`, `doc:template:approve`, `doc:template:read`, `org:unit:read`, `wf:delegation:create` |
 | `CONFIG_MAKER` | Configuration Maker | Defines settings, proposes values, creates numbering series. | `cfg:config:define`, `cfg:config:propose`, `cfg:config:read`, `cfg:numbering:manage`, `cfg:numbering:read`, `doc:template:manage`, `doc:template:read`, `org:unit:read` |
-| `CONTROLLER` | Controller / Finance Head | Approves COA changes and period reopening. | `acct:alloc:read`, `acct:coa:approve`, `acct:coa:read`, `acct:fx:read`, `acct:journal:read`, `acct:period:read`, `acct:period:reopen`, `acct:report:read`, `acct:rule:approve`, `ap:dv:approve`, `ap:dv:read`, `ap:schedule:read`, `coa:findings:manage`, `coa:findings:read`, `org:fund:approve`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `rpt:adhoc:share`, `rpt:statement:approve`, `wf:delegation:create` |
+| `CONTROLLER` | Controller / Finance Head | Approves COA changes and period reopening. | `acct:alloc:read`, `acct:coa:approve`, `acct:coa:read`, `acct:fx:read`, `acct:fx:revaluation_approve`, `acct:journal:read`, `acct:period:close_override`, `acct:period:read`, `acct:period:reopen`, `acct:report:read`, `acct:rule:approve`, `ap:dv:approve`, `ap:dv:read`, `ap:schedule:read`, `ap:tax:approve`, `ap:tax:confidential`, `cash:limit:approve`, `cash:pcf:approve`, `cash:report:read`, `coa:findings:manage`, `coa:findings:read`, `imp:job:read`, `org:fund:approve`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `rpt:adhoc:share`, `rpt:forecast:approve`, `rpt:statement:approve`, `wf:delegation:create`, `wf:level:finance-head`, `wf:report:read` |
 | `DISBURSING_OFFICER` | Disbursing Officer | Releases signed checks to payees. | `ap:dv:read`, `cash:payment:disburse`, `cash:report:read`, `chk:check:read`, `chk:check:release` |
+| `GENERAL_MANAGER` | General Manager | Approves at the General Manager level of the approval matrix. | `ap:dv:read`, `ar:agent:read`, `ar:writeoff:authorize`, `chk:check:read`, `wf:delegation:create`, `wf:level:gm`, `wf:report:read` |
 | `INSPECTION_OFFICER` | Inspection and Acceptance Officer | Inspects and accepts deliveries. | `inv:iar:accept`, `inv:read`, `proc:read` |
-| `INTEGRATION_ADMIN` | Integration Administrator | Watches outbound integrations and releases held or failed messages. No financial rights. | `intg:outbox:admin`, `intg:outbox:read` |
+| `INTEGRATION_ADMIN` | Integration Administrator | Watches outbound integrations and releases held or failed messages. No financial rights. | `intg:feed:manage`, `intg:feed:read`, `intg:feed:run`, `intg:outbox:admin`, `intg:outbox:read`, `ntf:delivery:manage`, `ntf:delivery:read` |
 | `INVENTORY_APPROVER` | Inventory Approver | Approves Requisition and Issue Slips. | `inv:read`, `inv:return:approve`, `inv:ris:approve`, `inv:transfer:approve`, `org:unit:read` |
-| `LEGAL_COLLECTION_OFFICER` | Legal / Collection Officer | Records garnishment and endorses accounts for legal action. | `ar:agent:read`, `ar:collection:legal`, `ar:collection:manage` |
+| `LEGAL_COLLECTION_OFFICER` | Legal / Collection Officer | Records garnishment and endorses accounts for legal action. | `ar:agent:read`, `ar:collection:legal`, `ar:collection:manage`, `ar:writeoff:legal` |
 | `ORG_STRUCTURE_ADMIN` | Organization Structure Administrator | Maintains the effective-dated org structure. | `imp:job:upload`, `org:unit:manage`, `org:unit:read`, `wf:delegation:create` |
 | `PETTY_CASH_CUSTODIAN` | Petty Cash Custodian | Issues petty cash vouchers and requests replenishment. | `acct:coa:read`, `ap:dv:read`, `cash:pcv:issue`, `cash:report:read` |
 | `PROCUREMENT_APPROVER` | Procurement Approver | Approves purchase requests and purchase orders. | `inv:read`, `proc:po:approve`, `proc:pr:approve`, `proc:read`, `sup:supplier:read` |
 | `PROCUREMENT_OFFICER` | Procurement Officer | Canvasses suppliers, awards and prepares purchase orders. | `inv:read`, `org:unit:read`, `proc:app:manage`, `proc:canvass:manage`, `proc:po:create`, `proc:read`, `sup:supplier:read` |
 | `PROPERTY_APPROVER` | Property Approver | Approves property registrations, transfers, returns and disposals. | `fa:count:approve`, `fa:dispose:approve`, `fa:read`, `fa:register:approve`, `fa:transfer:approve`, `org:unit:read`, `rpt:adhoc:run` |
 | `PROPERTY_OFFICER` | Property Officer | Keeps the property register, issues PAR/ICS, prepares transfers, depreciation and disposals. | `fa:asset:manage`, `fa:depreciation:prepare`, `fa:dispose:create`, `fa:loss:manage`, `fa:read`, `fa:transfer:create`, `inv:read`, `org:unit:read`, `proc:read`, `rpt:adhoc:run`, `sup:supplier:read` |
+| `RECORDS_APPROVER` | Records Disposal Approver | Approves the retention schedule and records disposal requests (records management committee). | `ops:retention:approve`, `ops:retention:hold`, `ops:retention:read` |
+| `RECORDS_OFFICER` | Records Officer | Keeps the records retention schedule, archives records and prepares disposal requests (RA 9470; NAP GRDS). | `ops:retention:hold`, `ops:retention:manage`, `ops:retention:read` |
 | `REQUISITIONER` | Requisitioner | Prepares purchase requests for an office. | `acct:coa:read`, `ap:rfp:create`, `inv:read`, `inv:ris:create`, `org:unit:read`, `proc:pr:create`, `proc:read`, `sup:supplier:read` |
-| `REVENUE_ACCOUNTANT` | Revenue Accountant | Uploads sales and keeps games; reviews the revenue allocation. | `acct:coa:read`, `ar:agent:read`, `imp:job:upload`, `rev:game:manage`, `rev:prize:upload`, `rev:realloc:request`, `rev:report:read`, `rev:sales:upload` |
+| `REVENUE_ACCOUNTANT` | Revenue Accountant | Uploads sales and keeps games; reviews the revenue allocation. | `acct:coa:read`, `ar:agent:read`, `imp:job:upload`, `intg:feed:read`, `intg:feed:run`, `rev:game:manage`, `rev:prize:upload`, `rev:realloc:request`, `rev:report:read`, `rev:sales:upload` |
 | `SECURITY_ADMIN` | Security Administrator | Manages users and role grants. No financial or configuration rights. | `iam:apikey:manage`, `iam:grant:approve`, `iam:grant:read`, `iam:grant:request`, `iam:grant:revoke`, `iam:role:read`, `iam:security:alert`, `iam:user:manage`, `iam:user:read`, `ops:log:read`, `org:unit:read`, `wf:delegation:create` |
-| `SUPPLIER_ADMIN` | Supplier Maintenance | Proposes new suppliers, detail, bank and status changes. | `imp:job:upload`, `sup:supplier:manage`, `sup:supplier:read` |
-| `SUPPLIER_APPROVER` | Supplier Approver | Approves supplier records and changes. | `sup:supplier:approve`, `sup:supplier:read`, `wf:delegation:create` |
+| `SUPPLIER_ADMIN` | Supplier Maintenance | Proposes new suppliers, detail, bank and status changes. | `imp:job:upload`, `sup:claimant:read`, `sup:supplier:manage`, `sup:supplier:read` |
+| `SUPPLIER_APPROVER` | Supplier Approver | Approves supplier records and changes. | `sup:claimant:read`, `sup:supplier:approve`, `sup:supplier:read`, `wf:delegation:create` |
 | `SUPPLY_OFFICER` | Supply / Property Officer | Keeps items and warehouses, receives deliveries, issues stock. | `inv:adjust:create`, `inv:iar:create`, `inv:issue`, `inv:item:manage`, `inv:read`, `inv:return:create`, `inv:transfer:create`, `org:unit:read`, `proc:pr:create`, `proc:read`, `sup:supplier:read` |
-| `SYSTEM_ADMIN` | System Administrator | Watches the error and transaction logs and handles errors. No financial, configuration or user rights. | `ops:error:manage`, `ops:log:read`, `ops:retention:hold`, `ops:retention:read` |
-| `TREASURER` | Treasurer / Cash Division Head | Approves receipt cancellations, fund transfers and bank accounts. | `ar:agent:read`, `ar:transfer:approve`, `brec:recon:approve`, `brec:recon:read`, `cash:bank:approve`, `cash:bank:read`, `cash:bank:unmask`, `cash:dishonored:record`, `cash:pcf:manage`, `cash:receipt:cancel_approve`, `cash:report:read`, `cash:transfer:approve`, `cash:variance:record`, `chk:check:approve`, `chk:check:read`, `coa:findings:read`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `sup:bank:unmask`, `sup:supplier:read`, `wf:delegation:create` |
-| `TREASURY_OFFICER` | Treasury Officer | Requests bank accounts and fund transfers; cash reports. | `acct:coa:read`, `cash:bank:manage`, `cash:bank:read`, `cash:report:read`, `cash:transfer:request`, `org:unit:read` |
-| `WORKFLOW_ADMIN` | Workflow Administrator | Proposes routing changes, reassigns tasks, manages delegations. | `iam:user:read`, `wf:definition:manage`, `wf:definition:read`, `wf:delegation:manage`, `wf:instance:read`, `wf:task:reassign` |
-| `WORKFLOW_APPROVER` | Workflow Approver | Approves or rejects proposed routing changes. | `wf:definition:approve`, `wf:definition:read` |
+| `SYSTEM_ADMIN` | System Administrator | Watches the error and transaction logs and handles errors. No financial, configuration or user rights. | `intg:feed:read`, `ops:error:manage`, `ops:log:read`, `ops:retention:hold`, `ops:retention:read` |
+| `TREASURER` | Treasurer / Cash Division Head | Approves receipt cancellations, fund transfers and bank accounts. | `acct:fx:read`, `ar:agent:read`, `ar:transfer:approve`, `brec:recon:approve`, `brec:recon:read`, `brec:recon:review`, `cash:bank:approve`, `cash:bank:read`, `cash:bank:unmask`, `cash:dishonored:record`, `cash:limit:manage`, `cash:pcf:manage`, `cash:receipt:cancel_approve`, `cash:report:read`, `cash:transfer:approve`, `cash:variance:record`, `chk:check:approve`, `chk:check:read`, `chk:interface:approve`, `chk:manual:approve`, `chk:positive-pay:decide`, `chk:reprint:approve`, `chk:rule:approve`, `coa:findings:read`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:adhoc:run`, `rpt:forecast:approve`, `sup:bank:unmask`, `sup:claimant:read`, `sup:supplier:read`, `wf:delegation:create` |
+| `TREASURY_OFFICER` | Treasury Officer | Requests bank accounts and fund transfers; cash reports. | `acct:coa:read`, `acct:fx:read`, `cash:bank:manage`, `cash:bank:read`, `cash:report:read`, `cash:transfer:request`, `chk:check:read`, `chk:interface:manage`, `chk:positive-pay:manage`, `chk:rule:manage`, `org:unit:read`, `rpt:accomplishment:read`, `rpt:forecast:prepare` |
+| `WORKFLOW_ADMIN` | Workflow Administrator | Proposes routing changes, reassigns tasks, manages delegations. | `iam:user:read`, `ntf:delivery:read`, `wf:calendar:manage`, `wf:definition:manage`, `wf:definition:read`, `wf:delegation:manage`, `wf:instance:read`, `wf:report:read`, `wf:task:reassign` |
+| `WORKFLOW_APPROVER` | Workflow Approver | Approves or rejects proposed routing changes. | `wf:calendar:approve`, `wf:definition:approve`, `wf:definition:read`, `wf:report:read` |
 
 ## Segregation of duties
 
@@ -62,11 +68,14 @@ A user may not hold both roles of a pair.
 | SOD-04 | `AP_CLERK` | `CHECK_PREPARER` | Voucher preparer and check preparer cannot be the same person |
 | SOD-04 | `CHECK_PREPARER` | `CHECK_SIGNATORY_1` | Check preparer and check signatory cannot be the same person |
 | SOD-04 | `CHECK_PREPARER` | `CHECK_SIGNATORY_2` | Check preparer and check signatory cannot be the same person |
+| SOD-04 | `CHECK_PREPARER` | `CHECK_SIGNATORY_3` | Check preparer and check signatory cannot be the same person |
 | SOD-06 | `AR_ACCOUNTANT` | `AR_SUPERVISOR` | Accounts Receivable Accountant and Supervisor cannot be held by the same person |
 | SOD-06 | `BILLING_OFFICER` | `BILLING_SUPERVISOR` | Billing Officer and Billing Supervisor cannot be held by the same person |
+| SOD-06 | `CONFIG_APPROVER` | `CONFIG_ADMIN` | Configuration Administrator and Configuration Approver cannot be held by the same person |
 | SOD-06 | `CONFIG_MAKER` | `CONFIG_APPROVER` | Configuration Maker and Configuration Approver cannot be held by the same person |
 | SOD-06 | `PROCUREMENT_OFFICER` | `PROCUREMENT_APPROVER` | Procurement Officer and Procurement Approver cannot be held by the same person |
 | SOD-06 | `PROPERTY_OFFICER` | `PROPERTY_APPROVER` | Property Officer and Property Approver cannot be held by the same person |
+| SOD-06 | `RECORDS_OFFICER` | `RECORDS_APPROVER` | Records Officer and Records Disposal Approver cannot be held by the same person |
 | SOD-06 | `REQUISITIONER` | `PROCUREMENT_APPROVER` | Requisitioner and Procurement Approver cannot be held by the same person |
 | SOD-06 | `REVENUE_ACCOUNTANT` | `AR_SUPERVISOR` | Revenue Accountant and Accounts Receivable Supervisor cannot be held by the same person |
 | SOD-06 | `SUPPLIER_ADMIN` | `SUPPLIER_APPROVER` | Supplier Maintenance and Supplier Approver cannot be held by the same person |
@@ -82,12 +91,14 @@ A user may not hold both roles of a pair.
 | `acct:alloc:manage` | accounting | Propose cost allocation rules and prepare allocation runs |
 | `acct:alloc:read` | accounting | View cost allocation rules and runs |
 | `acct:coa:approve` | accounting | Approve chart-of-accounts changes |
+| `acct:coa:delete` | accounting | Request deletion of an unused account created in error (approved by another person) |
 | `acct:coa:manage` | accounting | Propose chart-of-accounts changes |
 | `acct:coa:read` | accounting | View the chart of accounts |
 | `acct:control_account:manual_adjust` | accounting | Post manual journal lines to control accounts (G §5) |
 | `acct:fx:approve` | accounting | Approve or reject exchange rates entered by someone else |
 | `acct:fx:maintain` | accounting | Maintain currencies and enter exchange rates for approval |
 | `acct:fx:read` | accounting | View currencies, exchange rates and foreign-currency balances |
+| `acct:fx:revaluation_approve` | accounting | Approve a foreign-currency revaluation prepared by someone else, which posts it |
 | `acct:fx:revalue` | accounting | Run the period-end revaluation of foreign-currency balances |
 | `acct:interbranch:post` | accounting | Post entries between the head office and a branch through the reciprocal accounts |
 | `acct:journal:approve` | accounting | Approve journal entries and reversals |
@@ -95,6 +106,7 @@ A user may not hold both roles of a pair.
 | `acct:journal:read` | accounting | View journals and ledgers |
 | `acct:journal:reverse` | accounting | Request reversal of posted journals |
 | `acct:journal:tag` | accounting | Tag or untag a posted journal as a prior-period error correction or a COA audit adjustment |
+| `acct:period:close_override` | accounting | Close a period although an item of its closing checklist is not met, stating why (TOR 5.2) |
 | `acct:period:manage` | accounting | Create fiscal years; open, soft-close and hard-close periods; request reopening |
 | `acct:period:post_soft_closed` | accounting | Post manual adjustments to a soft-closed period (G §9) |
 | `acct:period:read` | accounting | View fiscal years and periods |
@@ -102,10 +114,13 @@ A user may not hold both roles of a pair.
 | `acct:report:read` | accounting | Trial balance, general ledger and journal reports |
 | `acct:rule:approve` | accounting | Approve account-determination (posting) rules |
 | `acct:rule:manage` | accounting | Propose account-determination (posting) rules |
+| `acct:segment:manage` | accounting | Propose account segments, their lists of values and account-segment rules |
+| `ap:confirm:manage` | accountspayable | Prepare, send and follow up supplier confirmation letters and record the suppliers' replies |
 | `ap:dv:approve` | accountspayable | Approve disbursement vouchers |
 | `ap:dv:create` | accountspayable | Prepare disbursement vouchers and request their cancellation |
 | `ap:dv:read` | accountspayable | View disbursement vouchers and payables reports |
 | `ap:invoice:create` | accountspayable | Enter supplier invoices against purchase orders and run the three-way match |
+| `ap:ledger:review` | accountspayable | Run and review the daily AP posting proof (AP ledger against the general ledger) |
 | `ap:match:approve` | accountspayable | Approve matched AP clearing entries (Department Manager, TOR 13.3) |
 | `ap:penalty:approve` | accountspayable | Approve the final late-delivery penalty of a supplier invoice |
 | `ap:rfp:approve` | accountspayable | Approve Requests for Payment |
@@ -114,6 +129,9 @@ A user may not hold both roles of a pair.
 | `ap:schedule:approve` | accountspayable | Approve schedules of prepaid and accrued expenses |
 | `ap:schedule:manage` | accountspayable | Prepare schedules of prepaid and accrued expenses, post their monthly entries and record settlements |
 | `ap:schedule:read` | accountspayable | View the schedules of prepaid and accrued expenses |
+| `ap:tax:approve` | accountspayable | Approve DST and LGU share computations and tax exemptions prepared by someone else |
+| `ap:tax:confidential` | accountspayable | See payees' full TINs in tax reports and download BIR alphalist files (each access is logged) |
+| `ap:tax:prepare` | accountspayable | Prepare the monthly DST and LGU share computations, record tax exemptions and keep the LGU list |
 | `ar:agent:approve` | accountsreceivable | Approve agent master file uploads |
 | `ar:agent:manage` | accountsreceivable | Add and update agents; upload the agent master file |
 | `ar:agent:read` | accountsreceivable | View agents, receivables, remittances and AR reports |
@@ -133,16 +151,22 @@ A user may not hold both roles of a pair.
 | `ar:transfer:approve` | accountsreceivable | Approve transfers of allocated collections |
 | `ar:transfer:request` | accountsreceivable | Request transfer of allocated collections to a fund's account |
 | `ar:writeoff:approve` | accountsreceivable | Approve write-offs |
+| `ar:writeoff:authorize` | accountsreceivable | Approve write-off requests as head of the agency |
+| `ar:writeoff:certify` | accountsreceivable | Certify write-off requests (Chief Accountant level) and record the COA decision on them |
+| `ar:writeoff:legal` | accountsreceivable | Review write-off requests for the legal grounds |
 | `ar:writeoff:request` | accountsreceivable | Request write-off of an agent's small residual balance |
 | `aud:audit:read` | audit | Search the business audit log |
 | `aud:audit:verify` | audit | Verify the audit hash chain |
 | `brec:recon:approve` | bankreconciliation | Review and approve bank reconciliations prepared by someone else |
 | `brec:recon:match` | bankreconciliation | Match statement lines manually and upload bank statements |
 | `brec:recon:read` | bankreconciliation | View bank statements, outstanding items and reconciliations |
+| `brec:recon:review` | bankreconciliation | Review the daily bank reconciliation and approve statement schedules (TOR 18.2, 18.4) |
 | `bill:bill:create` | billing | Prepare, finalize and send billing statements; request cancellations |
 | `bill:cancel:approve` | billing | Approve the cancellation of bills and the voiding of payments and e-documents |
+| `bill:charge:approve` | billing | Approve penalties and fees billed at other than the computed amount (TOR 16.1) |
 | `bill:customer:manage` | billing | Keep the customer master |
 | `bill:eis:admin` | billing | Watch and release the BIR EIS submission queue |
+| `bill:gateway:approve` | billing | Approve gateway refunds and the resolution of mismatched or reversed online payments |
 | `bill:note:approve` | billing | Approve credit and debit notes on bills |
 | `bill:payment:record` | billing | Record customer payments and issue e-invoices / e-acknowledgement receipts |
 | `bill:read` | billing | View customers, bills, payments, e-invoices and receipts, and billing reports |
@@ -159,8 +183,11 @@ A user may not hold both roles of a pair.
 | `cash:bank:unmask` | cashmanagement | Reveal the full number of a PCSO bank account (audited) |
 | `cash:deposit:create` | cashmanagement | Record deposits of collections |
 | `cash:dishonored:record` | cashmanagement | Record dishonored checks (Notice of Dishonored Checks) and their redemption |
+| `cash:limit:approve` | cashmanagement | Approve fund transfer limits |
+| `cash:limit:manage` | cashmanagement | Propose fund transfer limits (per transaction, per day, accounts allowed, cut-off) |
 | `cash:op:issue` | cashmanagement | Issue and cancel orders of payment |
 | `cash:payment:disburse` | cashmanagement | Pay approved disbursement vouchers in cash |
+| `cash:pcf:approve` | cashmanagement | Approve the setting up of petty cash funds |
 | `cash:pcf:manage` | cashmanagement | Set up petty cash funds |
 | `cash:pcv:issue` | cashmanagement | Issue petty cash vouchers and request replenishment (custodian) |
 | `cash:receipt:cancel_approve` | cashmanagement | Approve cancellation of receipts |
@@ -175,6 +202,16 @@ A user may not hold both roles of a pair.
 | `chk:check:release` | checkmanagement | Release checks to payees |
 | `chk:check:sign1` | checkmanagement | First (countersigning) signatory |
 | `chk:check:sign2` | checkmanagement | Principal signatory; a check is available once signed (TOR 15.17) |
+| `chk:check:sign3` | checkmanagement | Third signature on checks of the amounts that need one |
+| `chk:disbursed:receive` | checkmanagement | Receive (or return) the disbursing officer's report of checks disbursed, in accounting |
+| `chk:interface:approve` | checkmanagement | Approve bank interface profiles |
+| `chk:interface:manage` | checkmanagement | Propose bank interface profiles (file layouts, delivery, check stock and alignment) |
+| `chk:manual:approve` | checkmanagement | Approve manual (hand-written) checks |
+| `chk:positive-pay:decide` | checkmanagement | Decide whether a positive pay exception is paid or returned |
+| `chk:positive-pay:manage` | checkmanagement | Generate and send positive pay files and record the bank's answers and exceptions |
+| `chk:reprint:approve` | checkmanagement | Approve reprints of checks already printed |
+| `chk:rule:approve` | checkmanagement | Approve check assignment rules |
+| `chk:rule:manage` | checkmanagement | Propose check assignment rules (which bank account pays which vouchers) |
 | `coa:findings:manage` | coaaudit | Record COA audit recommendations and notices and update their status |
 | `coa:findings:read` | coaaudit | View the status of COA audit recommendations and the notices of suspension, disallowance and charge |
 | `doc:template:approve` | documents | Approve document template versions proposed by someone else |
@@ -183,6 +220,8 @@ A user may not hold both roles of a pair.
 | `rpt:accomplishment:read` | financialreporting | View the accomplishment report of every module and the cash-flow forecast |
 | `rpt:adhoc:run` | financialreporting | Build, run and save ad hoc reports on the records one may read |
 | `rpt:adhoc:share` | financialreporting | Share saved ad hoc reports with other users |
+| `rpt:forecast:approve` | financialreporting | Approve, reject or retire cash-flow forecast scenarios prepared by others |
+| `rpt:forecast:prepare` | financialreporting | Prepare cash-flow forecast scenarios (assumptions) and save forecasts as baselines |
 | `rpt:statement:approve` | financialreporting | Approve financial statement layouts |
 | `rpt:statement:manage` | financialreporting | Propose financial statement layouts |
 | `fa:asset:manage` | fixedassets | Register property, keep its details and status, issue and void PAR/ICS |
@@ -210,6 +249,9 @@ A user may not hold both roles of a pair.
 | `iam:user:read` | identity | List FAS users |
 | `imp:job:read` | imports | View every upload and download uploaded files |
 | `imp:job:upload` | imports | Upload files to the import pipeline (plus the import type's own permission) |
+| `intg:feed:manage` | integration | Change a feed's settings and close rejected records without posting |
+| `intg:feed:read` | integration | View the PCSO system feeds, their runs, records and rejected queue |
+| `intg:feed:run` | integration | Pull a PCSO system feed now and retry rejected records |
 | `intg:outbox:admin` | integration | Release held and dead-lettered integration messages for delivery; receives delivery alerts |
 | `intg:outbox:read` | integration | View outbound integration messages, their delivery attempts and channels |
 | `inv:adjust:approve` | inventory | Approve stock adjustments and physical count results |
@@ -226,10 +268,15 @@ A user may not hold both roles of a pair.
 | `inv:ris:create` | inventory | Prepare Requisition and Issue Slips for an office |
 | `inv:transfer:approve` | inventory | Approve transfers of stock between warehouses |
 | `inv:transfer:create` | inventory | Prepare transfers of stock between warehouses |
+| `ntf:delivery:manage` | notifications | Cancel e-mail and SMS waiting to be sent, or send failed ones again |
+| `ntf:delivery:read` | notifications | View the e-mail and SMS delivery log and the SMS usage and cost report |
 | `ops:error:manage` | operations | Acknowledge and resolve errors; receives error alerts |
 | `ops:log:read` | operations | View the error and transaction logs |
+| `ops:retention:approve` | operations | Approve retention schedule versions and records disposal requests |
 | `ops:retention:hold` | operations | Place and release legal holds on records |
+| `ops:retention:manage` | operations | Propose retention schedule versions, record post-audited years, archive and restore records, request disposals |
 | `ops:retention:read` | operations | View the records retention schedule and legal holds |
+| `ops:retention:witness` | operations | Be notified of approved records disposals as the COA auditor (witness) |
 | `org:fund:approve` | organization | Approve a new fund |
 | `org:fund:request` | organization | Request a new fund |
 | `org:unit:manage` | organization | Create, change and close org units |
@@ -249,19 +296,27 @@ A user may not hold both roles of a pair.
 | `rev:sales:approve` | revenueallocation | Approve sales uploads |
 | `rev:sales:upload` | revenueallocation | Upload sales; recognize drawn advance sales |
 | `sup:bank:unmask` | suppliers | Reveal a supplier's full bank account number (audited) |
+| `sup:claimant:read` | suppliers | View claimants (prize winners, beneficiaries and other confidential payees) |
 | `sup:supplier:approve` | suppliers | Approve suppliers and supplier changes |
 | `sup:supplier:manage` | suppliers | Propose new suppliers and supplier changes |
 | `sup:supplier:read` | suppliers | View suppliers (bank account numbers masked) |
 | `cfg:config:approve` | systemconfiguration | Approve or reject proposed configuration values |
 | `cfg:config:define` | systemconfiguration | Define new configuration keys |
 | `cfg:config:propose` | systemconfiguration | Propose configuration values |
+| `cfg:config:raw` | systemconfiguration | View and edit settings as raw JSON on Settings (configuration administrators); changes still go through approval |
 | `cfg:config:read` | systemconfiguration | View configuration keys and versions |
 | `cfg:numbering:manage` | systemconfiguration | Create numbering series |
 | `cfg:numbering:read` | systemconfiguration | View numbering series and continuity reports |
+| `wf:calendar:approve` | workflow | Approve or reject proposed holidays and office hours |
+| `wf:calendar:manage` | workflow | Propose holidays, work suspensions and office hours for SLA due times |
 | `wf:definition:approve` | workflow | Approve or reject proposed workflow versions |
 | `wf:definition:manage` | workflow | Propose new workflow versions (routing, levels, amounts, SLAs) |
 | `wf:definition:read` | workflow | View workflow definitions, versions and steps |
 | `wf:delegation:create` | workflow | Delegate one's own approval authority for a period |
 | `wf:delegation:manage` | workflow | Revoke anyone's delegation |
 | `wf:instance:read` | workflow | View any approval and its history |
+| `wf:level:agm` | workflow | Approve as Assistant General Manager (a level of the approval matrix) |
+| `wf:level:finance-head` | workflow | Approve as Finance Head (a level of the approval matrix) |
+| `wf:level:gm` | workflow | Approve as General Manager (a level of the approval matrix) |
+| `wf:report:read` | workflow | Approval turnaround and SLA report |
 | `wf:task:reassign` | workflow | Assign an open approval task to a specific eligible person |

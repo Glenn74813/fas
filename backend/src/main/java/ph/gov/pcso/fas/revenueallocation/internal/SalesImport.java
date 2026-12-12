@@ -17,9 +17,17 @@ import ph.gov.pcso.fas.imports.ImportType;
 class SalesImport implements ImportType {
 
     private final SalesService sales;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
-    SalesImport(SalesService sales) {
+    SalesImport(SalesService sales, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
         this.sales = sales;
+        this.jdbc = jdbc;
+    }
+
+    /** What the upload wrote, read back after commit (TOR 1.19). */
+    @Override
+    public java.util.Optional<Reconciliation> reconcile(String jobId) {
+        return java.util.Optional.of(jdbc.sql("SELECT COUNT(*), COALESCE(SUM(gross_sales), 0) FROM rev.sales_line WHERE import_job = :j").param("j", jobId).query((rs, n) -> new Reconciliation(rs.getLong(1), rs.getBigDecimal(2))).single());
     }
 
     @Override

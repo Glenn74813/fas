@@ -1,0 +1,44 @@
+<!-- Transmittal slip in a PCSO style (demo, Increment 101; TOR 13.15): agency header, form number, routing from the
+     Accounting Department to the receiving office, the vouchers with their attachments, and the three signatures
+     (transmitted, noted, received). Synthetic: PCSO may replace it under Document templates. -->
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; width: 190mm; margin: 0 auto; }
+  .f table { width: 100%; border-collapse: collapse; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
+  .f th { text-align: center; background: #f2f2f2; } .f .r { text-align: right; } .f .c { text-align: center; }
+  .f .nb td { border: none; padding: 2px 0; }
+  .f .hdr { text-align: center; line-height: 1.35; }
+  .f .title { font-size: 15px; font-weight: bold; text-align: center; letter-spacing: 2px; margin: 6px 0 2px; }
+  .f .form { display: flex; justify-content: space-between; font-size: 8px; }
+  .f .sig { height: 40px; vertical-align: bottom; text-align: center; }
+  .f .note { font-size: 8px; color: #444; margin-top: 4px; }
+</style>
+<div class="f">
+  <div class="form"><span>PCSO-AD Form No. TS-01 (demo)</span><span>{{copyLabel}}</span></div>
+  <div class="hdr">Republic of the Philippines<br><b style="font-size: 13px">{{taxpayerName}}</b><br>{{taxpayerAddress}}<br>
+    <b>ACCOUNTING DEPARTMENT</b></div>
+  <div class="title">TRANSMITTAL SLIP</div>
+  <table class="nb" style="margin: 6px 0">
+    <tr><td>TS No.: <b>{{transmittalNo}}</b></td><td class="r">Date: <b>{{slipDate}}</b></td></tr>
+    <tr><td>From: <b>{{from}}</b></td><td class="r">To: <b>{{to}}</b></td></tr>
+    <tr><td colspan="2">Purpose: <b>{{purpose}}</b></td></tr>
+  </table>
+  <table>
+    <tr><th style="width: 4%">Item</th><th style="width: 17%">DV No.</th><th style="width: 9%">DV Date</th><th style="width: 8%">Fund</th>
+      <th style="width: 17%">Payee</th><th>Particulars</th><th style="width: 12%">Amount (PHP)</th><th style="width: 7%">Attach.</th></tr>
+    {{#items}}<tr><td class="c">{{no}}</td><td>{{dvNo}}</td><td class="c">{{date}}</td><td class="c">{{fund}}</td><td>{{payee}}</td>
+      <td>{{particulars}}<br><i>{{remarks}}</i></td><td class="r">{{amount}}</td><td class="c">{{attachments}}</td></tr>{{/items}}
+    <tr><th colspan="6" class="r">Total of {{count}} voucher(s)</th><th class="r">{{total}}</th><th class="c">{{attachments}}</th></tr>
+  </table>
+  <div style="margin: 4px 0">Amount in words: <b>{{totalInWords}}</b></div>
+  <div style="margin: 4px 0">Remarks: {{remarks}}</div>
+  <table style="margin-top: 10px">
+    <tr>
+      <td style="width: 34%">Transmitted by:<div class="sig"><b>{{preparedBy}}</b><br>Signature over printed name<br>Date {{preparedOn}}</div></td>
+      <td style="width: 33%">Noted by:<div class="sig">______________________________<br>Division Chief, Accounting (demo)</div></td>
+      <td>Received by:<div class="sig"><b>{{receivedBy}}</b>{{^isReceived}}______________________________{{/isReceived}}<br>Signature over printed name<br>Date/Time {{receivedOn}}</div></td>
+    </tr>
+  </table>
+  <div class="note">Please acknowledge receipt and return the duplicate copy to the Accounting Department. Original: receiving office;
+    duplicate: Accounting Department; triplicate: file (demo).</div>
+</div>

@@ -34,7 +34,7 @@ Created in `V2_0__accounting.sql`.
 | `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
 | `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
 | `account_code` | nvarchar(50) | no |  |  |
-| `change_type` | nvarchar(10) | no |  | Allowed values: CHANGE, CREATE |
+| `change_type` | nvarchar(10) | no |  | Allowed values: CHANGE, CREATE, DELETE |
 | `payload_json` | nvarchar(max) | no |  |  |
 | `status` | nvarchar(20) | no |  | Allowed values: APPLIED, PENDING_APPROVAL, REJECTED, WITHDRAWN |
 | `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
@@ -48,7 +48,27 @@ Created in `V2_0__accounting.sql`.
 - unique: uq_account_change_public (public_id)
 - check ck_ac_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
 - check ck_ac_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='APPLIED' OR [status]='PENDING_APPROVAL')`
-- check ck_ac_type: `([change_type]='CHANGE' OR [change_type]='CREATE')`
+- check ck_ac_type: `([change_type]='DELETE' OR [change_type]='CHANGE' OR [change_type]='CREATE')`
+
+## acct.account_deleted
+
+What was deleted, kept for good: the account, every version and the approved request (TOR 3.4, 3.5).
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `account_code` | nvarchar(50) | no |  |  |
+| `account_type` | nvarchar(10) | no |  |  |
+| `snapshot_json` | nvarchar(max) | no |  |  |
+| `change_id` | bigint | no | FK → `acct.account_change.id` |  |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
+| `approved_by` | bigint | no | FK → `iam.fas_user.id` | User who approved it. |
+| `deleted_at` | datetime2(3) | no |  | When it was deleted. |
+
+- check ck_adel_sod: `([approved_by]<>[requested_by])`
+- index ix_adel_code (account_code)
 
 ## acct.account_version
 
@@ -99,6 +119,7 @@ Created in `V2_0__accounting.sql`.
 | `end_date` | date | no |  |  |
 | `status` | nvarchar(12) | no |  | Allowed values: FUTURE, HARD_CLOSED, OPEN, SOFT_CLOSED |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `purpose` | nvarchar(200) | yes |  | what an adjustment period is for, e.g. COA audit adjustments after the AAR (TOR 5.1) |
 
 - unique: uq_period_no (fiscal_year_id, period_no)
 - unique: uq_period_public (public_id)
@@ -106,6 +127,38 @@ Created in `V2_0__accounting.sql`.
 - check ck_period_kind: `([kind]='ADJUSTMENT' OR [kind]='REGULAR')`
 - check ck_period_status: `([status]='HARD_CLOSED' OR [status]='SOFT_CLOSED' OR [status]='OPEN' OR [status]='FUTURE')`
 - index ix_period_dates (start_date, end_date, +kind, +status)
+
+## acct.allocation_criterion
+
+The criteria of a WEIGHTED rule: each a statistic or an account (or account range), with its weight in percent; the weights add up to 100. A target's share is the weighted sum of its share of each criterion.
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `rule_id` | bigint | no | PK, FK → `acct.allocation_rule.id` |  |
+| `line_no` | int | no | PK |  |
+| `kind` | nvarchar(10) | no |  | Allowed values: ACCOUNT, STATISTIC |
+| `statistic_id` | bigint | yes | FK → `acct.allocation_statistic.id` |  |
+| `account_from` | nvarchar(50) | yes |  |  |
+| `account_to` | nvarchar(50) | yes |  |  |
+| `weight` | decimal(9,4) | no |  |  |
+
+- check ck_acr_kind: `([kind]='ACCOUNT' OR [kind]='STATISTIC')`
+- check ck_acr_source: `([kind]='STATISTIC' AND [statistic_id] IS NOT NULL AND [account_from] IS NULL AND [account_to] IS NULL OR [kind]='ACCOUNT' AND [statistic_id] IS NULL AND [account_from] IS NOT NULL)`
+- check ck_acr_weight: `([weight]>(0) AND [weight]<=(100))`
+
+## acct.allocation_pool_account
+
+The accounts that make up a rule's cost pool (all at the pool's office, in the rule's fund).
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `rule_id` | bigint | no | PK, FK → `acct.allocation_rule.id` |  |
+| `line_no` | int | no | PK |  |
+| `account_code` | nvarchar(50) | no |  |  |
 
 ## acct.allocation_rule
 
@@ -122,7 +175,7 @@ Created in `V5_7__cost_allocation.sql`.
 | `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | Fund the row belongs to. |
 | `source_account` | nvarchar(50) | no |  |  |
 | `source_unit_id` | bigint | no | FK → `org.org_unit.id` |  |
-| `basis` | nvarchar(10) | no |  | Allowed values: CRITERIA, RATIO, VARIABLE |
+| `basis` | nvarchar(10) | no |  | Allowed values: CRITERIA, RATIO, STATISTIC, VARIABLE, WEIGHTED |
 | `basis_account` | nvarchar(50) | yes |  |  |
 | `basis_label` | nvarchar(100) | yes |  |  |
 | `status` | nvarchar(12) | no |  | Allowed values: APPROVED, PENDING, REJECTED, RETIRED, SUPERSEDED |
@@ -132,11 +185,28 @@ Created in `V5_7__cost_allocation.sql`.
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decided_at` | datetime2(3) | yes |  | When it was decided. |
 | `decision_reason` | nvarchar(500) | yes |  |  |
+| `basis_account_to` | nvarchar(50) | yes |  |  |
+| `statistic_id` | bigint | yes | FK → `acct.allocation_statistic.id` |  |
+| `spread_statistic_id` | bigint | yes | FK → `acct.allocation_statistic.id` |  |
+| `pool_mode` | nvarchar(10) | no |  | default `('BALANCE')` |
+| `pool_value` | decimal(19,4) | yes |  |  |
+| `interfund_receivable` | nvarchar(50) | yes |  |  |
+| `interfund_payable` | nvarchar(50) | yes |  |  |
+| `sequence_no` | int | yes |  |  |
+| `schedule` | nvarchar(10) | yes |  |  |
+| `schedule_from` | date | yes |  |  |
+| `next_period` | date | yes |  |  |
 
 - unique: uq_allocation_rule_public (public_id)
-- check ck_ar_basis: `([basis]='CRITERIA' OR [basis]='VARIABLE' OR [basis]='RATIO')`
+- check ck_ar_basis: `([basis]='WEIGHTED' OR [basis]='STATISTIC' OR [basis]='CRITERIA' OR [basis]='VARIABLE' OR [basis]='RATIO')`
 - check ck_ar_criteria: `([basis]='CRITERIA' AND [basis_account] IS NOT NULL OR [basis]<>'CRITERIA' AND [basis_account] IS NULL)`
+- check ck_ar_interfund: `([interfund_receivable] IS NULL AND [interfund_payable] IS NULL OR [interfund_receivable] IS NOT NULL AND [interfund_payable] IS NOT NULL)`
+- check ck_ar_pool_mode: `([pool_mode]='BALANCE' AND [pool_value] IS NULL OR [pool_mode]='FIXED' AND [pool_value]>(0) OR [pool_mode]='PERCENT' AND [pool_value]>(0) AND [pool_value]<=(100))`
+- check ck_ar_schedule: `([schedule] IS NULL AND [schedule_from] IS NULL OR [schedule]='MONTHLY' AND [schedule_from] IS NOT NULL AND datepart(day,[schedule_from])=(1) AND [basis]<>'VARIABLE')`
+- check ck_ar_sequence: `([sequence_no]>=(1) AND [sequence_no]<=(999))`
+- check ck_ar_statistic: `([basis]='STATISTIC' AND [statistic_id] IS NOT NULL OR [basis]<>'STATISTIC' AND [statistic_id] IS NULL)`
 - check ck_ar_status: `([status]='RETIRED' OR [status]='SUPERSEDED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index ix_ar_schedule (next_period) filtered
 - index unique index: uq_ar_code_approved (code) filtered
 - index unique index: uq_ar_code_pending (code) filtered
 
@@ -154,7 +224,7 @@ Created in `V5_7__cost_allocation.sql`.
 | `period_from` | date | no |  |  |
 | `period_to` | date | no |  |  |
 | `pool_amount` | decimal(19,2) | no |  |  |
-| `status` | nvarchar(12) | no |  | Allowed values: PENDING, POSTED, REJECTED |
+| `status` | nvarchar(12) | no |  | Allowed values: PENDING, POSTED, REJECTED, REVERSED |
 | `journal_id` | bigint | yes | FK → `acct.journal.id` |  |
 | `workflow_instance_id` | uniqueidentifier | yes |  |  |
 | `prepared_by` | bigint | no |  | User who prepared it. |
@@ -162,12 +232,36 @@ Created in `V5_7__cost_allocation.sql`.
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decided_at` | datetime2(3) | yes |  | When it was decided. |
 | `decision_reason` | nvarchar(500) | yes |  |  |
+| `batch_id` | uniqueidentifier | yes |  |  |
+| `step_no` | int | yes |  |  |
+| `pool_balance` | decimal(19,2) | yes |  |  |
+| `carried_in` | decimal(19,2) | yes |  |  |
+| `scheduled` | bit | no |  | default `((0))` |
+| `reversal_reason` | nvarchar(500) | yes |  |  |
+| `reversal_date` | date | yes |  |  |
+| `reversal_requested_by` | bigint | yes |  | User who reversal requested it. |
+| `reversal_requested_at` | datetime2(3) | yes |  | When it was reversal requested. |
+| `reversal_journal_id` | bigint | yes | FK → `acct.journal.id` |  |
+| `reversed_at` | datetime2(3) | yes |  | When it was reversed. |
 
 - unique: uq_allocation_run_public (public_id)
 - check ck_arun_period: `([period_to]>=[period_from])`
 - check ck_arun_pool: `([pool_amount]>(0))`
-- check ck_arun_status: `([status]='REJECTED' OR [status]='POSTED' OR [status]='PENDING')`
+- check ck_arun_status: `([status]='REVERSED' OR [status]='REJECTED' OR [status]='POSTED' OR [status]='PENDING')`
+- index ix_arun_journal (journal_id)
 - index unique index: uq_arun_active (rule_id, period_from, period_to) filtered
+
+## acct.allocation_run_carry
+
+Step-down: what an earlier step of the same period, still waiting for approval, charged to this run's pool.
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `run_id` | bigint | no | PK, FK → `acct.allocation_run.id` |  |
+| `from_run_id` | bigint | no | PK, FK → `acct.allocation_run.id` |  |
+| `amount` | decimal(19,2) | no |  |  |
 
 ## acct.allocation_run_line
 
@@ -184,8 +278,102 @@ Created in `V5_7__cost_allocation.sql`.
 | `basis_value` | decimal(19,4) | no |  |  |
 | `share` | decimal(19,10) | no |  |  |
 | `amount` | decimal(19,2) | no |  |  |
+| `target_no` | int | yes |  |  |
+| `fund_code` | nvarchar(30) | yes |  | Fund the row belongs to. |
+| `dimension_unit_id` | bigint | yes | FK → `org.org_unit.id` |  |
+| `basis_detail` | nvarchar(400) | yes |  |  |
 
 - check ck_arl_amount: `([amount]>=(0))`
+
+## acct.allocation_run_source
+
+The pool accounts a run credits: each account's balance for the period (with amounts carried in from earlier steps) and the part of the allocated amount credited to it.
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `run_id` | bigint | no | PK, FK → `acct.allocation_run.id` |  |
+| `line_no` | int | no | PK |  |
+| `account_code` | nvarchar(50) | no |  |  |
+| `balance` | decimal(19,2) | no |  |  |
+| `amount` | decimal(19,2) | no |  |  |
+
+- check ck_ars_amount: `([amount]>=(0))`
+
+## acct.allocation_stat_batch
+
+A set of figures of one statistic for one month (entered on screen, or one statistic and month of an upload), approved by someone other than the preparer (ACCT_ALLOC_STATVAL; an upload is approved through IMPORT_ALLOC_STATISTICS).
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `statistic_id` | bigint | no | FK → `acct.allocation_statistic.id` |  |
+| `period_month` | date | no |  | the month the figures are for (its first day) |
+| `source` | nvarchar(10) | no |  | Allowed values: ENTRY, UPLOAD |
+| `import_job_id` | uniqueidentifier | yes |  | the upload the figures came from |
+| `note` | nvarchar(500) | yes |  |  |
+| `status` | nvarchar(12) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `prepared_by` | bigint | no |  | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `decided_by` | bigint | yes |  | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(500) | yes |  |  |
+
+- unique: uq_allocation_stat_batch_public (public_id)
+- check ck_asb_month: `(datepart(day,[period_month])=(1))`
+- check ck_asb_source: `([source]='UPLOAD' OR [source]='ENTRY')`
+- check ck_asb_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index ix_asb_statistic (statistic_id, period_month)
+
+## acct.allocation_stat_value
+
+The figure of a statistic for one office and month. An approved figure applies from its month until a later month's figure is approved; a newer approved figure for the same office and month supersedes the older one (kept).
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `batch_id` | bigint | no | FK → `acct.allocation_stat_batch.id` |  |
+| `statistic_id` | bigint | no | FK → `acct.allocation_statistic.id` |  |
+| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `period_month` | date | no |  |  |
+| `value` | decimal(19,4) | no |  |  |
+| `status` | nvarchar(12) | no |  | Allowed values: APPROVED, PENDING, REJECTED, SUPERSEDED |
+
+- check ck_asv_status: `([status]='SUPERSEDED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- check ck_asv_value: `([value]>=(0))`
+- index ix_asv_batch (batch_id)
+- index unique index: uq_asv_approved (statistic_id, org_unit_id, period_month) filtered
+
+## acct.allocation_statistic
+
+Allocation statistics (the master): what is counted or measured per office, e.g. headcount in persons or floor area in square metres. A statistic is proposed by one person and approved by another (ACCT_ALLOC_STAT).
+
+Created in `V9_7__cost_allocation_statistics_stepdown.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `code` | nvarchar(30) | no |  |  |
+| `name` | nvarchar(200) | no |  |  |
+| `unit_label` | nvarchar(50) | no |  | what one unit of the figure is, e.g. persons, square metres, transactions |
+| `description` | nvarchar(500) | yes |  |  |
+| `status` | nvarchar(12) | no |  | Allowed values: APPROVED, PENDING, REJECTED, RETIRED |
+| `prepared_by` | bigint | no |  | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `decided_by` | bigint | yes |  | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(500) | yes |  |  |
+
+- unique: uq_allocation_statistic_public (public_id)
+- check ck_astat_status: `([status]='RETIRED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index unique index: uq_astat_code (code) filtered
 
 ## acct.allocation_target
 
@@ -197,11 +385,164 @@ Created in `V5_7__cost_allocation.sql`.
 |---|---|---|---|---|
 | `rule_id` | bigint | no | PK, FK → `acct.allocation_rule.id` |  |
 | `line_no` | int | no | PK |  |
-| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `org_unit_id` | bigint | yes | FK → `org.org_unit.id` | Organization unit the row belongs to. |
 | `target_account` | nvarchar(50) | no |  |  |
 | `ratio` | decimal(9,4) | yes |  |  |
+| `dimension_unit_id` | bigint | yes | FK → `org.org_unit.id` |  |
+| `fund_code` | nvarchar(30) | yes | FK → `org.fund.code` | Fund the row belongs to. |
 
+- check ck_at_office_or_dimension: `([org_unit_id] IS NOT NULL AND [dimension_unit_id] IS NULL OR [org_unit_id] IS NULL AND [dimension_unit_id] IS NOT NULL)`
 - check ck_at_ratio: `([ratio]>(0) AND [ratio]<=(100))`
+
+## acct.auto_reversal_run
+
+Each run of the auto-reversal job on a due accrual (TOR 4.7): reversal posted, sent for approval, or failed (retried).
+
+Created in `V9_6__journal_entry_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `journal_id` | bigint | no | FK → `acct.journal.id` | the accrual |
+| `due_on` | date | no |  | its auto-reversal date |
+| `run_at` | datetime2(3) | no |  | when the job tried |
+| `outcome` | nvarchar(12) | no |  | what happened; Allowed values: FAILED, POSTED, SUBMITTED |
+| `reversal_id` | bigint | yes | FK → `acct.journal.id` | the reversal journal made |
+| `message` | nvarchar(1000) | yes |  | why it failed |
+
+- check ck_arr_outcome: `([outcome]='FAILED' OR [outcome]='SUBMITTED' OR [outcome]='POSTED')`
+- index ix_arr_journal (journal_id, run_at)
+
+## acct.coa_segment
+
+Segments of the accounting string defined by the administrator (e.g. program/activity/project, product line).
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `code` | nvarchar(30) | no |  |  |
+| `name` | nvarchar(200) | no |  |  |
+| `description` | nvarchar(1000) | yes |  |  |
+| `seq` | int | no |  | position in the accounting string, after fund, office and account |
+| `min_length` | int | no |  |  |
+| `max_length` | int | no |  |  |
+| `required` | bit | no |  | every line of an entered (manual or uploaded) journal needs a value |
+| `valid_from` | date | no |  |  |
+| `valid_to` | date | yes |  |  |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | User who created it. |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `approved_by` | bigint | no | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | no |  | When it was approved. |
+
+- unique: uq_coa_segment_code (code)
+- unique: uq_coa_segment_public (public_id)
+- check ck_coa_segment_dates: `([valid_to] IS NULL OR [valid_to]>=[valid_from])`
+- check ck_coa_segment_lengths: `([min_length]>=(1) AND [max_length]<=(30) AND [min_length]<=[max_length])`
+- check ck_coa_segment_sod: `([approved_by]<>[created_by])`
+
+## acct.coa_segment_change
+
+Proposed segment, value and rule changes, applied only after another person's approval; before and after are kept.
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `target` | nvarchar(10) | no |  | Allowed values: RULE, SEGMENT, VALUE |
+| `action` | nvarchar(10) | no |  | Allowed values: CHANGE, CREATE, END |
+| `subject` | nvarchar(200) | no |  |  |
+| `payload_json` | nvarchar(max) | no |  |  |
+| `before_json` | nvarchar(max) | yes |  |  |
+| `status` | nvarchar(20) | no |  | Allowed values: APPLIED, PENDING_APPROVAL, REJECTED, WITHDRAWN |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
+| `requested_at` | datetime2(3) | no |  | When it was requested. |
+| `reason` | nvarchar(500) | no |  | Reason or authority given by the user. |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+
+- unique: uq_coa_segment_change_public (public_id)
+- check ck_csc_action: `([action]='END' OR [action]='CHANGE' OR [action]='CREATE')`
+- check ck_csc_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
+- check ck_csc_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='APPLIED' OR [status]='PENDING_APPROVAL')`
+- check ck_csc_target: `([target]='RULE' OR [target]='VALUE' OR [target]='SEGMENT')`
+- index ix_csc_status (status, requested_at)
+
+## acct.coa_segment_rule
+
+Account-segment combination rules: for an account (and every account below it), a segment is required, forbidden, or restricted to some of its values. ENTERED rules bind manual and uploaded journals; ALL rules bind every journal.
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `account_id` | bigint | no | FK → `acct.account.id` |  |
+| `segment_code` | nvarchar(30) | no | FK → `acct.coa_segment.code` |  |
+| `rule_type` | nvarchar(10) | no |  | Allowed values: FORBIDDEN, REQUIRED, RESTRICTED |
+| `applies_to` | nvarchar(10) | no |  | Allowed values: ALL, ENTERED |
+| `valid_from` | date | no |  |  |
+| `valid_to` | date | yes |  |  |
+| `reason` | nvarchar(500) | no |  | Reason or authority given by the user. |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | User who created it. |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `approved_by` | bigint | no | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | no |  | When it was approved. |
+
+- unique: uq_coa_segment_rule_public (public_id)
+- check ck_csr_applies: `([applies_to]='ALL' OR [applies_to]='ENTERED')`
+- check ck_csr_dates: `([valid_to] IS NULL OR [valid_to]>=[valid_from])`
+- check ck_csr_sod: `([approved_by]<>[created_by])`
+- check ck_csr_type: `([rule_type]='RESTRICTED' OR [rule_type]='FORBIDDEN' OR [rule_type]='REQUIRED')`
+- index ix_csr_account (account_id, segment_code, +rule_type, +applies_to, +valid_from, +valid_to)
+
+## acct.coa_segment_rule_value
+
+The values a RESTRICTED rule allows.
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `rule_id` | bigint | no | PK, FK → `acct.coa_segment_rule.id` |  |
+| `segment_code` | nvarchar(30) | no |  |  |
+| `value_code` | nvarchar(30) | no | PK |  |
+
+- FK fk_csrv_value: (segment_code, value_code) → `acct.coa_segment_value` (segment_code, code)
+
+## acct.coa_segment_value
+
+The list of values a segment may take (TOR 3.6), each valid for a date range.
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `segment_code` | nvarchar(30) | no | FK → `acct.coa_segment.code` |  |
+| `code` | nvarchar(30) | no |  |  |
+| `name` | nvarchar(200) | no |  |  |
+| `description` | nvarchar(1000) | yes |  |  |
+| `parent_code` | nvarchar(30) | yes |  | a summary value of the same segment (e.g. a program over its projects) |
+| `valid_from` | date | no |  |  |
+| `valid_to` | date | yes |  |  |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | User who created it. |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `approved_by` | bigint | no | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | no |  | When it was approved. |
+
+- FK fk_csv_parent: (segment_code, parent_code) → `acct.coa_segment_value` (segment_code, code)
+- unique: uq_coa_segment_value_public (public_id)
+- unique: uq_csv_code (segment_code, code)
+- check ck_csv_dates: `([valid_to] IS NULL OR [valid_to]>=[valid_from])`
+- check ck_csv_sod: `([approved_by]<>[created_by])`
 
 ## acct.currency
 
@@ -219,6 +560,37 @@ Created in `V5_6__foreign_currency.sql`.
 | `created_by` | bigint | yes |  | User who created it. |
 
 - check ck_currency_minor: `([minor_units]>=(0) AND [minor_units]<=(4))`
+
+## acct.currency_change
+
+3. Currency changes for approval.
+
+Created in `V9_9__gl_validation_fx_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `currency_code` | nchar(3) | no |  |  |
+| `change_type` | nvarchar(10) | no |  | Allowed values: ACTIVATE, ADD, DEACTIVATE |
+| `name` | nvarchar(100) | yes |  | for ADD |
+| `minor_units` | tinyint | yes |  |  |
+| `reason` | nvarchar(500) | no |  | Reason or authority given by the user. |
+| `status` | nvarchar(12) | no |  | Allowed values: APPLIED, CANCELLED, PENDING, REJECTED |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
+| `requested_at` | datetime2(3) | no |  | When it was requested. |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(500) | yes |  |  |
+| `workflow_instance_id` | uniqueidentifier | yes |  |  |
+
+- unique: uq_currency_change_public (public_id)
+- check ck_cc_add: `([change_type]<>'ADD' OR [name] IS NOT NULL AND [minor_units] IS NOT NULL)`
+- check ck_cc_minor: `([minor_units]>=(0) AND [minor_units]<=(4))`
+- check ck_cc_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
+- check ck_cc_status: `([status]='CANCELLED' OR [status]='REJECTED' OR [status]='APPLIED' OR [status]='PENDING')`
+- check ck_cc_type: `([change_type]='DEACTIVATE' OR [change_type]='ACTIVATE' OR [change_type]='ADD')`
+- index unique index: uq_cc_pending (currency_code) filtered
 
 ## acct.exchange_rate
 
@@ -241,14 +613,20 @@ Created in `V5_6__foreign_currency.sql`.
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decided_at` | datetime2(3) | yes |  | When it was decided. |
 | `decision_reason` | nvarchar(500) | yes |  |  |
+| `import_job_id` | uniqueidentifier | yes |  |  |
+| `rate_type` | nvarchar(12) | no |  | Allowed values: AVERAGE, CLOSING, TRANSACTION; default `('TRANSACTION')` |
+| `previous_rate` | decimal(19,8) | yes |  |  |
+| `variance_pct` | decimal(9,4) | yes |  |  |
+| `variance_note` | nvarchar(300) | yes |  |  |
 
 - unique: uq_exchange_rate_public (public_id)
 - check ck_er_not_php: `([currency_code]<>'PHP')`
 - check ck_er_rate: `([rate]>(0))`
+- check ck_er_rate_type: `([rate_type]='TRANSACTION' OR [rate_type]='AVERAGE' OR [rate_type]='CLOSING')`
 - check ck_er_status: `([status]='SUPERSEDED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
 - index ix_er_lookup (currency_code, status, rate_date, +rate)
-- index unique index: uq_er_approved (currency_code, rate_date) filtered
-- index unique index: uq_er_pending (currency_code, rate_date) filtered
+- index unique index: uq_er_approved (currency_code, rate_type, rate_date) filtered
+- index unique index: uq_er_pending (currency_code, rate_type, rate_date) filtered
 
 ## acct.fiscal_year
 
@@ -273,6 +651,39 @@ Created in `V2_0__accounting.sql`.
 - unique: uq_fiscal_year (year_no)
 - unique: uq_fiscal_year_public (public_id)
 - check ck_fy_dates: `([end_date]>[start_date])`
+
+## acct.fx_revaluation_run
+
+5. Revaluation runs.
+
+Created in `V9_9__gl_validation_fx_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `as_of` | date | no |  |  |
+| `fund_code` | nvarchar(30) | yes |  | null: every fund |
+| `description` | nvarchar(500) | no |  |  |
+| `status` | nvarchar(12) | no |  | Allowed values: CANCELLED, PENDING, POSTED, REJECTED |
+| `net_gain` | decimal(19,2) | no |  |  |
+| `net_loss` | decimal(19,2) | no |  |  |
+| `line_count` | int | no |  |  |
+| `lines_json` | nvarchar(max) | no |  | the lines as prepared, which the approval posts |
+| `auto_reverse_on` | date | yes |  | set at posting when the auto-reversal setting is on |
+| `prepared_by` | bigint | yes | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(500) | yes |  |  |
+| `journal_id` | bigint | yes | FK → `acct.journal.id` |  |
+| `workflow_instance_id` | uniqueidentifier | yes |  |  |
+
+- unique: uq_fxrev_public (public_id)
+- check ck_fxrev_posted: `([status]<>'POSTED' OR [journal_id] IS NOT NULL)`
+- check ck_fxrev_sod: `([decided_by] IS NULL OR [prepared_by] IS NULL OR [decided_by]<>[prepared_by])`
+- check ck_fxrev_status: `([status]='CANCELLED' OR [status]='REJECTED' OR [status]='POSTED' OR [status]='PENDING')`
+- index unique index: uq_fxrev_pending (as_of, fund_code) filtered
 
 ## acct.gl_balance
 
@@ -324,18 +735,46 @@ Created in `V2_0__accounting.sql`.
 | `workflow_instance_id` | uniqueidentifier | yes |  | approval of a manual journal or reversal |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `source_prepared_by` | bigint | yes | FK → `iam.fas_user.id` | User who source prepared it. |
+| `source_prepared_at` | datetime2(3) | yes |  | When it was source prepared. |
+| `source_approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who source approved it. |
+| `source_approved_at` | datetime2(3) | yes |  | When it was source approved. |
+| `auto_reverse_mode` | nvarchar(12) | yes |  | how the accrual's auto-reversal is cleared: AUTO_POST (approved with the accrual) or FOR_APPROVAL (sent for approval on its date); Allowed values: AUTO_POST, FOR_APPROVAL |
+| `entry_kind` | nvarchar(10) | no |  | Allowed values: ADJUSTING, CLOSING, REGULAR; default `('REGULAR')` |
 
 - unique: uq_journal_public (public_id)
+- check ck_journal_auto_reverse_mode: `([auto_reverse_mode]='FOR_APPROVAL' OR [auto_reverse_mode]='AUTO_POST')`
 - check ck_journal_balanced: `(NOT ([status]='REVERSED' OR [status]='POSTED') OR [total_debit]=[total_credit])`
+- check ck_journal_entry_kind: `([entry_kind]='CLOSING' OR [entry_kind]='ADJUSTING' OR [entry_kind]='REGULAR')`
 - check ck_journal_posted_complete: `(NOT ([status]='REVERSED' OR [status]='POSTED') OR [journal_no] IS NOT NULL AND [period_id] IS NOT NULL AND [posted_at] IS NOT NULL)`
 - check ck_journal_sod: `([approved_by] IS NULL OR [prepared_by] IS NULL OR [approved_by]<>[prepared_by])`
 - check ck_journal_status: `([status]='REVERSED' OR [status]='CANCELLED' OR [status]='REJECTED' OR [status]='POSTED' OR [status]='PENDING_APPROVAL' OR [status]='DRAFT')`
 - check ck_journal_type: `([journal_type]='REVERSAL' OR [journal_type]='SYSTEM' OR [journal_type]='IMPORTED' OR [journal_type]='MANUAL')`
+- index ix_journal_entry_kind (entry_kind, posting_date) filtered
 - index ix_journal_posting (status, posting_date)
 - index ix_journal_source (source_module, source_ref)
 - index unique index: uq_journal_idempotency (idempotency_key) filtered
 - index unique index: uq_journal_no (journal_no) filtered
 - index unique index: uq_journal_one_reversal (reversal_of_id) filtered
+
+## acct.journal_copy_source
+
+Where the lines of a copied journal came from (TOR 4.5): one row for a whole entry copied, or one per line item copied.
+
+Created in `V9_6__journal_entry_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `journal_id` | bigint | no | FK → `acct.journal.id` | the new draft |
+| `line_no` | int | yes |  | the draft's line as copied; NULL when the whole entry was copied |
+| `source_journal_id` | bigint | no | FK → `acct.journal.id` | the journal copied from |
+| `source_line_no` | int | yes |  | the line copied; NULL when the whole entry was copied |
+| `copied_by` | bigint | no | FK → `iam.fas_user.id` | who copied it |
+| `copied_at` | datetime2(3) | no |  | when |
+
+- index ix_jcs_journal (journal_id)
+- index ix_jcs_source (source_journal_id)
 
 ## acct.journal_line
 
@@ -367,6 +806,21 @@ Created in `V2_0__accounting.sql`.
 - index ix_jl_account (account_id, fund_code, org_unit_id, +journal_id, +debit, +credit)
 - index ix_jl_fc (fc_currency, account_id, +journal_id, +fund_code, +org_unit_id, +debit, +credit, +fc_debit, +fc_credit) filtered
 
+## acct.journal_line_segment
+
+Segment values on journal lines (fund, office and account stay on the line itself).
+
+Created in `V9_5__coa_segments_version_control.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `journal_line_id` | bigint | no | PK, FK → `acct.journal_line.id` |  |
+| `segment_code` | nvarchar(30) | no | PK |  |
+| `value_code` | nvarchar(30) | no |  |  |
+
+- FK fk_jls_value: (segment_code, value_code) → `acct.coa_segment_value` (segment_code, code)
+- index ix_jls_value (segment_code, value_code, +journal_line_id)
+
 ## acct.journal_tag
 
 Journals tagged as the correction of a prior-period error (PPSAS 3 / PAS 8: the comparative year is restated and the correction goes to the opening balances) or as an adjustment the COA audit team asked for (an audit observation memorandum or the annual audit report), items 12 and 22 of the COA references review.
@@ -377,15 +831,61 @@ Created in `V8_0__budget_extraction_property_kinds.sql`.
 |---|---|---|---|---|
 | `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
 | `journal_id` | bigint | no | FK → `acct.journal.id` |  |
-| `kind` | nvarchar(20) | no |  | Allowed values: COA_AUDIT_ADJUSTMENT, PRIOR_PERIOD_ERROR |
+| `kind` | nvarchar(30) | no |  | Allowed values: CHANGE_IN_ACCOUNTING_POLICY, CHANGE_IN_ESTIMATE, COA_AUDIT_ADJUSTMENT, PRIOR_PERIOD_ERROR |
 | `restates_year` | int | yes |  | the earlier fiscal year a prior-period error correction restates |
 | `reference` | nvarchar(200) | no |  | e.g. the AOM number, or the finding that the error was found by |
 | `tagged_by` | bigint | no | FK → `iam.fas_user.id` | User who tagged it. |
 | `tagged_at` | datetime2(3) | no |  | When it was tagged. |
 
 - unique: uq_jtag (journal_id)
-- check ck_jtag_kind: `([kind]='COA_AUDIT_ADJUSTMENT' OR [kind]='PRIOR_PERIOD_ERROR')`
-- check ck_jtag_year: `([kind]='PRIOR_PERIOD_ERROR' AND [restates_year] IS NOT NULL OR [kind]='COA_AUDIT_ADJUSTMENT' AND [restates_year] IS NULL)`
+- check ck_jtag_kind: `([kind]='CHANGE_IN_ESTIMATE' OR [kind]='CHANGE_IN_ACCOUNTING_POLICY' OR [kind]='COA_AUDIT_ADJUSTMENT' OR [kind]='PRIOR_PERIOD_ERROR')`
+- check ck_jtag_year: `(([kind]='CHANGE_IN_ACCOUNTING_POLICY' OR [kind]='PRIOR_PERIOD_ERROR') AND [restates_year] IS NOT NULL OR ([kind]='CHANGE_IN_ESTIMATE' OR [kind]='COA_AUDIT_ADJUSTMENT') AND [restates_year] IS NULL)`
+- index ix_jtag_kind (kind, +journal_id, +restates_year)
+
+## acct.period_close_check
+
+5.2 The closing checklist as it stood when a period was soft- or hard-closed (or a module closed), item by item.
+
+Created in `V10_0__period_closing_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | surrogate key |
+| `period_id` | bigint | no | FK → `acct.accounting_period.id` | the period closed |
+| `close_action` | nvarchar(20) | no |  | the close the checklist was run for; Allowed values: HARD_CLOSED, MODULE_CLOSED, SOFT_CLOSED |
+| `check_code` | nvarchar(40) | no |  | the item, e.g. BANK_RECONCILED |
+| `check_name` | nvarchar(200) | no |  | what was checked, in words |
+| `result` | nvarchar(16) | no |  | met, not met, not applicable, or not met and overridden; Allowed values: FAIL, NOT_APPLICABLE, OVERRIDDEN, PASS |
+| `detail` | nvarchar(2000) | yes |  | what was found |
+| `override_reason` | nvarchar(1000) | yes |  | why the period was closed with the item not met |
+| `checked_by` | bigint | no | FK → `iam.fas_user.id` | who closed the period |
+| `checked_at` | datetime2(3) | no |  | when |
+
+- check ck_pcc_action: `([close_action]='MODULE_CLOSED' OR [close_action]='HARD_CLOSED' OR [close_action]='SOFT_CLOSED')`
+- check ck_pcc_override: `([result]<>'OVERRIDDEN' OR [override_reason] IS NOT NULL)`
+- check ck_pcc_result: `([result]='OVERRIDDEN' OR [result]='NOT_APPLICABLE' OR [result]='FAIL' OR [result]='PASS')`
+- index ix_pcc_period (period_id, checked_at)
+
+## acct.period_module_close
+
+5.2 Soft close by module: while a row is live (reopened_at IS NULL) the module cannot post to the period.
+
+Created in `V10_0__period_closing_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | surrogate key |
+| `period_id` | bigint | no | FK → `acct.accounting_period.id` | the month closed for the module |
+| `module` | nvarchar(40) | no |  | the source module of the journals, e.g. accountspayable |
+| `closed_by` | bigint | no | FK → `iam.fas_user.id` | who closed the module |
+| `closed_at` | datetime2(3) | no |  | when it was closed |
+| `reason` | nvarchar(1000) | no |  | why it was closed |
+| `reopened_by` | bigint | yes | FK → `iam.fas_user.id` | who reopened it (null while closed) |
+| `reopened_at` | datetime2(3) | yes |  | when it was reopened |
+| `reopen_reason` | nvarchar(1000) | yes |  | why it was reopened |
+
+- check ck_pmc_reopen: `([reopened_at] IS NULL AND [reopened_by] IS NULL OR [reopened_at] IS NOT NULL AND [reopened_by] IS NOT NULL AND [reopen_reason] IS NOT NULL)`
+- index unique index: uq_pmc_live (period_id, module) filtered
 
 ## acct.period_reopen_request
 
@@ -425,6 +925,56 @@ Created in `V2_0__accounting.sql`.
 | `changed_by` | bigint | yes |  | User who changed it. |
 | `changed_at` | datetime2(3) | no |  | When it was changed. |
 | `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
+
+## acct.posting_date_shift
+
+5.3 A posting moved out of a closed period: the document date stays, the posting date is the first open period's.
+
+Created in `V10_0__period_closing_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | surrogate key |
+| `journal_id` | bigint | no | FK → `acct.journal.id` | the journal posted |
+| `source_module` | nvarchar(40) | no |  | the module that posted it |
+| `original_date` | date | no |  | the posting date the module asked for |
+| `posted_date` | date | no |  | the first day of the open period it went to |
+| `reason` | nvarchar(1000) | no |  | why it moved (the closed period and the setting) |
+| `shifted_at` | datetime2(3) | no |  | when |
+
+- unique: uq_pds_journal (journal_id)
+- check ck_pds_later: `([posted_date]>[original_date])`
+
+## acct.posting_exception
+
+2. Posting exceptions (TOR 1.5: all errors captured): the refused posting, the rule it broke and its details.
+
+Created in `V8_7__posting_integrity_trail.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `occurred_at` | datetime2(3) | no |  | When it was occurred. |
+| `source_module` | nvarchar(40) | yes |  |  |
+| `source_type` | nvarchar(60) | yes |  |  |
+| `source_ref` | nvarchar(100) | yes |  |  |
+| `event` | nvarchar(60) | yes |  |  |
+| `posting_date` | date | yes |  |  |
+| `amount` | decimal(19,4) | yes |  |  |
+| `rule_code` | nvarchar(60) | no |  | e.g. PERIOD_CLOSED, UNKNOWN_ACCOUNT, ACCOUNT_INACTIVE, NO_POSTING_RULE |
+| `message` | nvarchar(2000) | no |  |  |
+| `details_json` | nvarchar(max) | yes |  | the violations, the lines or the rule that was looked for |
+| `transaction_ref` | nvarchar(100) | yes |  | the request's transaction ID in the transaction log |
+| `user_id` | bigint | yes | FK → `iam.fas_user.id` |  |
+| `resolved` | bit | no |  | default `((0))` |
+| `resolved_by` | bigint | yes | FK → `iam.fas_user.id` | User who resolved it. |
+| `resolved_at` | datetime2(3) | yes |  | When it was resolved. |
+| `resolution_note` | nvarchar(1000) | yes |  |  |
+
+- unique: uq_posting_exception_public (public_id)
+- check ck_posting_exception_resolved: `([resolved]=(0) OR [resolved_by] IS NOT NULL AND [resolved_at] IS NOT NULL AND [resolution_note] IS NOT NULL)`
+- index ix_posting_exception_open (resolved, occurred_at)
 
 ## acct.posting_link
 

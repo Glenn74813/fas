@@ -59,6 +59,22 @@ public final class ProcDemoSupport {
         return Actors.as(user, () -> requests.get(prId)).lines().stream().map(PurchaseRequestService.LineView::id).toList();
     }
 
+    // --- CNAS ---
+
+    /** A Certificate of Non-Availability of Stock from PS-DBM for all the PR's lines; returns its ID. */
+    public UUID cnas(long officer, UUID prId, String cnasNo, LocalDate issuedOn, String aprNo, LocalDate aprDate, String certifiedBy) {
+        var lines = prLines(officer, prId).stream().map(l -> new CnasService.LineInput(l, null, null)).toList();
+        return Actors.as(officer, () -> ctx.getBean(CnasService.class).record(new CnasService.CnasInput(prId, cnasNo, issuedOn, aprNo, aprDate, certifiedBy,
+                null, lines))).id();
+    }
+
+    /** A CNAS for the PR's first line only, with the given quantity; returns its ID. */
+    public UUID cnasFirstLine(long officer, UUID prId, String cnasNo, LocalDate on, String aprNo, BigDecimal quantity) {
+        var line = prLines(officer, prId).get(0);
+        return Actors.as(officer, () -> ctx.getBean(CnasService.class).record(new CnasService.CnasInput(prId, cnasNo, on, aprNo, on, null, null,
+                List.of(new CnasService.LineInput(line, quantity, null))))).id();
+    }
+
     // --- canvass and award ---
 
     public void quote(long officer, UUID prLineId, UUID supplier, String unitPrice, Integer deliveryDays) {

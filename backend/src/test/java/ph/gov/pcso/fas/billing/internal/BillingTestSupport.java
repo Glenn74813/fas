@@ -32,6 +32,25 @@ public final class BillingTestSupport {
                 "1 Demo Street, Mandaluyong City", "billing@demo-lessee.invalid", "0917-000-0001", "CORPORATION", true)));
     }
 
+    /**
+     * Template history for the demo (TOR 1.22): a second e-invoice template version in force (the first superseded), and
+     * a second e-receipt version scheduled for a later date.
+     */
+    public void demoTemplateHistory(long officer, long supervisor, java.time.LocalDate scheduledFrom) {
+        var wf = new WorkflowFixtures(ctx);
+        var invoice = Actors.as(officer, () -> master.requestTemplate("E_INVOICE", "Demo E_INVOICE", new MasterService.Layout("E-INVOICE (demo)",
+                List.of("Philippine Charity Sweepstakes Office (demo layout, not approved by PCSO)", "TIN 000-000-000-000 (demo)",
+                        "Electronic invoice per RR 7-2024 and RMC 98-2026 (demo)"),
+                List.of("This is a demo document of the local portal."), List.of("TIN", "ADDRESS", "DUE_DATE", "TAX_BREAKDOWN", "BARCODE", "PAYMENT_DETAILS")),
+                null, "Adds the e-invoicing rule references to the header (demo)"));
+        wf.approve(Bill.TEMPLATE_WORKFLOW, invoice.id(), supervisor);
+        var receipt = Actors.as(officer, () -> master.requestTemplate("E_RECEIPT", "Demo E_RECEIPT", new MasterService.Layout("E-ACKNOWLEDGEMENT RECEIPT (demo)",
+                List.of("Philippine Charity Sweepstakes Office (demo layout, not approved by PCSO)", "TIN 000-000-000-000 (demo)"),
+                List.of("This is a demo document of the local portal.", "Not valid for claim of input tax (demo)"),
+                List.of("TIN", "ADDRESS", "TAX_BREAKDOWN", "BARCODE", "PAYMENT_DETAILS")), scheduledFrom, "Supplementary-document footer from next month (demo)"));
+        wf.approve(Bill.TEMPLATE_WORKFLOW, receipt.id(), supervisor);
+    }
+
     /** Demo statements: an overdue rent bill (for penalties and statements) and a monthly recurring rent schedule. */
     public void demoStatements(long officer, java.util.UUID office, java.time.LocalDate today) {
         var bills = ctx.getBean(BillService.class);

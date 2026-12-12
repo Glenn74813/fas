@@ -90,7 +90,107 @@ class ImportJob extends BaseEntity {
     @Column(name = "committed_rows")
     private Integer committedRows;
 
+    @Column(name = "declared_hash", precision = 38, scale = 0, updatable = false)
+    private BigDecimal declaredHash;
+
+    @Column(name = "hash_total", precision = 38, scale = 0, updatable = false)
+    private BigDecimal hashTotal;
+
+    /** MATCHED, MISMATCH or NOT_AVAILABLE once committed (TOR 1.19: reconciliation after commit). */
+    @Column(name = "reconciliation", length = 14)
+    private String reconciliation;
+
+    @Column(name = "reconciled_rows")
+    private Integer reconciledRows;
+
+    @Column(name = "reconciled_total", precision = 19, scale = 4)
+    private BigDecimal reconciledTotal;
+
+    @Column(name = "reconciliation_note", length = 1000)
+    private String reconciliationNote;
+
+    @Column(name = "reconciled_at")
+    private Instant reconciledAt;
+
+    @Column(name = "recon_resolved_by")
+    private Long reconResolvedBy;
+
+    @Column(name = "recon_resolved_at")
+    private Instant reconResolvedAt;
+
+    @Column(name = "recon_resolution", length = 1000)
+    private String reconResolution;
+
+    // TOR 9.3: the details the uploader stated with the file, and the version of the required format it was checked against
+    @Column(name = "upload_reference", length = 60, updatable = false)
+    private String uploadReference;
+
+    @Column(name = "upload_period", length = 7, updatable = false)
+    private String uploadPeriod;
+
+    @Column(name = "fund_code", length = 30, updatable = false)
+    private String fundCode;
+
+    @Column(name = "office_code", length = 30, updatable = false)
+    private String officeCode;
+
+    @Column(name = "remarks", length = 1000, updatable = false)
+    private String remarks;
+
+    @Column(name = "format_version", updatable = false)
+    private Integer formatVersion;
+
+    /** FILE (uploaded) or API (a batch posted by a system client); set by the database default and the batch service. */
+    @Column(name = "channel", insertable = false, updatable = false, length = 10)
+    private String channel;
+
     protected ImportJob() {
+    }
+
+    /** The details stated with the upload (TOR 9.3), before the job is first saved. */
+    ImportJob details(UploadDetails d, Integer formatVersion) {
+        this.uploadReference = d.reference();
+        this.uploadPeriod = d.period() == null ? null : d.period().toString();
+        this.fundCode = d.fundCode();
+        this.officeCode = d.officeCode();
+        this.remarks = d.remarks();
+        this.formatVersion = formatVersion;
+        return this;
+    }
+
+    String getUploadReference() {
+        return uploadReference;
+    }
+
+    String getUploadPeriod() {
+        return uploadPeriod;
+    }
+
+    String getFundCode() {
+        return fundCode;
+    }
+
+    String getOfficeCode() {
+        return officeCode;
+    }
+
+    String getRemarks() {
+        return remarks;
+    }
+
+    Integer getFormatVersion() {
+        return formatVersion;
+    }
+
+    String getChannel() {
+        return channel == null ? "FILE" : channel;
+    }
+
+    ImportJob(String typeCode, String fileName, UUID attachmentId, String sha, ImportValidator.Result result,
+            Integer declaredRows, BigDecimal declaredTotal, BigDecimal declaredHash, long uploadedBy, Instant now) {
+        this(typeCode, fileName, attachmentId, sha, result, declaredRows, declaredTotal, uploadedBy, now);
+        this.declaredHash = declaredHash;
+        this.hashTotal = result.hashTotal();
     }
 
     ImportJob(String typeCode, String fileName, UUID attachmentId, String sha, ImportValidator.Result result,
@@ -125,6 +225,66 @@ class ImportJob extends BaseEntity {
         decidedAt = now;
         decisionReason = reason;
         committedRows = rows;
+    }
+
+    /** What was read back after commit, compared with the file's figures. */
+    void reconciled(String outcome, Integer rows, BigDecimal total, String note, Instant now) {
+        require(Status.COMMITTED);
+        reconciliation = outcome;
+        reconciledRows = rows;
+        reconciledTotal = total;
+        reconciliationNote = note;
+        reconciledAt = now;
+    }
+
+    /** A reconciliation difference explained and closed by someone with a note. */
+    void reconciliationResolved(long by, Instant now, String note) {
+        if (!"MISMATCH".equals(reconciliation) || reconResolvedAt != null) {
+            throw new Errors.Conflict("NOT_A_RECONCILIATION_EXCEPTION", "This upload has no open reconciliation difference");
+        }
+        reconResolvedBy = by;
+        reconResolvedAt = now;
+        reconResolution = note;
+    }
+
+    BigDecimal getDeclaredHash() {
+        return declaredHash;
+    }
+
+    BigDecimal getHashTotal() {
+        return hashTotal;
+    }
+
+    String getReconciliation() {
+        return reconciliation;
+    }
+
+    Integer getReconciledRows() {
+        return reconciledRows;
+    }
+
+    BigDecimal getReconciledTotal() {
+        return reconciledTotal;
+    }
+
+    String getReconciliationNote() {
+        return reconciliationNote;
+    }
+
+    Instant getReconciledAt() {
+        return reconciledAt;
+    }
+
+    Long getReconResolvedBy() {
+        return reconResolvedBy;
+    }
+
+    Instant getReconResolvedAt() {
+        return reconResolvedAt;
+    }
+
+    String getReconResolution() {
+        return reconResolution;
     }
 
     void rejected(Long approver, Instant now, String reason) {
@@ -263,7 +423,33 @@ class ImportRow {
     @Column(name = "duplicate_key", length = 200, updatable = false)
     private String duplicateKey;
 
+    /** NEW or UPDATE for uploads that update master data. */
+    @Column(name = "change_kind", length = 10, updatable = false)
+    private String changeKind;
+
+    /** The record's values before the upload changed it: as validated, then as found when the upload was committed. */
+    @Column(name = "before_json")
+    private String beforeJson;
+
     protected ImportRow() {
+    }
+
+    ImportRow(long jobId, int rowNo, String status, String valuesJson, String errors, String duplicateKey, String changeKind, String beforeJson) {
+        this(jobId, rowNo, status, valuesJson, errors, duplicateKey);
+        this.changeKind = changeKind;
+        this.beforeJson = beforeJson;
+    }
+
+    String getChangeKind() {
+        return changeKind;
+    }
+
+    String getBeforeJson() {
+        return beforeJson;
+    }
+
+    void before(String json) {
+        this.beforeJson = json;
     }
 
     ImportRow(long jobId, int rowNo, String status, String valuesJson, String errors, String duplicateKey) {
@@ -302,6 +488,8 @@ interface ImportJobRepository extends JpaRepository<ImportJob, Long> {
     List<ImportJob> findTop200ByOrderByUploadedAtDesc();
 
     List<ImportJob> findTop200ByUploadedByOrderByUploadedAtDesc(long uploadedBy);
+
+    List<ImportJob> findTop500ByReconciliationOrderByReconciledAtDesc(String reconciliation);
 
     boolean existsByTypeCodeAndFileSha256AndStatusIn(String typeCode, String sha, List<ImportJob.Status> statuses);
 }

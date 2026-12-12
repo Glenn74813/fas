@@ -32,6 +32,45 @@ classDiagram
     +String taxCode
     +boolean shipping
   }
+  class EInvoicing["EInvoicing"] {
+    <<interface>>
+    +cancelled(UUID, String) void
+    +issued(CashierReceipt) void
+    +online(UUID) Optional~Online~
+    +printFields(UUID, LocalDate) Map~String,Object~
+    +send(UUID, String) void
+  }
+  class EInvoicing_CashierReceipt["EInvoicing.CashierReceipt"] {
+    <<record>>
+    +UUID id
+    +String number
+    +LocalDate date
+    +String payorName
+    +String payorTin
+    +String payorAddress
+    +String payorEmail
+    +List~Item~ items
+    +String paymentMethod
+    +String reference
+  }
+  class EInvoicing_Item["EInvoicing.Item"] {
+    <<record>>
+    +String description
+    +String nature
+    +BigDecimal amount
+  }
+  class EInvoicing_Online["EInvoicing.Online"] {
+    <<record>>
+    +String url
+    +String email
+    +String emailStatus
+    +String emailError
+    +Instant sentAt
+    +int viewCount
+    +String birStatus
+    +String birMessage
+    +String eisUniqueIds
+  }
   class PaymentGateway["PaymentGateway"] {
     <<interface>>
     +checkout(CheckoutRequest) Checkout
@@ -72,6 +111,10 @@ classDiagram
   BillingApi *-- BillingApi_BillRequest
   BillingApi *-- BillingApi_Line
   BillingApi_BillRequest --> BillingApi_Line
+  EInvoicing *-- EInvoicing_CashierReceipt
+  EInvoicing *-- EInvoicing_Item
+  EInvoicing *-- EInvoicing_Online
+  EInvoicing_CashierReceipt --> EInvoicing_Item
   PaymentGateway *-- PaymentGateway_Checkout
   PaymentGateway *-- PaymentGateway_CheckoutRequest
   PaymentGateway *-- PaymentGateway_State

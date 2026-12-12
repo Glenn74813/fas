@@ -237,7 +237,7 @@ tor_ref,section,clause_type,clause_text,coverage,req_ids,notes
 19.9,REVENUE ALLOCATION,REQUIREMENT,Shall be able to allocate further each fund based on the approved distribution.,NEW_ROW,TOR-19.9,
 19.10,REVENUE ALLOCATION,REQUIREMENT,"Shall be able to maintain historical ratios/percentages of revenue allocation, including effectivity dates.",COVERED,MP-8.1-05,
 19.11,REVENUE ALLOCATION,REQUIREMENT,Shall be able to generate reports on forfeitures as of a given date.,COVERED,MP-8.1-08,
-19.12,REVENUE ALLOCATION,REQUIREMENT,"Automatic recognition of Accounts Receivable-Operating, Charity, Prize Fund and Printing Cost on a per agent basis upon upload of sales in the CAS.",COVERED,MP-8.1-07,
+19.12,REVENUE ALLOCATION,REQUIREMENT,"Automatic recognition of Accounts Receivable-Operating, Charity, Prize Fund and Printing Cost on a per agent basis upon upload of sales in the FAS.",COVERED,MP-8.1-07,
 19.13,REVENUE ALLOCATION,REQUIREMENT,"Shall be able to implement version control for allocation rules, including effectivity dates and audit logs, to ensure traceability of changes and maintain audit consistency over time.",COVERED,MP-8.1-05; MP-16.3-01,
 20,JOURNAL ENTRIES,HEADING,JOURNAL ENTRIES,HEADING,,
 20.1,JOURNAL ENTRIES,REQUIREMENT,Shall be able to generate journal entry vouchers to record revenue allocation by area/region/branch.,COVERED,MP-8.1-06,
@@ -453,7 +453,7 @@ tor_ref,section,clause_type,clause_text,coverage,req_ids,notes
 26.1.1,E-BILLING AND E-INVOICE,REQUIREMENT,Shall be able to apply customer payments to multiple charges.,COVERED,MP-6.1-06; MP-13.1-05,
 26.1.2,E-BILLING AND E-INVOICE,REQUIREMENT,"Shall be able to apply customer payments between principal, interest, and penalties based on user-defined priority criteria.",COVERED,MP-13.1-05,
 26.1.3,E-BILLING AND E-INVOICE,REQUIREMENT,"Shall be able to accommodate the following transactions for payment: • Cash • Credit / Debit card • Payments though website • Direct Debit • Check • Electronic Fund Transfers • Combination of Above • Customer name • Customer number • Invoice number • Partial customer name • Telephone number • Address • Payment history (30/60/90 aging, etc.) • Invoices are printed with bar codes that cashiers can scan to find account information. • Allows cashiers to view all outstanding payments on customer accounts. • Allows cashiers to apply payments to more than one outstanding payment. • Allows cashiers to collect partial payment. • Identify partial payments made on customer accounts. • Allows cashiers to collect payment in multiple forms of payment (cash, check, credit, etc.).",EXTENDED,MP-14-01; TOR-26.1.3,
-26.1.4,E-BILLING AND E-INVOICE,REQUIREMENT,Shall be able to retrieve data from other CAS module for the generation of E-lnvoice and E-Receipt.,COVERED,MP-13.2-01,
+26.1.4,E-BILLING AND E-INVOICE,REQUIREMENT,Shall be able to retrieve data from other FAS module for the generation of E-Invoice and E-Receipt.,COVERED,MP-13.2-01,
 26.2,E-BILLING AND E-INVOICE,HEADING,E-BILLING MANAGEMENT,HEADING,,
 26.2.1,E-BILLING AND E-INVOICE,HEADING,CREATE E-BILLING,HEADING,,
 26.2.1.1,E-BILLING AND E-INVOICE,REQUIREMENT,Shall be able to generate billing statement from data coming from modules of the Financial Accounting System.,COVERED,MP-13.1-01,
@@ -684,12 +684,12 @@ N-X.10,X. IMPLEMENTATION AND PROJECT MANAGEMENT,REQUIREMENT,Post-implementation 
 N-X.11,X. IMPLEMENTATION AND PROJECT MANAGEMENT,REQUIREMENT,Project completion and turnover,NEW_ROW,TOR-N-X.11,
 N-X.p1,X. IMPLEMENTATION AND PROJECT MANAGEMENT,REQUIREMENT,A designated Project Manager shall be assigned by the service provider and shall coordinate with PCSO's authorized project team throughout implementation.,NEW_ROW,TOR-N-X.p1,
 N-XI,XI. TESTING AND USER ACCEPTANCE,LIST_INTRO,"Prior to deployment, the system shall undergo appropriate testing, including:",COVERED,MP-23-28,Testing before deployment
-N-XI.1,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,Unit testing;,COVERED,MP-22-01,printed as item 12 in the TOR
-N-XI.2,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,System/integration testing;,COVERED,MP-22-02,printed as item 13 in the TOR
-N-XI.3,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,Security and access-control testing;,COVERED,MP-22-03,printed as item 14 in the TOR
-N-XI.4,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,Data migration validation;,COVERED,MP-23-36,printed as item 15 in the TOR
-N-XI.5,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,"Performance testing, where applicable; and",COVERED,MP-20-03,printed as item 16 in the TOR
-N-XI.6,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,User Acceptance Testing (UAT).,COVERED,MP-23-29,printed as item 17 in the TOR
+N-XI.1,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,Unit testing;,COVERED,MP-22-01,printed as item 1 in TOR1 (item 12 in the earlier edition)
+N-XI.2,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,System/integration testing;,COVERED,MP-22-02,printed as item 2 in TOR1 (item 13 in the earlier edition)
+N-XI.3,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,Security and access-control testing;,COVERED,MP-22-03,printed as item 3 in TOR1 (item 14 in the earlier edition)
+N-XI.4,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,Data migration validation;,COVERED,MP-23-36,printed as item 4 in TOR1 (item 15 in the earlier edition)
+N-XI.5,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,"Performance testing, where applicable; and",COVERED,MP-20-03,printed as item 5 in TOR1 (item 16 in the earlier edition)
+N-XI.6,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,User Acceptance Testing (UAT).,COVERED,MP-23-29,printed as item 6 in TOR1 (item 17 in the earlier edition)
 N-XI.p1,XI. TESTING AND USER ACCEPTANCE,REQUIREMENT,The system shall only be considered ready for production deployment upon successful completion of UAT and issuance of the appropriate acceptance/ approval by the authorized PCSO representatives.,NEW_ROW,TOR-N-XI.p1,
 N-XII,XII. TRAINING,REQUIREMENT,"The service provider shall conduct comprehensive training for designated PCSO personnel, including:",NEW_ROW,TOR-N-XII,
 N-XII.1,XII. TRAINING,REQUIREMENT,System administrators;,COVERED,TOR-N-XII,
@@ -700,14 +700,14 @@ N-XII.5,XII. TRAINING,REQUIREMENT,Supervisors and approving authorities; and,COV
 N-XII.6,XII. TRAINING,REQUIREMENT,Other authorized users as identified by PCSO.,COVERED,TOR-N-XII,
 N-XII.p1,XII. TRAINING,REQUIREMENT,"Training materials, user manuals, administrator manuals, and other necessary documentation shall be provided as part of the project deliverables.",COVERED,MP-23-34; MP-23-22; MP-23-26,"Training materials, user manuals and administrator manuals are explicit deliverables"
 N-XIII,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"The prospective bidder must have the necessary eligibility, experience, and expertise in providing the service, with the following qualifications:",OUT_OF_SYSTEM_SCOPE,,
-N-XIII.1,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Be duly registered and legally authorized to provide the required services;,OUT_OF_SYSTEM_SCOPE,,printed as item 18 in the TOR
-N-XIII.2,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Have relevant experience in the implementation of computerized accounting or financial management systems;,OUT_OF_SYSTEM_SCOPE,,printed as item 19 in the TOR
-N-XIII.3,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"Have qualified personnel with appropriate technical, accounting, project management, and implementation expertise;",OUT_OF_SYSTEM_SCOPE,,printed as item 20 in the TOR
-N-XIII.4,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"Demonstrate capability to provide implementation, training/ maintenance, and technical support;",OUT_OF_SYSTEM_SCOPE,,printed as item 21 in the TOR
-N-XIII.5,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Have sufficient resources to complete the project within the required implementation period;,OUT_OF_SYSTEM_SCOPE,,printed as item 22 in the TOR
-N-XIII.6,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"Meet all eligibility and documentary requirements prescribed under applicable government procurement laws, rules, and regulations;",OUT_OF_SYSTEM_SCOPE,,printed as item 23 in the TOR
-N-XIII.7,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Propose a system that has been successfully implemented and is currently in use by at least one (1) Philippine government agency; and,OUT_OF_SYSTEM_SCOPE,,Same as TOR 28.1; printed as item 24 in the TOR
-N-XIII.8,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Have at least one (1) Philippine government agency client for a similar project within the last five (5) years.,OUT_OF_SYSTEM_SCOPE,,Same as TOR 28.2; printed as item 25 in the TOR
+N-XIII.1,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Be duly registered and legally authorized to provide the required services;,OUT_OF_SYSTEM_SCOPE,,printed as item 1 in TOR1 (item 18 in the earlier edition)
+N-XIII.2,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Have relevant experience in the implementation of computerized accounting or financial management systems;,OUT_OF_SYSTEM_SCOPE,,printed as item 2 in TOR1 (item 19 in the earlier edition)
+N-XIII.3,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"Have qualified personnel with appropriate technical, accounting, project management, and implementation expertise;",OUT_OF_SYSTEM_SCOPE,,printed as item 3 in TOR1 (item 20 in the earlier edition)
+N-XIII.4,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"Demonstrate capability to provide implementation, training/ maintenance, and technical support;",OUT_OF_SYSTEM_SCOPE,,printed as item 4 in TOR1 (item 21 in the earlier edition)
+N-XIII.5,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Have sufficient resources to complete the project within the required implementation period;,OUT_OF_SYSTEM_SCOPE,,printed as item 5 in TOR1 (item 22 in the earlier edition)
+N-XIII.6,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,"Meet all eligibility and documentary requirements prescribed under applicable government procurement laws, rules, and regulations;",OUT_OF_SYSTEM_SCOPE,,printed as item 6 in TOR1 (item 23 in the earlier edition)
+N-XIII.7,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Propose a system that has been successfully implemented and is currently in use by at least one (1) Philippine government agency; and,OUT_OF_SYSTEM_SCOPE,,Same as TOR 28.1; printed as item 7 in TOR1 (item 24 in the earlier edition)
+N-XIII.8,XIII. QUALIFICATION REQUIREMENTS OF PROSPECTIVE SERVICE PROVIDER,BID_ELIGIBILITY,Have at least one (1) Philippine government agency client for a similar project within the last five (5) years.,OUT_OF_SYSTEM_SCOPE,,Same as TOR 28.2; printed as item 8 in TOR1 (item 25 in the earlier edition)
 N-XIV,XIV. PCSO RESPONSIBILITIES,PCSO_OBLIGATION,"PCSO shall, subject to applicable policies and availability of resources:",PCSO_OBLIGATION,,"PCSO obligation, not a supplier deliverable; traced as a project dependency"
 N-XIV.1,XIV. PCSO RESPONSIBILITIES,PCSO_OBLIGATION,Designate an authorized project team;,PCSO_OBLIGATION,,"PCSO obligation, not a supplier deliverable; traced as a project dependency; needed for the governance cadence (I §4)"
 N-XIV.2,XIV. PCSO RESPONSIBILITIES,PCSO_OBLIGATION,Provide necessary business and accounting requirements;,PCSO_OBLIGATION,,"PCSO obligation, not a supplier deliverable; traced as a project dependency; source of answers to the clarification register (L)"

@@ -24,6 +24,7 @@ Created in `V3_0__cash.sql`.
 | `status` | nvarchar(10) | no |  | Allowed values: ACTIVE, CLOSED |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `currency_code` | nchar(3) | no | FK → `acct.currency.code` | default `('PHP')` |
 
 - unique: uq_ba_number (bank_name, account_number)
 - unique: uq_bank_account_code (code)
@@ -56,6 +57,34 @@ Created in `V3_0__cash.sql`.
 - check ck_bar_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
 - check ck_bar_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='APPLIED' OR [status]='PENDING_APPROVAL')`
 - check ck_bar_type: `([change_type]='CLOSE' OR [change_type]='OPEN')`
+
+## cash.card_settlement
+
+3. Card and bank-transfer payments --------------------------------------------------------------------------------- A batch of card payments the acquiring bank credited to a PCSO account (its settlement report): the gross of the card payments, less the bank's merchant discount fee, is the net credited.
+
+Created in `V12_2__demo_pcso_decisions_counter_numbering.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | the settlement's ID in the API |
+| `bank_account_id` | bigint | no | FK → `cash.bank_account.id` | the PCSO account credited |
+| `fund_code` | nvarchar(30) | no |  | the fund of the card payments and of the account |
+| `settlement_date` | date | no |  | the date the bank credited the account |
+| `acquirer_ref` | nvarchar(60) | no |  | the acquiring bank's settlement or batch reference |
+| `gross_amount` | decimal(19,4) | no |  | the card payments settled |
+| `fee_amount` | decimal(19,4) | no |  | the bank's merchant discount fee withheld |
+| `net_amount` | decimal(19,4) | no |  | gross less fee: the amount credited to the account |
+| `journal_id` | uniqueidentifier | no |  | the journal: Dr bank (net), Dr bank charges (fee), Cr card payments to be settled (gross) |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | who recorded it |
+| `created_at` | datetime2(3) | no |  | UTC, when it was recorded |
+| `row_version` | bigint | no |  | optimistic lock |
+
+- unique: uq_card_settlement_public (public_id)
+- unique: uq_card_settlement_ref (bank_account_id, acquirer_ref)
+- check ck_card_settlement_fee: `([fee_amount]>=(0))`
+- check ck_card_settlement_gross: `([gross_amount]>(0))`
+- check ck_card_settlement_net: `([net_amount]=([gross_amount]-[fee_amount]) AND [net_amount]>(0))`
 
 ## cash.cash_payment
 
@@ -116,6 +145,58 @@ Created in `V7_5__coa_compliance.sql`.
 - check ck_variance_sod: `([recorded_by]<>[officer_id])`
 - check ck_variance_status: `([status]='RESTITUTED' OR [status]='RECORDED')`
 
+## cash.cashier_session
+
+Increment 86, collections and deposits (TOR 10.2.1-10.2.9). 10.2.4: the cashier's session at the counter. It opens with the change fund (opening float) and closes with a cash count by denomination; the count is compared with the cash the cashier should hold (float plus the cash of the session's receipts not yet deposited) and any shortage or overage is stated with an explanation. One open session per cashier; a closed session is not changed.
+
+Created in `V10_6__collections_deposits_counter.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `cashier_id` | bigint | no | FK → `iam.fas_user.id` |  |
+| `session_date` | date | no |  | the business day it was opened |
+| `opening_float` | decimal(19,4) | no |  | change fund received |
+| `opened_how` | nvarchar(10) | no |  | AUTO: by the first receipt; Allowed values: AUTO, MANUAL |
+| `opened_at` | datetime2(3) | no |  | When it was opened. |
+| `status` | nvarchar(10) | no |  | Allowed values: CLOSED, OPEN |
+| `closed_at` | datetime2(3) | yes |  | When it was closed. |
+| `expected_cash` | decimal(19,4) | yes |  | float plus undeposited cash of the session's receipts, at closing |
+| `counted_cash` | decimal(19,4) | yes |  | the denominations counted |
+| `variance` | decimal(19,4) | yes |  | counted less expected: negative is a shortage, positive an overage |
+| `checks_on_hand` | decimal(19,4) | yes |  | undeposited checks of the session's receipts, at closing |
+| `check_count` | int | yes |  |  |
+| `explanation` | nvarchar(1000) | yes |  | required when there is a variance |
+| `variance_status` | nvarchar(20) | yes |  | Allowed values: MANUAL, PENDING_APPROVAL, POSTED, REJECTED |
+| `variance_fund_code` | nvarchar(30) | yes |  | the fund the shortage or overage is charged to (that of the session's cash) |
+| `variance_org_unit_id` | bigint | yes |  | the collecting office it is charged to |
+| `cash_variance_id` | bigint | yes | FK → `cash.cash_variance.id` | the cash variance posted on the supervisor's approval |
+
+- unique: uq_cashier_session_public (public_id)
+- check ck_cashier_session_closed: `([status]='OPEN' OR [closed_at] IS NOT NULL AND [counted_cash] IS NOT NULL AND [expected_cash] IS NOT NULL)`
+- check ck_cashier_session_float: `([opening_float]>=(0))`
+- check ck_cashier_session_how: `([opened_how]='AUTO' OR [opened_how]='MANUAL')`
+- check ck_cashier_session_status: `([status]='CLOSED' OR [status]='OPEN')`
+- check ck_cashier_session_vstatus: `([variance_status]='MANUAL' OR [variance_status]='REJECTED' OR [variance_status]='POSTED' OR [variance_status]='PENDING_APPROVAL')`
+- index ix_cashier_session_date (session_date)
+- index unique index: ux_cashier_session_open (cashier_id) filtered
+
+## cash.cashier_session_count
+
+The cash count at closing: pieces of each peso bill or coin.
+
+Created in `V10_6__collections_deposits_counter.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `session_id` | bigint | no | PK, FK → `cash.cashier_session.id` |  |
+| `denomination` | decimal(19,4) | no | PK |  |
+| `pieces` | int | no |  |  |
+
+- check ck_cashier_count_denomination: `([denomination]>(0))`
+- check ck_cashier_count_pieces: `([pieces]>=(0))`
+
 ## cash.deposit
 
 Deposits of undeposited collections to a bank account of the same fund (TOR 10.2.6, 10.2.7).
@@ -139,11 +220,30 @@ Created in `V3_0__cash.sql`.
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
 | `cleared_on` | date | yes |  |  |
 | `cleared_line` | uniqueidentifier | yes |  |  |
+| `validation_ref` | nvarchar(60) | yes |  |  |
+| `validated_on` | date | yes |  |  |
+| `validated_by` | bigint | yes | FK → `iam.fas_user.id` | User who validated it. |
+| `validated_at` | datetime2(3) | yes |  | When it was validated. |
 
 - unique: uq_deposit_no (deposit_no)
 - unique: uq_deposit_public (public_id)
 - check ck_deposit_sum: `([total_amount]=([total_cash]+[total_check]))`
 - check ck_deposit_total: `([total_amount]>(0))`
+
+## cash.deposit_denomination
+
+The cash of a deposit slip by peso bill and coin (TOR 10.2.7): pieces of each denomination, adding up to the slip's cash.
+
+Created in `V10_6__collections_deposits_counter.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `deposit_id` | bigint | no | PK, FK → `cash.deposit.id` |  |
+| `denomination` | decimal(19,4) | no | PK |  |
+| `pieces` | int | no |  |  |
+
+- check ck_deposit_denomination: `([denomination]>(0))`
+- check ck_deposit_denomination_pieces: `([pieces]>(0))`
 
 ## cash.dishonored_check
 
@@ -239,16 +339,67 @@ Created in `V8_0__budget_extraction_property_kinds.sql`.
 | `prepared_at` | datetime2(3) | no |  | When it was prepared. |
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `classification` | nvarchar(16) | no |  | Allowed values: AMORTISED_COST, FVOCI, FVTPL; default `('AMORTISED_COST')` |
+| `business_model` | nvarchar(1000) | yes |  |  |
+| `effective_rate` | decimal(12,8) | yes |  |  |
+| `amortisation` | decimal(19,4) | no |  | default `((0))` |
+| `fair_value_adjustment` | decimal(19,4) | no |  | default `((0))` |
+| `ecl_allowance` | decimal(19,4) | no |  | default `((0))` |
+| `ecl_stage` | tinyint | no |  | default `((1))` |
+| `fair_value` | decimal(19,4) | yes |  |  |
+| `fair_value_on` | date | yes |  |  |
+| `fair_value_level` | tinyint | yes |  |  |
 
 - unique: uq_investment_public (public_id)
+- check ck_inv_classification: `([classification]='FVTPL' OR [classification]='FVOCI' OR [classification]='AMORTISED_COST')`
 - check ck_inv_cost: `([cost]>(0))`
 - check ck_inv_dates: `([matures_on]>[placed_on])`
+- check ck_inv_ecl_stage: `([ecl_stage]=(3) OR [ecl_stage]=(2) OR [ecl_stage]=(1))`
 - check ck_inv_face: `([face_value]>(0))`
+- check ck_inv_fv_level: `([fair_value_level]=(3) OR [fair_value_level]=(2) OR [fair_value_level]=(1))`
 - check ck_inv_kind: `([kind]='OTHER' OR [kind]='TREASURY_BOND' OR [kind]='TREASURY_BILL' OR [kind]='TIME_DEPOSIT')`
 - check ck_inv_rate: `([annual_rate]>=(0) AND [annual_rate]<(100))`
 - check ck_inv_sod: `([decided_by] IS NULL OR [decided_by]<>[prepared_by])`
 - check ck_inv_status: `([status]='CANCELLED' OR [status]='REJECTED' OR [status]='MATURED' OR [status]='ACTIVE' OR [status]='PENDING')`
 - index unique index: uq_investment_ref (issuer, reference) filtered
+
+## cash.investment_valuation
+
+A fair value remeasurement or an expected credit loss assessment of one investment, approved by another person.
+
+Created in `V8_8__pfrs_measurement.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `investment_id` | bigint | no | FK → `cash.investment.id` |  |
+| `kind` | nvarchar(10) | no |  | Allowed values: ECL, FAIR_VALUE |
+| `valued_on` | date | no |  |  |
+| `fair_value` | decimal(19,4) | yes |  |  |
+| `fair_value_level` | tinyint | yes |  |  |
+| `stage` | tinyint | yes |  |  |
+| `rate` | decimal(9,6) | yes |  | ECL: the 12-month (stage 1) or lifetime (stages 2, 3) loss rate |
+| `exposure` | decimal(19,4) | yes |  | ECL: gross carrying amount assessed |
+| `required` | decimal(19,4) | no |  | fair value, or the allowance required |
+| `adjustment` | decimal(19,4) | no |  | what is posted |
+| `basis` | nvarchar(1000) | no |  | quoted price source, valuation technique, credit rating evidence |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED |
+| `journal_id` | uniqueidentifier | yes |  |  |
+| `journal_no` | nvarchar(40) | yes |  |  |
+| `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
+| `prepared_at` | datetime2(3) | no |  | When it was prepared. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
+
+- unique: uq_inv_valuation_public (public_id)
+- check ck_inv_valuation_kind: `([kind]='ECL' OR [kind]='FAIR_VALUE')`
+- check ck_inv_valuation_level: `([fair_value_level]=(3) OR [fair_value_level]=(2) OR [fair_value_level]=(1))`
+- check ck_inv_valuation_sod: `([approved_by] IS NULL OR [approved_by]<>[prepared_by])`
+- check ck_inv_valuation_stage: `([stage]=(3) OR [stage]=(2) OR [stage]=(1))`
+- check ck_inv_valuation_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index unique index: uq_inv_valuation_open (investment_id) filtered
 
 ## cash.order_of_payment
 
@@ -274,6 +425,7 @@ Created in `V3_0__cash.sql`.
 | `issued_at` | datetime2(3) | no |  | When it was issued. |
 | `cancel_reason` | nvarchar(1000) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `payor_email` | nvarchar(254) | yes |  |  |
 
 - unique: uq_op_no (op_no)
 - unique: uq_op_public (public_id)
@@ -298,6 +450,36 @@ Created in `V3_0__cash.sql`.
 - unique: uq_opl (op_id, line_no)
 - check ck_opl_amount: `([amount]>(0))`
 
+## cash.petty_cash_expense
+
+TOR 17.1: the receipts recorded against a voucher.
+
+Created in `V13_2__petty_cash_liquidation_balances.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `voucher_id` | bigint | no | FK → `cash.petty_cash_voucher.id` |  |
+| `line_no` | int | no |  |  |
+| `expense_date` | date | no |  |  |
+| `receipt_type` | nvarchar(20) | no |  | Allowed values: CASH_INVOICE, CERTIFICATION, NONE, OFFICIAL_RECEIPT, SALES_INVOICE |
+| `receipt_no` | nvarchar(60) | yes |  |  |
+| `supplier_name` | nvarchar(300) | no |  |  |
+| `supplier_tin` | nvarchar(20) | yes |  |  |
+| `particulars` | nvarchar(1000) | no |  |  |
+| `account_code` | nvarchar(50) | no |  |  |
+| `amount` | decimal(19,4) | no |  |  |
+| `recorded_by` | bigint | no |  | User who recorded it. |
+| `recorded_at` | datetime2(3) | no |  | When it was recorded. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_pce_line (voucher_id, line_no)
+- unique: uq_pce_public (public_id)
+- check ck_pce_amount: `([amount]>(0))`
+- check ck_pce_receipt_type: `([receipt_type]='NONE' OR [receipt_type]='CERTIFICATION' OR [receipt_type]='CASH_INVOICE' OR [receipt_type]='SALES_INVOICE' OR [receipt_type]='OFFICIAL_RECEIPT')`
+- index ix_pce_receipt (receipt_no) filtered
+
 ## cash.petty_cash_fund
 
 Petty cash funds on the imprest system (TOR 17).
@@ -316,15 +498,52 @@ Created in `V3_2__bankrec_pettycash.sql`.
 | `payee_supplier_id` | bigint | no | FK → `sup.supplier.id` | the custodian as payee of replenishments |
 | `gl_account_code` | nvarchar(50) | no |  |  |
 | `imprest_amount` | decimal(19,4) | no |  |  |
-| `status` | nvarchar(10) | no |  | Allowed values: ACTIVE, CLOSED |
+| `status` | nvarchar(10) | no |  | PENDING until the fund's setting up is approved through the workflow (increment 72), then ACTIVE (or REJECTED).; Allowed values: ACTIVE, CLOSED, PENDING, REJECTED |
 | `created_by` | bigint | no |  | User who created it. |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
+| `approved_at` | datetime2(3) | yes |  | When it was approved. |
 
 - unique: uq_pcf_code (code)
 - unique: uq_pcf_public (public_id)
 - check ck_pcf_imprest: `([imprest_amount]>(0))`
-- check ck_pcf_status: `([status]='CLOSED' OR [status]='ACTIVE')`
+- check ck_pcf_status: `([status]='CLOSED' OR [status]='REJECTED' OR [status]='ACTIVE' OR [status]='PENDING')`
+
+## cash.petty_cash_replenishment
+
+TOR 17.2: each replenishment and its computation.
+
+Created in `V13_2__petty_cash_liquidation_balances.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `fund_id` | bigint | no | FK → `cash.petty_cash_fund.id` |  |
+| `dv_id` | uniqueidentifier | no |  |  |
+| `requested_on` | date | no |  |  |
+| `imprest` | decimal(19,4) | no |  |  |
+| `balance_before` | decimal(19,4) | no |  | cash on hand per books when requested |
+| `amount` | decimal(19,4) | no |  |  |
+| `balance_after` | decimal(19,4) | no |  | balance upon replenishment (before + amount) |
+| `advances_out` | decimal(19,4) | no |  | advances not yet liquidated, not replenished |
+| `voucher_count` | int | no |  |  |
+| `cash_counted` | decimal(19,4) | yes |  | the custodian's count of the cash on hand |
+| `count_variance` | decimal(19,4) | yes |  | counted less per books: overage (+) or shortage (-) |
+| `count_note` | nvarchar(1000) | yes |  |  |
+| `status` | nvarchar(10) | no |  | Allowed values: PENDING, RELEASED, WITHDRAWN |
+| `released_on` | date | yes |  |  |
+| `balance_released` | decimal(19,4) | yes |  | balance as of the release date, after the replenishment |
+| `requested_by` | bigint | no |  | User who requested it. |
+| `requested_at` | datetime2(3) | no |  | When it was requested. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_pcr_dv (dv_id)
+- unique: uq_pcr_public (public_id)
+- check ck_pcr_amount: `([amount]>(0))`
+- check ck_pcr_status: `([status]='WITHDRAWN' OR [status]='RELEASED' OR [status]='PENDING')`
+- index ix_pcr_fund (fund_id, requested_on)
 
 ## cash.petty_cash_voucher
 
@@ -350,10 +569,20 @@ Created in `V3_2__bankrec_pettycash.sql`.
 | `issued_at` | datetime2(3) | no |  | When it was issued. |
 | `cancel_reason` | nvarchar(1000) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `kind` | nvarchar(10) | no |  | Allowed values: ADVANCE, EXPENSE; default `('EXPENSE')` |
+| `liquidated_on` | date | yes |  |  |
+| `liquidated_by` | bigint | yes |  | User who liquidated it. |
+| `expense_total` | decimal(19,4) | yes |  |  |
+| `refund_amount` | decimal(19,4) | yes |  |  |
+| `additional_amount` | decimal(19,4) | yes |  |  |
+| `replenished_on` | date | yes |  |  |
+| `cancelled_on` | date | yes |  |  |
 
 - unique: uq_pcv_no (pcv_no)
 - unique: uq_pcv_public (public_id)
 - check ck_pcv_amount: `([amount]>(0))`
+- check ck_pcv_kind: `([kind]='ADVANCE' OR [kind]='EXPENSE')`
+- check ck_pcv_liquidation: `([liquidated_on] IS NULL AND [expense_total] IS NULL AND [refund_amount] IS NULL AND [additional_amount] IS NULL OR [liquidated_on] IS NOT NULL AND [expense_total] IS NOT NULL AND [expense_total]>(0) AND [refund_amount]>=(0) AND [additional_amount]>=(0) AND ([refund_amount]=(0) OR [additional_amount]=(0)) AND [expense_total]=(([amount]-[refund_amount])+[additional_amount]))`
 - check ck_pcv_status: `([status]='CANCELLED' OR [status]='REPLENISHED' OR [status]='REPLENISHMENT_PENDING' OR [status]='ISSUED')`
 - index ix_pcv_fund (fund_id, status, pcv_date)
 
@@ -385,13 +614,37 @@ Created in `V3_0__cash.sql`.
 | `cancel_reason` | nvarchar(1000) | yes |  |  |
 | `cancel_journal_id` | uniqueidentifier | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `payor_email` | nvarchar(254) | yes |  |  |
+| `cashier_session_id` | bigint | yes | FK → `cash.cashier_session.id` |  |
+| `cash_tendered` | decimal(19,4) | yes |  |  |
+| `change_given` | decimal(19,4) | yes |  |  |
+| `bank_account_id` | bigint | yes | FK → `cash.bank_account.id` |  |
 
 - unique: uq_receipt_no (receipt_no)
 - unique: uq_receipt_public (public_id)
 - check ck_receipt_status: `([status]='DISHONORED' OR [status]='CANCELLED' OR [status]='CANCEL_PENDING' OR [status]='ISSUED')`
 - check ck_receipt_total: `([total_amount]>(0))`
+- index ix_receipt_session (cashier_session_id)
 - index ix_receipt_undeposited (fund_code, status, deposit_id)
 - index unique index: uq_receipt_op (op_id) filtered
+
+## cash.receipt_bank_assignment
+
+10.2.2: each assignment and reassignment of a receipt's depository bank account, with who, when and why (kept).
+
+Created in `V10_6__collections_deposits_counter.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `receipt_id` | bigint | no | FK → `cash.receipt.id` |  |
+| `from_bank_account_id` | bigint | yes | FK → `cash.bank_account.id` | empty for the first assignment |
+| `to_bank_account_id` | bigint | no | FK → `cash.bank_account.id` |  |
+| `reason` | nvarchar(1000) | yes |  | required for a reassignment |
+| `assigned_by` | bigint | no | FK → `iam.fas_user.id` | User who assigned it. |
+| `assigned_at` | datetime2(3) | no |  | When it was assigned. |
+
+- index ix_rba_receipt (receipt_id)
 
 ## cash.receipt_payment
 
@@ -403,13 +656,95 @@ Created in `V3_0__cash.sql`.
 |---|---|---|---|---|
 | `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
 | `receipt_id` | bigint | no | FK → `cash.receipt.id` |  |
-| `method` | nvarchar(10) | no |  | Allowed values: CASH, CHECK |
+| `method` | nvarchar(20) | no |  | Allowed values: BANK_TRANSFER, CARD, CASH, CHECK |
 | `amount` | decimal(19,4) | no |  |  |
 | `check_no` | nvarchar(30) | yes |  |  |
 | `check_bank` | nvarchar(200) | yes |  |  |
 | `check_date` | date | yes |  |  |
+| `card_brand` | nvarchar(20) | yes |  |  |
+| `card_last4` | nchar(4) | yes |  |  |
+| `terminal_id` | nvarchar(30) | yes |  |  |
+| `approval_code` | nvarchar(20) | yes |  |  |
+| `transfer_bank` | nvarchar(200) | yes |  |  |
+| `transfer_ref` | nvarchar(60) | yes |  |  |
+| `transfer_date` | date | yes |  |  |
+| `credited_account_id` | bigint | yes | FK → `cash.bank_account.id` |  |
+| `card_settlement_id` | bigint | yes | FK → `cash.card_settlement.id` |  |
 
 - check ck_rp_amount: `([amount]>(0))`
-- check ck_rp_check: `([method]='CASH' OR [check_no] IS NOT NULL AND [check_bank] IS NOT NULL AND [check_date] IS NOT NULL)`
-- check ck_rp_method: `([method]='CHECK' OR [method]='CASH')`
+- check ck_rp_card: `([method]<>'CARD' OR [card_brand] IS NOT NULL AND [terminal_id] IS NOT NULL AND [approval_code] IS NOT NULL AND [card_last4] like '[0-9][0-9][0-9][0-9]')`
+- check ck_rp_check: `([method]<>'CHECK' OR [check_no] IS NOT NULL AND [check_bank] IS NOT NULL AND [check_date] IS NOT NULL)`
+- check ck_rp_method: `([method]='BANK_TRANSFER' OR [method]='CARD' OR [method]='CHECK' OR [method]='CASH')`
+- check ck_rp_settlement: `([card_settlement_id] IS NULL OR [method]='CARD')`
+- check ck_rp_transfer: `([method]<>'BANK_TRANSFER' OR [transfer_bank] IS NOT NULL AND [transfer_ref] IS NOT NULL AND [transfer_date] IS NOT NULL AND [credited_account_id] IS NOT NULL)`
+- index ix_rp_card_settlement (method, card_settlement_id)
+
+## cash.transfer_exception
+
+Every transfer attempt that was refused (a limit breached, a closed or same account, a validation rule): the rule, the values, who and when; written in its own transaction so it survives the refusal. Resolved with a note.
+
+Created in `V9_3__upload_transfer_gateway_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `occurred_at` | datetime2(3) | no |  | When it was occurred. |
+| `transfer_kind` | nvarchar(20) | no |  | Allowed values: ALLOCATED_TRANSFER, FUND_TRANSFER |
+| `rule_code` | nvarchar(60) | no |  |  |
+| `message` | nvarchar(2000) | no |  |  |
+| `from_account_id` | bigint | yes | FK → `cash.bank_account.id` |  |
+| `to_account_id` | bigint | yes | FK → `cash.bank_account.id` |  |
+| `amount` | decimal(19,4) | yes |  |  |
+| `transfer_date` | date | yes |  |  |
+| `limit_id` | bigint | yes | FK → `cash.transfer_limit.id` |  |
+| `details_json` | nvarchar(max) | yes |  |  |
+| `user_id` | bigint | yes | FK → `iam.fas_user.id` |  |
+| `transaction_ref` | nvarchar(100) | yes |  |  |
+| `resolved` | bit | no |  | default `((0))` |
+| `resolved_by` | bigint | yes | FK → `iam.fas_user.id` | User who resolved it. |
+| `resolved_at` | datetime2(3) | yes |  | When it was resolved. |
+| `resolution_note` | nvarchar(1000) | yes |  |  |
+
+- unique: uq_transfer_exception_public (public_id)
+- check ck_tx_kind: `([transfer_kind]='ALLOCATED_TRANSFER' OR [transfer_kind]='FUND_TRANSFER')`
+- index ix_tx_occurred (resolved, occurred_at)
+
+## cash.transfer_limit
+
+2. Fund transfer controls ------------------------------------------------------------------------------------------ Limits on transfers out of a bank account (or every account of a fund, or every account): the most per transfer and per day, the accounts allowed to receive, and the cut-off time for same-day transfers. Proposed by the Treasurer, in force from its date once another person approves it (CASH_TRANSFER_LIMIT); the latest approved one applies.
+
+Created in `V9_3__upload_transfer_gateway_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `bank_account_id` | bigint | yes | FK → `cash.bank_account.id` |  |
+| `fund_code` | nvarchar(30) | yes | FK → `org.fund.code` | Fund the row belongs to. |
+| `per_transaction_max` | decimal(19,4) | yes |  |  |
+| `daily_max` | decimal(19,4) | yes |  |  |
+| `allowed_counterparties` | nvarchar(2000) | yes |  | comma-separated codes of the bank accounts allowed to receive; NULL = any |
+| `cutoff_time` | time(0) | yes |  | Manila time after which a transfer dated today is refused |
+| `effective_from` | date | no |  |  |
+| `status` | nvarchar(20) | no |  | Allowed values: APPROVED, PENDING_APPROVAL, REJECTED, WITHDRAWN |
+| `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
+| `proposed_by` | bigint | no | FK → `iam.fas_user.id` | User who proposed it. |
+| `proposed_at` | datetime2(3) | no |  | When it was proposed. |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_transfer_limit_public (public_id)
+- check ck_tl_daily: `([daily_max]>(0))`
+- check ck_tl_daily_vs_txn: `([daily_max] IS NULL OR [per_transaction_max] IS NULL OR [daily_max]>=[per_transaction_max])`
+- check ck_tl_per_txn: `([per_transaction_max]>(0))`
+- check ck_tl_scope: `([bank_account_id] IS NULL OR [fund_code] IS NULL)`
+- check ck_tl_sod: `([decided_by] IS NULL OR [decided_by]<>[proposed_by])`
+- check ck_tl_some: `([per_transaction_max] IS NOT NULL OR [daily_max] IS NOT NULL OR [allowed_counterparties] IS NOT NULL OR [cutoff_time] IS NOT NULL)`
+- check ck_tl_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING_APPROVAL')`
+- index ix_tl_lookup (status, effective_from, +bank_account_id, +fund_code)
+- index unique index: uq_tl_pending_account (bank_account_id) filtered
+- index unique index: uq_tl_pending_fund (fund_code) filtered
 

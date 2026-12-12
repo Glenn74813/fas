@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.procurement.PurchaseRequestApi;
 import ph.gov.pcso.fas.shared.error.Errors;
 
@@ -278,14 +279,16 @@ class InvController {
     }
 
     @GetMapping("/summary")
-    public InventoryReports.Summary summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
-        return reports.summary(asOf);
+    public InventoryReports.Summary summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return reports.summary(asOf, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     @GetMapping("/rsmi")
     public InventoryReports.Rsmi rsmi(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return reports.rsmi(from, to);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return reports.rsmi(from, to, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     @GetMapping("/reorder")

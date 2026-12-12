@@ -1,0 +1,52 @@
+{
+  "name": "PCSO bank transactions (PLACEHOLDER — for PCSO to confirm)",
+  "delimiter": ",",
+  "dateFormat": "MM/dd/yyyy",
+  "header": true,
+  "columns": [
+    {
+      "field": "FUND",
+      "title": "FUND"
+    },
+    {
+      "field": "BANK_NAME",
+      "title": "BANK"
+    },
+    {
+      "field": "ACCOUNT_NO_LAST4",
+      "title": "ACCT NO (LAST 4)"
+    },
+    {
+      "field": "TXN_DATE",
+      "title": "TRANS DATE"
+    },
+    {
+      "field": "BANK_REF",
+      "title": "BANK REF NO"
+    },
+    {
+      "field": "CHECK_NO",
+      "title": "CHECK NO"
+    },
+    {
+      "field": "DESCRIPTION",
+      "title": "PARTICULARS"
+    },
+    {
+      "field": "DEBIT",
+      "title": "WITHDRAWAL"
+    },
+    {
+      "field": "CREDIT",
+      "title": "DEPOSIT"
+    },
+    {
+      "field": "BALANCE",
+      "title": "BALANCE"
+    },
+    {
+      "field": "MATCH_STATUS",
+      "title": "RECON STATUS"
+    }
+  ]
+}

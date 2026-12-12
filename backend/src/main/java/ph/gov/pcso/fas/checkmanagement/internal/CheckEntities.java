@@ -132,6 +132,10 @@ class Check extends BaseEntity {
     private Long signed2By;
     @Column(name = "signed2_at")
     private Instant signed2At;
+    @Column(name = "signed3_by")
+    private Long signed3By;
+    @Column(name = "signed3_at")
+    private Instant signed3At;
     @Column(name = "released_at")
     private Instant releasedAt;
     @Column(name = "released_by")
@@ -146,12 +150,58 @@ class Check extends BaseEntity {
     private UUID staleJournalId;
     @Column(name = "status_reason", length = 1000)
     private String statusReason;
+    /** Why an unreleased check was taken back (TOR 10.1.14(6)): SPOILED, RETURNED or CANCELLED. */
+    @Column(name = "cancel_kind", length = 10)
+    private String cancelKind;
     @Column(name = "cleared_on")
     private LocalDate clearedOn;
     @Column(name = "cleared_line")
     private UUID clearedLine;
+    @Column(name = "currency_code", updatable = false, length = 3)
+    private String currencyCode;
+    @Column(name = "fc_amount", updatable = false, precision = 19, scale = 4)
+    private BigDecimal fcAmount;
+    @Column(name = "fx_rate", updatable = false, precision = 19, scale = 8)
+    private BigDecimal fxRate;
+    @Column(name = "fx_rate_reason", updatable = false, length = 500)
+    private String fxRateReason;
+    @Column(name = "realized_fx", updatable = false, precision = 19, scale = 4)
+    private BigDecimal realizedFx;
 
     protected Check() {
+    }
+
+    /**
+     * A check paying a foreign-currency voucher (TOR 1.14): its foreign amount, the settlement rate (pesos per unit) and
+     * the realized exchange gain (+) or loss (-) posted with it; {@code amount} stays the peso book amount.
+     */
+    Check foreign(String currency, BigDecimal foreignAmount, BigDecimal rate, String reason, BigDecimal realized) {
+        currencyCode = currency;
+        fcAmount = foreignAmount;
+        fxRate = rate;
+        fxRateReason = reason;
+        realizedFx = realized;
+        return this;
+    }
+
+    String getCurrencyCode() {
+        return currencyCode == null ? null : currencyCode.trim();
+    }
+
+    BigDecimal getFcAmount() {
+        return fcAmount;
+    }
+
+    BigDecimal getFxRate() {
+        return fxRate;
+    }
+
+    String getFxRateReason() {
+        return fxRateReason;
+    }
+
+    BigDecimal getRealizedFx() {
+        return realizedFx;
     }
 
     Check(String checkNo, long bankAccountId, long bookletId, long dvId, String payeeName, BigDecimal amount, LocalDate checkDate,
@@ -168,7 +218,11 @@ class Check extends BaseEntity {
         this.journalId = journalId;
     }
 
-    /** Signature by level 1 (countersign) or 2 (principal); available once both have signed (TOR 15.17). */
+    /**
+     * A signature by level 1 (countersign), 2 (principal) or 3 (third signatory, above the amount PCSO sets), as decided
+     * through the check-signing workflow (increment 72); the check is available once that workflow is approved
+     * ({@link #signaturesComplete()}), TOR 15.17. Each signatory is a different person, other than the preparer.
+     */
     void sign(int level, long by, Instant now) {
         if (status != Status.PREPARED && status != Status.PARTLY_SIGNED) {
             throw new Errors.Conflict("CHECK_STATUS", "Check " + checkNo + " is " + status + " and cannot be signed");
@@ -176,26 +230,38 @@ class Check extends BaseEntity {
         if (by == preparedBy) {
             throw new Errors.SodViolation("SOD-04", "The preparer of a check cannot sign it");
         }
-        if (level == 1) {
-            if (signed1By != null) {
-                throw new Errors.Conflict("ALREADY_SIGNED", "Check " + checkNo + " already has its first signature");
-            }
-            if (signed2By != null && signed2By == by) {
-                throw new Errors.SodViolation("SOD-04", "The two signatures must be by different people");
-            }
-            signed1By = by;
-            signed1At = now;
-        } else {
-            if (signed2By != null) {
-                throw new Errors.Conflict("ALREADY_SIGNED", "Check " + checkNo + " already has its principal signature");
-            }
-            if (signed1By != null && signed1By == by) {
-                throw new Errors.SodViolation("SOD-04", "The two signatures must be by different people");
-            }
-            signed2By = by;
-            signed2At = now;
+        var already = level == 1 ? signed1By : level == 2 ? signed2By : signed3By;
+        if (already != null) {
+            throw new Errors.Conflict("ALREADY_SIGNED", "Check " + checkNo + " already has signature " + level);
         }
-        status = signed1By != null && signed2By != null ? Status.AVAILABLE : Status.PARTLY_SIGNED;
+        for (var other : new Long[] {signed1By, signed2By, signed3By}) {
+            if (other != null && other == by) {
+                throw new Errors.SodViolation("SOD-04", "Each signature on a check is by a different person");
+            }
+        }
+        switch (level) {
+            case 1 -> {
+                signed1By = by;
+                signed1At = now;
+            }
+            case 2 -> {
+                signed2By = by;
+                signed2At = now;
+            }
+            default -> {
+                signed3By = by;
+                signed3At = now;
+            }
+        }
+        status = Status.PARTLY_SIGNED;
+    }
+
+    /** Every signature the check's amount needs is on it. */
+    void signaturesComplete() {
+        if (status != Status.PARTLY_SIGNED && status != Status.PREPARED) {
+            throw new Errors.Conflict("CHECK_STATUS", "Check " + checkNo + " is " + status + " and cannot become available");
+        }
+        status = Status.AVAILABLE;
     }
 
     void release(long by, String to, Instant now) {
@@ -209,13 +275,42 @@ class Check extends BaseEntity {
     }
 
     Status cancelRequested(String reason) {
+        return cancelRequested(reason, "CANCELLED");
+    }
+
+    /** {@code kind}: SPOILED (the form is voided), RETURNED (returned unreleased) or CANCELLED (TOR 10.1.14(6)). */
+    Status cancelRequested(String reason, String kind) {
         if (status != Status.PREPARED && status != Status.PARTLY_SIGNED && status != Status.AVAILABLE) {
             throw new Errors.Conflict("CHECK_STATUS", "Check " + checkNo + " is " + status + "; only an unreleased check is cancelled");
         }
         var before = status;
         status = Status.CANCEL_PENDING;
         statusReason = reason;
+        cancelKind = kind;
         return before;
+    }
+
+    /** The cancellation was not approved: the check is back where it was and is no longer spoiled, returned or cancelled. */
+    void cancelRefused(Status back) {
+        status = back;
+        cancelKind = null;
+    }
+
+    String getCancelKind() {
+        return cancelKind;
+    }
+
+    /** Increment 110 (TOR 15.10): a released check returned uncashed is voided, with approval; refused once the bank paid it. */
+    void voidRequested(String reason) {
+        if (status != Status.RELEASED) {
+            throw new Errors.Conflict("CHECK_STATUS", "Check " + checkNo + " is " + status + "; only a released check is voided this way");
+        }
+        if (clearedOn != null) {
+            throw new Errors.Conflict("CHECK_CLEARED", "Check " + checkNo + " was paid by the bank on " + clearedOn + "; it cannot be voided");
+        }
+        status = Status.CANCEL_PENDING;
+        statusReason = reason;
+        cancelKind = "VOIDED";
     }
 
     void staleRequested(String reason) {
@@ -321,6 +416,22 @@ class Check extends BaseEntity {
     String getStatusReason() {
         return statusReason;
     }
+
+    Instant getSigned1At() {
+        return signed1At;
+    }
+
+    Instant getSigned2At() {
+        return signed2At;
+    }
+
+    Long getSigned3By() {
+        return signed3By;
+    }
+
+    Instant getSigned3At() {
+        return signed3At;
+    }
 }
 
 interface CheckBookletRepository extends JpaRepository<CheckBooklet, Long> {
@@ -354,6 +465,13 @@ interface CheckRepository extends JpaRepository<Check, Long> {
               and c.status in ('PREPARED', 'PARTLY_SIGNED', 'AVAILABLE', 'RELEASED', 'STALE_PENDING') order by c.checkDate, c.checkNo
             """)
     List<Check> outstanding(@Param("bank") long bank, @Param("d") LocalDate asOf);
+
+    @Query("""
+            select c from Check c where c.bankAccountId = :bank
+              and (c.checkDate = :d or c.clearedOn = :d or (c.releasedAt >= :from and c.releasedAt < :to)) order by c.checkNo
+            """)
+    List<Check> dayActivity(@Param("bank") long bank, @Param("d") LocalDate day, @Param("from") java.time.Instant from,
+            @Param("to") java.time.Instant to);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Check c where c.bankAccountId = :bank and c.checkNo = :no")

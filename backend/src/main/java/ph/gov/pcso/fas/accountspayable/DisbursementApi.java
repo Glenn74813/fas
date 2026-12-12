@@ -12,12 +12,19 @@ public interface DisbursementApi {
     /**
      * @param payableAccount the AP control account credited when the voucher was approved; a check debits it
      * @param supplierCode   subledger reference for the AP control account
+     * @param currency       the voucher's foreign currency, null for pesos (TOR 1.14); {@code foreignNet} is then what the
+     *                       supplier is owed in that currency, booked at {@code fxRate}
      */
     record Payable(long id, UUID publicId, String dvNo, String fundCode, long orgUnitId, String payeeName, String supplierCode,
             BigDecimal netAmount, String status, String payableAccount, LocalDate dvDate, String particulars, BigDecimal grossAmount,
-            BigDecimal taxAmount, java.time.Instant approvedAt, String paymentMethod, String paymentRef) {
+            BigDecimal taxAmount, java.time.Instant approvedAt, String paymentMethod, String paymentRef, Long approvedBy, UUID journalId,
+            String currency, BigDecimal foreignNet, BigDecimal fxRate) {
         public boolean payable() {
             return "APPROVED".equals(status);
+        }
+
+        public boolean foreign() {
+            return currency != null;
         }
     }
 
@@ -39,6 +46,12 @@ public interface DisbursementApi {
 
     /** The check was released: the voucher is paid and its budget moves from actual to disbursed (G §6). */
     void released(UUID dvId, LocalDate date, String checkRef);
+
+    /**
+     * Increment 110 (TOR 15.10): the released check {@code ref} that paid the voucher was voided, returned uncashed. The
+     * voucher goes back to awaiting payment and its budget from disbursed back to actual, in the caller's transaction.
+     */
+    void paymentVoided(UUID dvId, LocalDate date, String ref, String reason);
 
     record NewBilling(String invoiceNo, LocalDate invoiceDate, BigDecimal amount, String description) {
     }

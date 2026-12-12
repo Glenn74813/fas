@@ -73,9 +73,14 @@ class BillingStatements {
     private final BusinessClock clock;
     private final AuditTrail audit;
     private final TransactionTemplate each;
+    private final BillContentTemplates templates;
+    private final BillingChargeAdjustments adjustments;
 
     BillingStatements(JdbcClient jdbc, BillService bills, CustomerRepository customers, OrgDirectory org, ConfigLookup config, ObjectMapper json,
-            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, PlatformTransactionManager txManager) {
+            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, PlatformTransactionManager txManager,
+            BillContentTemplates templates, BillingChargeAdjustments adjustments) {
+        this.templates = templates;
+        this.adjustments = adjustments;
         this.jdbc = jdbc;
         this.bills = bills;
         this.customers = customers;
@@ -142,20 +147,33 @@ class BillingStatements {
 
     // --- recurring bills ---
 
+    /**
+     * @param collectionInstructions where and how to pay, printed on each bill (TOR 16.5); none takes the customer's or PCSO's default
+     * @param contentTemplateId      the saved bill template the schedule is made from (TOR 16.1); what the input leaves out is taken from it
+     */
     record RecurringInput(UUID customerId, String fundCode, UUID orgUnitId, String particulars, String narrative, List<BillService.LineInput> lines,
-            String frequency, LocalDate firstBillDate, LocalDate endDate, int dueDays, boolean autoFinalize) {
+            String frequency, LocalDate firstBillDate, LocalDate endDate, int dueDays, boolean autoFinalize, String collectionInstructions,
+            UUID contentTemplateId) {
+
+        RecurringInput(UUID customerId, String fundCode, UUID orgUnitId, String particulars, String narrative, List<BillService.LineInput> lines,
+                String frequency, LocalDate firstBillDate, LocalDate endDate, int dueDays, boolean autoFinalize) {
+            this(customerId, fundCode, orgUnitId, particulars, narrative, lines, frequency, firstBillDate, endDate, dueDays, autoFinalize, null, null);
+        }
     }
 
     record RecurringView(UUID id, String customerNo, String customerName, String fundCode, String orgUnitCode, String particulars, String frequency,
-            LocalDate nextBillDate, LocalDate endDate, int dueDays, boolean autoFinalize, String status, int billsRaised, BigDecimal amountPerBill) {
+            LocalDate nextBillDate, LocalDate endDate, int dueDays, boolean autoFinalize, String status, int billsRaised, BigDecimal amountPerBill,
+            String narrative, String collectionInstructions, List<BillService.LineInput> lines, String contentTemplateName, int changes) {
     }
 
     record Generated(int raised, int finalized, List<String> billNos, List<String> problems) {
     }
 
     @Transactional
-    public RecurringView createRecurring(RecurringInput in) {
+    public RecurringView createRecurring(RecurringInput given) {
         access.require(Bill.CREATE);
+        var template = given.contentTemplateId() == null ? null : templates.active(given.contentTemplateId());
+        var in = template == null ? given : fromTemplate(given, template);
         var freq = in.frequency() == null ? "" : in.frequency().trim().toUpperCase(Locale.ROOT);
         if (!Set.of("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL").contains(freq)) {
             throw new Errors.RuleViolation("INVALID_FREQUENCY", "Bill MONTHLY, QUARTERLY, SEMI_ANNUAL or ANNUAL");
@@ -166,9 +184,8 @@ class BillingStatements {
         if (in.dueDays() < 0 || in.dueDays() > 365) {
             throw new Errors.RuleViolation("INVALID_DUE_DAYS", "Bills fall due 0 to 365 days after their date");
         }
-        if (in.narrative() != null && in.narrative().length() > 4000) {
-            throw new Errors.RuleViolation("TOO_LONG", "The narrative is up to 4,000 characters");
-        }
+        var narrative = BillService.checkedText(in.narrative(), BillService.NARRATIVE_MAX, "narrative");
+        var instructions = BillService.checkedText(in.collectionInstructions(), BillService.INSTRUCTIONS_MAX, "collection instructions");
         // the lines and header must make a valid bill
         var sample = bills.check(new BillService.BillInput(in.customerId(), in.fundCode(), in.orgUnitId(), in.firstBillDate(),
                 in.firstBillDate().plusDays(in.dueDays()), in.particulars(), in.lines()));
@@ -177,30 +194,64 @@ class BillingStatements {
         var id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO bill.recurring_bill (public_id, customer_id, fund_code, org_unit_id, particulars, narrative, lines_json, frequency, next_bill_date,
-                    end_date, due_days, auto_finalize, status, bills_raised, owner_id, created_at, row_version)
-                VALUES (:id, :c, :f, :u, :p, :n, :lines, :freq, :next, :end, :due, :auto, 'ACTIVE', 0, :owner, :at, 0)""").param("id", id)
+                    end_date, due_days, auto_finalize, status, bills_raised, owner_id, created_at, row_version, collection_instructions, content_template_id)
+                VALUES (:id, :c, :f, :u, :p, :n, :lines, :freq, :next, :end, :due, :auto, 'ACTIVE', 0, :owner, :at, 0, :ci, :tpl)""").param("id", id)
                 .param("c", customer.getId()).param("f", in.fundCode().trim().toUpperCase(Locale.ROOT)).param("u", unit.id()).param("p", in.particulars().trim())
-                .param("n", blank(in.narrative())).param("lines", write(in.lines())).param("freq", freq).param("next", in.firstBillDate())
+                .param("n", narrative).param("lines", write(in.lines())).param("freq", freq).param("next", in.firstBillDate())
                 .param("end", in.endDate()).param("due", in.dueDays()).param("auto", in.autoFinalize()).param("owner", currentUser.requireId())
-                .param("at", LocalDateTime.ofInstant(clock.now(), ZoneOffset.UTC)).update();
+                .param("at", LocalDateTime.ofInstant(clock.now(), ZoneOffset.UTC)).param("ci", instructions)
+                .param("tpl", template == null ? null : template.id()).update();
         audit.record(AuditEntry.of(Bill.MODULE, "recurring", "RECURRING_BILL_CREATED").object("RecurringBill", id)
                 .after(Map.of("customer", customer.getCustomerNo(), "frequency", freq, "amount", sample.toPlainString())).build());
         return recurring(id);
     }
 
+    /** The schedule's content from its saved template where the input leaves it out (TOR 16.1). */
+    private RecurringInput fromTemplate(RecurringInput in, BillContentTemplates.Stored t) {
+        var customer = in.customerId() != null ? in.customerId()
+                : t.customerId() == null ? null : customers.findById(t.customerId()).map(Customer::getPublicId).orElse(null);
+        var unit = in.orgUnitId() != null ? in.orgUnitId() : t.orgUnitId() == null ? null : org.unit(t.orgUnitId()).map(OrgDirectory.UnitRef::publicId).orElse(null);
+        return new RecurringInput(customer, blank(in.fundCode()) != null ? in.fundCode() : t.fundCode(), unit,
+                blank(in.particulars()) != null ? in.particulars() : t.particulars(), in.narrative() != null ? in.narrative() : t.narrative(),
+                in.lines() != null && !in.lines().isEmpty() ? in.lines() : t.lines(), in.frequency(), in.firstBillDate(), in.endDate(), in.dueDays(),
+                in.autoFinalize(), in.collectionInstructions() != null ? in.collectionInstructions() : t.instructions(), in.contentTemplateId());
+    }
+
     @Transactional
     public RecurringView setRecurringStatus(UUID id, String status) {
+        return setRecurringStatus(id, status, null);
+    }
+
+    /** Pauses, resumes or ends a schedule; the change is kept with its reason in the schedule's history (TOR 16.1). */
+    @Transactional
+    public RecurringView setRecurringStatus(UUID id, String status, String reason) {
         access.require(Bill.CREATE);
         var s = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
         if (!Set.of("ACTIVE", "PAUSED", "ENDED").contains(s)) {
             throw new Errors.RuleViolation("INVALID_STATUS", "ACTIVE, PAUSED or ENDED");
         }
-        var n = jdbc.sql("UPDATE bill.recurring_bill SET status = :s, row_version = row_version + 1 WHERE public_id = :id AND status <> 'ENDED'")
-                .param("s", s).param("id", id).update();
+        var before = jdbc.sql("SELECT id, status FROM bill.recurring_bill WITH (UPDLOCK, ROWLOCK) WHERE public_id = :id").param("id", id)
+                .query((rs, k) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional().orElseThrow(() -> new Errors.NotFound("Recurring bill"));
+        var n = jdbc.sql("""
+                UPDATE bill.recurring_bill SET status = :s, updated_by = :by, updated_at = :at, row_version = row_version + 1
+                WHERE public_id = :id AND status <> 'ENDED'""").param("s", s).param("by", currentUser.requireId())
+                .param("at", LocalDateTime.ofInstant(clock.now(), ZoneOffset.UTC)).param("id", id).update();
         if (n != 1) {
             throw new Errors.Conflict("RECURRING_ENDED", "The schedule has ended");
         }
-        audit.record(AuditEntry.of(Bill.MODULE, "recurring", "RECURRING_BILL_" + s).object("RecurringBill", id).build());
+        if (!s.equals(before[1])) {
+            var why = blank(reason) != null ? cut(reason.trim(), 1000) : switch (s) {
+                case "PAUSED" -> "Paused";
+                case "ACTIVE" -> "Resumed";
+                default -> "Ended";
+            };
+            jdbc.sql("""
+                    INSERT INTO bill.recurring_change (recurring_id, changed_by, changed_at, reason, before_json, after_json)
+                    VALUES (:r, :by, :at, :why, :b, :a)""").param("r", before[0]).param("by", currentUser.requireId())
+                    .param("at", LocalDateTime.ofInstant(clock.now(), ZoneOffset.UTC)).param("why", why)
+                    .param("b", "{\"status\":\"" + before[1] + "\"}").param("a", "{\"status\":\"" + s + "\"}").update();
+        }
+        audit.record(AuditEntry.of(Bill.MODULE, "recurring", "RECURRING_BILL_" + s).object("RecurringBill", id).reason(blank(reason)).build());
         return recurring(id);
     }
 
@@ -229,11 +280,14 @@ class BillingStatements {
             for (int k = 0; k < 24; k++) {
                 var r = jdbc.sql("""
                         SELECT r.customer_id, c.public_id, r.fund_code, r.org_unit_id, r.particulars, r.narrative, r.lines_json, r.frequency, r.next_bill_date,
-                            r.end_date, r.due_days, r.auto_finalize, r.status
-                        FROM bill.recurring_bill r JOIN bill.customer c ON c.id = r.customer_id WHERE r.id = :id""").param("id", d[0])
+                            r.end_date, r.due_days, r.auto_finalize, r.status, r.collection_instructions, t.public_id
+                        FROM bill.recurring_bill r JOIN bill.customer c ON c.id = r.customer_id
+                            LEFT JOIN bill.content_template t ON t.id = r.content_template_id AND t.status = 'ACTIVE'
+                        WHERE r.id = :id""").param("id", d[0])
                         .query((rs, n) -> new Object[] {rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getLong(4), rs.getString(5),
                                 rs.getString(6), rs.getString(7), rs.getString(8), rs.getObject(9, LocalDate.class), rs.getObject(10, LocalDate.class),
-                                rs.getInt(11), rs.getBoolean(12), rs.getString(13)}).single();
+                                rs.getInt(11), rs.getBoolean(12), rs.getString(13), rs.getString(14),
+                                rs.getString(15) == null ? null : UUID.fromString(rs.getString(15))}).single();
                 var date = (LocalDate) r[8];
                 var end = (LocalDate) r[9];
                 if (!"ACTIVE".equals(r[12]) || date.isAfter(asOf)) {
@@ -249,7 +303,8 @@ class BillingStatements {
                         var unit = org.unit((Long) r[3]).orElseThrow().publicId();
                         var period = date.getYear() + "-" + String.format("%02d", date.getMonthValue());
                         var draft = bills.draftLinked(new BillService.BillInput((UUID) r[1], (String) r[2], unit, date, date.plusDays((int) r[10]),
-                                cut(r[4] + " (" + period + ")", 1000), read((String) r[6])), (String) r[5], null, null, (Long) d[0]);
+                                cut(r[4] + " (" + period + ")", 1000), read((String) r[6]), null, null, null, null, (String) r[13], (UUID) r[14]),
+                                (String) r[5], null, null, (Long) d[0]);
                         String number = null;
                         if ((boolean) r[11]) {
                             number = bills.finalizeBill(draft.id()).billNo();
@@ -283,14 +338,20 @@ class BillingStatements {
         };
     }
 
-    private RecurringView recurring(UUID id) {
+    RecurringView recurring(UUID id) {
         return jdbc.sql("""
                 SELECT c.customer_no, c.name, r.fund_code, r.org_unit_id, r.particulars, r.frequency, r.next_bill_date, r.end_date, r.due_days, r.auto_finalize,
-                    r.status, r.bills_raised, r.lines_json
-                FROM bill.recurring_bill r JOIN bill.customer c ON c.id = r.customer_id WHERE r.public_id = :id""").param("id", id)
-                .query((rs, n) -> new RecurringView(id, rs.getString(1), rs.getString(2), rs.getString(3), org.unit(rs.getLong(4)).map(OrgDirectory.UnitRef::code)
-                        .orElse(null), rs.getString(5), rs.getString(6), rs.getObject(7, LocalDate.class), rs.getObject(8, LocalDate.class), rs.getInt(9),
-                        rs.getBoolean(10), rs.getString(11), rs.getInt(12), gross(read(rs.getString(13))))).single();
+                    r.status, r.bills_raised, r.lines_json, r.narrative, r.collection_instructions, t.name,
+                    (SELECT COUNT(*) FROM bill.recurring_change x WHERE x.recurring_id = r.id)
+                FROM bill.recurring_bill r JOIN bill.customer c ON c.id = r.customer_id LEFT JOIN bill.content_template t ON t.id = r.content_template_id
+                WHERE r.public_id = :id""").param("id", id)
+                .query((rs, n) -> {
+                    var lines = read(rs.getString(13));
+                    return new RecurringView(id, rs.getString(1), rs.getString(2), rs.getString(3), org.unit(rs.getLong(4)).map(OrgDirectory.UnitRef::code)
+                            .orElse(null), rs.getString(5), rs.getString(6), rs.getObject(7, LocalDate.class), rs.getObject(8, LocalDate.class), rs.getInt(9),
+                            rs.getBoolean(10), rs.getString(11), rs.getInt(12), gross(lines), rs.getString(14), rs.getString(15), lines, rs.getString(16),
+                            rs.getInt(17));
+                }).optional().orElseThrow(() -> new Errors.NotFound("Recurring bill"));
     }
 
     private static BigDecimal gross(List<BillService.LineInput> lines) {
@@ -300,15 +361,55 @@ class BillingStatements {
 
     // --- penalties on late payment ---
 
-    record PenaltyRule(BigDecimal ratePerMonth, Integer graceDays, String revenueCode) {
+    /**
+     * A fee billed with a late-payment penalty (TOR 16.1), e.g. a collection or returned-check charge: a fixed amount, or a
+     * rate of the unpaid principal.
+     */
+    record PenaltyFee(String code, String name, String revenueCode, BigDecimal amount, BigDecimal rate) {
+    }
+
+    /**
+     * The approved {@code bill.late-payment-penalty}; {@code fees} is optional (rules approved before fees existed read as
+     * none). Penalties already billed are the penalty lines (not the fees) of the bill's earlier penalty bills.
+     */
+    record PenaltyRule(BigDecimal ratePerMonth, Integer graceDays, String revenueCode, List<PenaltyFee> fees) {
+    }
+
+    /** A fee of the rule and its computed amount on one overdue bill. */
+    record FeeProposal(String code, String name, BigDecimal computed, String basis) {
     }
 
     record PenaltyProposal(UUID billId, String billNo, String customerNo, String customerName, LocalDate dueDate, long daysLate, long monthsLate,
-            BigDecimal unpaidPrincipal, BigDecimal alreadyBilled, BigDecimal computed) {
+            BigDecimal unpaidPrincipal, BigDecimal alreadyBilled, BigDecimal computed, String customerType, List<FeeProposal> fees) {
+    }
+
+    /** A fee the officer chose to bill; no amount bills the computed one. */
+    record PenaltyChargeInput(String code, BigDecimal amount) {
+    }
+
+    /**
+     * @param amount the penalty; none bills the computed amount, 0 waives it (with a reason, approved)
+     * @param fees   the fees of the rule to bill with it, each at its computed amount or another one (with a reason, approved)
+     */
+    record PenaltyBillInput(BigDecimal amount, String reason, LocalDate dueDate, List<PenaltyChargeInput> fees) {
     }
 
     @Transactional(readOnly = true)
     public List<PenaltyProposal> assessPenalties(LocalDate asOf) {
+        return assess(asOf, -1L);
+    }
+
+    /** The penalty to resubmit a penalty bill with (CL-114): as assessed today, without the draft it replaces. */
+    @Transactional(readOnly = true)
+    public PenaltyProposal resubmitProposal(UUID draftBillId) {
+        access.require(Bill.READ);
+        var adj = adjustments.forBill(draftBillId);
+        var draft = bills.entity(draftBillId).orElseThrow();
+        return assess(null, draft.getId()).stream().filter(p -> p.billId().equals(adj.ofBillId())).findFirst()
+                .orElseThrow(() -> new Errors.RuleViolation("NOT_OVERDUE", "The bill is no longer overdue beyond the grace period, or has no unpaid principal"));
+    }
+
+    private List<PenaltyProposal> assess(LocalDate asOf, long excludedBillId) {
         access.require(Bill.READ);
         var date = asOf == null ? clock.today() : asOf;
         var rule = rule(date);
@@ -316,10 +417,12 @@ class BillingStatements {
         return jdbc.sql("""
                 SELECT b.public_id, b.bill_no, c.customer_no, c.name, b.due_date,
                     (SELECT COALESCE(SUM(l.total - l.paid), 0) FROM bill.billing_line l WHERE l.bill_id = b.id AND l.component = 'PRINCIPAL'),
-                    (SELECT COALESCE(SUM(p.total), 0) FROM bill.billing_statement p WHERE p.penalty_of_bill_id = b.id AND p.status <> 'CANCELLED')
+                    (SELECT COALESCE(SUM(l.total), 0) FROM bill.billing_statement p JOIN bill.billing_line l ON l.bill_id = p.id
+                     WHERE p.penalty_of_bill_id = b.id AND p.status <> 'CANCELLED' AND p.id <> :excluded AND l.charge_code = 'PENALTY'),
+                    c.customer_type
                 FROM bill.billing_statement b JOIN bill.customer c ON c.id = b.customer_id
                 WHERE b.status IN ('FINALIZED', 'SENT', 'PARTIALLY_PAID') AND b.penalty_of_bill_id IS NULL AND DATEADD(DAY, :grace, b.due_date) < :d
-                ORDER BY b.due_date, b.bill_no""").param("grace", grace).param("d", date).query((rs, n) -> {
+                ORDER BY b.due_date, b.bill_no""").param("grace", grace).param("d", date).param("excluded", excludedBillId).query((rs, n) -> {
                     var due = rs.getObject(5, LocalDate.class);
                     var days = ChronoUnit.DAYS.between(due, date);
                     var months = (days + 29) / 30;
@@ -328,38 +431,123 @@ class BillingStatements {
                     var computed = unpaid.multiply(rule.ratePerMonth()).multiply(BigDecimal.valueOf(months)).setScale(2, RoundingMode.HALF_UP).subtract(billed)
                             .max(BigDecimal.ZERO.setScale(2));
                     return new PenaltyProposal(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getString(3), rs.getString(4), due, days, months, unpaid,
-                            billed, computed);
+                            billed, computed, rs.getString(8), rule.fees().stream().map(f -> fee(f, unpaid)).toList());
                 }).list().stream().filter(p -> p.unpaidPrincipal().signum() > 0).toList();
+    }
+
+    private static FeeProposal fee(PenaltyFee f, BigDecimal unpaid) {
+        return f.amount() != null ? new FeeProposal(f.code(), f.name(), f.amount().setScale(2, RoundingMode.HALF_UP), "fixed")
+                : new FeeProposal(f.code(), f.name(), unpaid.multiply(f.rate()).setScale(2, RoundingMode.HALF_UP),
+                        f.rate().multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString() + "% of the unpaid principal");
     }
 
     /** Raises a penalty bill on an overdue bill, for the computed amount or one the officer sets with a reason (TOR 16.1). */
     @Transactional
     public BillService.BillView penaltyBill(UUID billId, BigDecimal amount, String reason, LocalDate dueDate) {
+        return penaltyBill(billId, new PenaltyBillInput(amount, reason, dueDate, List.of()));
+    }
+
+    /**
+     * Raises a penalty bill on an overdue bill with the fees chosen (TOR 16.1). Each charge is billed at its computed
+     * amount or at one the officer sets; if any differs, the reason is required and the bill waits for the adjustment's
+     * approval by another person (workflow BILL_CHARGE_ADJUST) before it can be finalized.
+     */
+    @Transactional
+    public BillService.BillView penaltyBill(UUID billId, PenaltyBillInput in) {
         access.require(Bill.CREATE);
         var date = clock.today();
         var proposal = assessPenalties(date).stream().filter(p -> p.billId().equals(billId)).findFirst()
                 .orElseThrow(() -> new Errors.RuleViolation("NOT_OVERDUE", "The bill is not overdue beyond the grace period, or has no unpaid principal"));
         var rule = rule(date);
-        var value = amount == null ? proposal.computed() : amount;
-        if (value.signum() <= 0 || value.stripTrailingZeros().scale() > 2) {
-            throw new Errors.RuleViolation("INVALID_AMOUNT", "The penalty is a positive amount in centavos");
+        var reason = blank(in.reason());
+        var charges = new ArrayList<Map<String, Object>>();
+        var lines = new ArrayList<BillService.LineInput>();
+        var penalty = in.amount() == null ? proposal.computed() : in.amount();
+        var text = "Penalty on bill " + proposal.billNo() + ", " + proposal.monthsLate() + " month(s) late";
+        charge(charges, lines, "PENALTY", "Late-payment penalty", rule.revenueCode(), proposal.computed(), penalty, text);
+        var seen = new java.util.HashSet<String>();
+        for (var c : in.fees() == null ? List.<PenaltyChargeInput>of() : in.fees()) {
+            var code = c.code() == null ? "" : c.code().trim().toUpperCase(Locale.ROOT);
+            var f = rule.fees().stream().filter(x -> x.code().equals(code)).findFirst()
+                    .orElseThrow(() -> new Errors.RuleViolation("UNKNOWN_FEE", "Choose a fee of the approved " + PENALTY_KEY));
+            if (!seen.add(code)) {
+                throw new Errors.RuleViolation("DUPLICATE_FEE", f.name() + " is billed once");
+            }
+            var computed = fee(f, proposal.unpaidPrincipal()).computed();
+            charge(charges, lines, f.code(), f.name(), f.revenueCode(), computed, c.amount() == null ? computed : c.amount(),
+                    f.name() + " on bill " + proposal.billNo());
         }
-        if (value.compareTo(proposal.computed()) != 0 && blank(reason) == null) {
-            throw new Errors.RuleViolation("REASON_REQUIRED", "Say why the penalty differs from the computed " + proposal.computed().toPlainString());
+        var computedTotal = charges.stream().map(m -> (BigDecimal) m.get("computed")).reduce(BigDecimal.ZERO, BigDecimal::add);
+        var proposedTotal = charges.stream().map(m -> (BigDecimal) m.get("proposed")).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (proposedTotal.signum() <= 0) {
+            throw new Errors.RuleViolation("INVALID_AMOUNT", "The penalty and fees come to nothing; there is no bill to raise");
+        }
+        var adjusted = charges.stream().anyMatch(m -> ((BigDecimal) m.get("computed")).compareTo((BigDecimal) m.get("proposed")) != 0);
+        if (adjusted && reason == null) {
+            throw new Errors.RuleViolation("REASON_REQUIRED", "Say why the charges differ from the computed " + computedTotal.toPlainString()
+                    + "; another person approves the adjustment before the bill is finalized");
         }
         var original = bills.entity(billId).orElseThrow();
         var customer = customers.findById(original.getCustomerId()).orElseThrow();
         var unit = org.unit(original.getOrgUnitId()).orElseThrow().publicId();
-        var text = "Penalty on bill " + proposal.billNo() + ", " + proposal.monthsLate() + " month(s) late";
-        var narrative = text + " (unpaid principal " + proposal.unpaidPrincipal().toPlainString() + " at " + rule.ratePerMonth().toPlainString()
-                + " a month, computed " + proposal.computed().toPlainString() + ")" + (blank(reason) == null ? "" : ". " + reason.trim());
-        var due = dueDate == null ? date.plusDays(15) : dueDate;
-        var view = bills.draftLinked(new BillService.BillInput(customer.getPublicId(), original.getFundCode(), unit, date, due, text,
-                List.of(new BillService.LineInput("ITEM", "PENALTY", rule.revenueCode(), text, BigDecimal.ONE, value, BigDecimal.ZERO, null))),
-                cut(narrative, 4000), null, original.getId(), null);
+        var narrative = new StringBuilder(text + " (unpaid principal " + proposal.unpaidPrincipal().toPlainString() + " at "
+                + rule.ratePerMonth().toPlainString() + " a month, computed " + proposal.computed().toPlainString() + ")");
+        for (var m : charges.subList(1, charges.size())) {
+            narrative.append("; ").append(m.get("name")).append(" ").append(((BigDecimal) m.get("proposed")).toPlainString());
+        }
+        if (reason != null) {
+            narrative.append(". ").append(reason);
+        }
+        var due = in.dueDate() == null ? date.plusDays(15) : in.dueDate();
+        var particulars = charges.size() > 1 ? "Penalty and fees on bill " + proposal.billNo() : text;
+        var view = bills.draftLinked(new BillService.BillInput(customer.getPublicId(), original.getFundCode(), unit, date, due, particulars, lines),
+                cut(narrative.toString(), BillService.NARRATIVE_MAX), null, original.getId(), null);
+        // each line keeps the charge it bills, so later penalties count only the penalty lines (not the fees)
+        var billed = charges.stream().filter(m -> ((BigDecimal) m.get("proposed")).signum() > 0).map(m -> (String) m.get("code")).toList();
+        for (int i = 0; i < billed.size(); i++) {
+            jdbc.sql("UPDATE bill.billing_line SET charge_code = :c WHERE line_no = :n AND bill_id = (SELECT id FROM bill.billing_statement WHERE public_id = :b)")
+                    .param("c", billed.get(i)).param("n", i + 1).param("b", view.id()).update();
+        }
+        if (adjusted) {
+            adjustments.request(view.id(), original, computedTotal, proposedTotal, charges, reason);
+        }
         audit.record(AuditEntry.of(Bill.MODULE, "penalties", "PENALTY_BILLED").object("BillingStatement", proposal.billNo()).reason(reason)
-                .after(Map.of("computed", proposal.computed().toPlainString(), "billed", value.toPlainString())).build());
-        return view;
+                .after(Map.of("computed", computedTotal.toPlainString(), "billed", proposedTotal.toPlainString(), "charges", charges.size(),
+                        "adjustment", adjusted ? "PENDING" : "none")).build());
+        return adjusted ? bills.get(view.id()) : view;
+    }
+
+    /**
+     * Resubmits a penalty bill whose adjustment was rejected or withdrawn (CL-114): its draft is cancelled and a new
+     * penalty bill is raised on the same overdue bill with the charges given now, linked to the old adjustment. Amounts
+     * that again differ from the computed ones go to approval again.
+     */
+    @Transactional
+    public BillService.BillView resubmitPenalty(UUID draftBillId, PenaltyBillInput in) {
+        access.require(Bill.CREATE);
+        var adj = adjustments.forResubmit(draftBillId);
+        bills.cancelDraft(draftBillId, "Replaced by a resubmitted penalty bill");
+        var view = penaltyBill(adj.ofBillId(), in);
+        adjustments.resubmitted(adj.id(), view.id(), blank(in.reason()));
+        return bills.get(view.id());
+    }
+
+    private static void charge(List<Map<String, Object>> charges, List<BillService.LineInput> lines, String code, String name, String revenueCode,
+            BigDecimal computed, BigDecimal proposed, String description) {
+        if (proposed.signum() < 0 || proposed.stripTrailingZeros().scale() > 2) {
+            throw new Errors.RuleViolation("INVALID_AMOUNT", name + ": an amount of zero or more, in centavos");
+        }
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", code);
+        m.put("name", name);
+        m.put("revenueCode", revenueCode);
+        m.put("computed", computed.setScale(2, RoundingMode.HALF_UP));
+        m.put("proposed", proposed.setScale(2, RoundingMode.HALF_UP));
+        charges.add(m);
+        if (proposed.signum() > 0) {
+            lines.add(new BillService.LineInput("ITEM", "PENALTY", revenueCode, description, BigDecimal.ONE, proposed.setScale(2, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO, null));
+        }
     }
 
     private PenaltyRule rule(LocalDate date) {
@@ -372,9 +560,9 @@ class BillingStatements {
         try {
             r = json.readValue(value, PenaltyRule.class);
         } catch (Exception e) {
-            throw new IllegalArgumentException("Give a JSON object {\"ratePerMonth\", \"graceDays\", \"revenueCode\"}");
+            throw new IllegalArgumentException("Give a JSON object {\"ratePerMonth\", \"graceDays\", \"revenueCode\", \"fees\" (optional)}");
         }
-        if (r.ratePerMonth() == null || r.ratePerMonth().signum() <= 0 || r.ratePerMonth().compareTo(BigDecimal.ONE) >= 0) {
+        if (r == null || r.ratePerMonth() == null || r.ratePerMonth().signum() <= 0 || r.ratePerMonth().compareTo(BigDecimal.ONE) >= 0) {
             throw new IllegalArgumentException("ratePerMonth is a fraction above 0 and below 1 (e.g. 0.02 for two percent a month)");
         }
         if (r.graceDays() != null && (r.graceDays() < 0 || r.graceDays() > 365)) {
@@ -383,7 +571,34 @@ class BillingStatements {
         if (r.revenueCode() == null || r.revenueCode().isBlank()) {
             throw new IllegalArgumentException("revenueCode is the BILLING/REVENUE subtype penalties are credited to");
         }
-        return new PenaltyRule(r.ratePerMonth(), r.graceDays(), r.revenueCode().trim().toUpperCase(Locale.ROOT));
+        var fees = new ArrayList<PenaltyFee>();
+        var codes = new java.util.HashSet<String>();
+        for (var f : r.fees() == null ? List.<PenaltyFee>of() : r.fees()) {
+            var code = f == null || f.code() == null ? "" : f.code().trim().toUpperCase(Locale.ROOT);
+            if (!code.matches("^[A-Z0-9][A-Z0-9_-]{0,29}$") || code.equals("PENALTY")) {
+                throw new IllegalArgumentException("Each fee has a code of up to 30 letters, digits, '_' or '-' (not PENALTY)");
+            }
+            if (!codes.add(code)) {
+                throw new IllegalArgumentException("Fee " + code + " is listed twice");
+            }
+            if (f.name() == null || f.name().isBlank() || f.name().length() > 200) {
+                throw new IllegalArgumentException("Fee " + code + ": a name of up to 200 characters");
+            }
+            if (f.revenueCode() == null || f.revenueCode().isBlank()) {
+                throw new IllegalArgumentException("Fee " + code + ": revenueCode is the BILLING/REVENUE subtype it is credited to");
+            }
+            if ((f.amount() == null) == (f.rate() == null)) {
+                throw new IllegalArgumentException("Fee " + code + ": give either a fixed amount or a rate of the unpaid principal");
+            }
+            if (f.amount() != null && (f.amount().signum() <= 0 || f.amount().stripTrailingZeros().scale() > 2)) {
+                throw new IllegalArgumentException("Fee " + code + ": the amount is positive, in centavos");
+            }
+            if (f.rate() != null && (f.rate().signum() <= 0 || f.rate().compareTo(BigDecimal.ONE) >= 0)) {
+                throw new IllegalArgumentException("Fee " + code + ": the rate is a fraction above 0 and below 1");
+            }
+            fees.add(new PenaltyFee(code, f.name().trim(), f.revenueCode().trim().toUpperCase(Locale.ROOT), f.amount(), f.rate()));
+        }
+        return new PenaltyRule(r.ratePerMonth(), r.graceDays(), r.revenueCode().trim().toUpperCase(Locale.ROOT), List.copyOf(fees));
     }
 
     // --- corrections ---
@@ -442,99 +657,27 @@ class BillingStatements {
                 x.getPublicId().equals(billId) ? "THIS" : x.getId() < start.getId() ? "REPLACED" : "REPLACEMENT", x.getCancelReason())).toList();
     }
 
-    // --- statements of account ---
+    // --- statements of account (TOR 16.2, 16.3): worked out by AccountStatements ---
 
     record StatementQuery(UUID customerId, String customerFrom, String customerTo, UUID orgUnitId, boolean delinquentOnly, Integer minDaysOverdue,
             LocalDate asOf, boolean consolidated) {
     }
 
-    record OpenBill(String billNo, String account, LocalDate billDate, LocalDate dueDate, String particulars, BigDecimal total, BigDecimal paid,
-            BigDecimal balance, long daysOverdue) {
+    private AccountStatements accountStatements;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setAccountStatements(AccountStatements accountStatements) {
+        this.accountStatements = accountStatements;
     }
 
-    record PaymentLine(LocalDate date, String method, String reference, BigDecimal amount, String account) {
+    /** The statements of account for a query of the earlier form (the as-of month as the period; {@code orgUnitId}: the billing office). */
+    public List<AccountStatements.Statement> statements(StatementQuery q) {
+        return accountStatements.statements(AccountStatements.Query.of(q));
     }
 
-    record AccountTotal(String customerNo, String name, BigDecimal balance) {
-    }
-
-    record Statement(String customerNo, String customerName, String customerType, String address, String tin, LocalDate asOf, List<OpenBill> openBills,
-            List<PaymentLine> recentPayments, List<AccountTotal> accounts, BigDecimal balance, BigDecimal overdue, BigDecimal current, long maxDaysOverdue) {
-    }
-
-    @Transactional(readOnly = true)
-    public List<Statement> statements(StatementQuery q) {
-        access.require(Bill.READ);
-        var date = q.asOf() == null ? clock.today() : q.asOf();
-        var min = q.minDaysOverdue() == null ? 1 : Math.max(1, q.minDaysOverdue());
-        // the customers to state: one (with its accounts when consolidated), a range of numbers, or those billed by an office
-        var where = new ArrayList<String>();
-        var params = new LinkedHashMap<String, Object>();
-        if (q.customerId() != null) {
-            var c = customers.findByPublicId(q.customerId()).orElseThrow(() -> new Errors.NotFound("Customer"));
-            where.add("c.id = :c");
-            params.put("c", c.getId());
-        }
-        if (q.customerFrom() != null && !q.customerFrom().isBlank()) {
-            where.add("c.customer_no >= :from");
-            params.put("from", q.customerFrom().trim().toUpperCase(Locale.ROOT));
-        }
-        if (q.customerTo() != null && !q.customerTo().isBlank()) {
-            where.add("c.customer_no <= :to");
-            params.put("to", q.customerTo().trim().toUpperCase(Locale.ROOT));
-        }
-        if (q.orgUnitId() != null) {
-            var unit = org.unitOn(q.orgUnitId(), date).orElseThrow(() -> new Errors.NotFound("Office"));
-            where.add("EXISTS (SELECT 1 FROM bill.billing_statement b WHERE b.customer_id = c.id AND b.org_unit_id = :unit)");
-            params.put("unit", unit.id());
-        }
-        if (q.consolidated()) {
-            where.add("c.parent_id IS NULL");
-        }
-        var targets = jdbc.sql("SELECT c.id FROM bill.customer c" + (where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where)) + " ORDER BY c.customer_no")
-                .params(params).query(Long.class).list();
-        var out = new ArrayList<Statement>();
-        for (var id : targets) {
-            var c = customers.findById(id).orElseThrow();
-            var members = new ArrayList<Customer>();
-            members.add(c);
-            if (q.consolidated()) {
-                jdbc.sql("SELECT id FROM bill.customer WHERE parent_id = :p ORDER BY customer_no").param("p", id).query(Long.class).list()
-                        .forEach(m -> members.add(customers.findById(m).orElseThrow()));
-            }
-            var ids = members.stream().map(Customer::getId).toList();
-            var names = new LinkedHashMap<Long, String>();
-            members.forEach(m -> names.put(m.getId(), m.getCustomerNo()));
-            var open = jdbc.sql("""
-                    SELECT b.bill_no, b.customer_id, b.bill_date, b.due_date, b.particulars, b.total, b.paid
-                    FROM bill.billing_statement b WHERE b.customer_id IN (:ids) AND b.status IN ('FINALIZED', 'SENT', 'PARTIALLY_PAID') AND b.bill_date <= :d
-                      AND (:unit IS NULL OR b.org_unit_id = :unit)
-                    ORDER BY b.due_date, b.bill_no""").param("ids", ids).param("d", date).param("unit", params.get("unit"))
-                    .query((rs, n) -> {
-                        var due = rs.getObject(4, LocalDate.class);
-                        var total = rs.getBigDecimal(6).setScale(2);
-                        var paid = rs.getBigDecimal(7).setScale(2);
-                        return new OpenBill(rs.getString(1), names.get(rs.getLong(2)), rs.getObject(3, LocalDate.class), due, rs.getString(5), total, paid,
-                                total.subtract(paid), Math.max(0, ChronoUnit.DAYS.between(due, date)));
-                    }).list();
-            var overdue = open.stream().filter(b -> b.daysOverdue() >= min).map(OpenBill::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
-            if (q.delinquentOnly() && overdue.signum() == 0) {
-                continue;
-            }
-            var payments = jdbc.sql("""
-                    SELECT p.payment_date, p.method, p.reference_no, p.amount, p.customer_id FROM bill.payment p
-                    WHERE p.customer_id IN (:ids) AND p.status = 'RECORDED' AND p.payment_date BETWEEN :from AND :d ORDER BY p.payment_date, p.id""")
-                    .param("ids", ids).param("from", date.minusDays(90)).param("d", date)
-                    .query((rs, n) -> new PaymentLine(rs.getObject(1, LocalDate.class), rs.getString(2), rs.getString(3), rs.getBigDecimal(4).setScale(2),
-                            names.get(rs.getLong(5)))).list();
-            var balance = open.stream().map(OpenBill::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
-            var accounts = members.size() == 1 ? List.<AccountTotal>of() : members.stream().map(m -> new AccountTotal(m.getCustomerNo(), m.getName(),
-                    open.stream().filter(b -> b.account().equals(m.getCustomerNo())).map(OpenBill::balance).reduce(BigDecimal.ZERO, BigDecimal::add))).toList();
-            out.add(new Statement(c.getCustomerNo(), c.getName(), c.getCustomerType(), c.getAddress(), c.getTin(), date, open, payments, accounts, balance,
-                    overdue, balance.subtract(overdue), open.stream().mapToLong(OpenBill::daysOverdue).max().orElse(0)));
-        }
-        out.sort(Comparator.comparing(Statement::customerNo));
-        return out;
+    /** The statements of account with a period, a department and the other filters. */
+    public List<AccountStatements.Statement> statements(AccountStatements.Query q) {
+        return accountStatements.statements(q);
     }
 
     // --- helpers ---

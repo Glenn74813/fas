@@ -14,4 +14,9 @@ public interface NotificationApi {
     }
 
     void notify(Notice notice);
+
+    /** As {@link #notify(Notice)}, charging any SMS to {@code orgUnitId}, the office the notice concerns (SMS usage by department, TOR 8.2). */
+    default void notify(Notice notice, Long orgUnitId) {
+        notify(notice);
+    }
 }

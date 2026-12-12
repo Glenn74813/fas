@@ -1,5 +1,8 @@
 package ph.gov.pcso.fas.accountspayable.internal;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -83,11 +86,19 @@ class VoucherService implements DisbursementApi {
     private final ClaimTypes claimTypes;
     private final ph.gov.pcso.fas.documents.SupportingDocumentsApi supporting;
 
-    VoucherService(DisbursementVoucherRepository vouchers, SupplierInvoiceRepository invoices, SupplierDirectory suppliers, ChartApi chart, OrgDirectory org,
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
+    private final ph.gov.pcso.fas.accounting.ForeignExchangeApi fx;
+    private final TaxExemptionService exemptions;
+
+    VoucherService(ph.gov.pcso.fas.accounting.ForeignExchangeApi fx, DisbursementVoucherRepository vouchers, SupplierInvoiceRepository invoices, SupplierDirectory suppliers, ChartApi chart, OrgDirectory org,
             BudgetApi budget, PostingApi posting, AccountDetermination rules, NumberingApi numbering, ConfigLookup config,
             WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
             ObjectMapper json, org.springframework.context.ApplicationEventPublisher events, DataValidation validation, ClaimTypes claimTypes,
-            ph.gov.pcso.fas.documents.SupportingDocumentsApi supporting) {
+            ph.gov.pcso.fas.documents.SupportingDocumentsApi supporting, ph.gov.pcso.fas.organization.ReportingDimensions dimensions,
+            TaxExemptionService exemptions) {
+        this.exemptions = exemptions;
+        this.fx = fx;
+        this.dimensions = dimensions;
         this.claimTypes = claimTypes;
         this.supporting = supporting;
         this.events = events;
@@ -116,8 +127,23 @@ class VoucherService implements DisbursementApi {
     record LineInput(String accountCode, String description, BigDecimal amount) {
     }
 
+    /**
+     * @param currency     a foreign currency (TOR 1.14), or null/PHP for pesos; the billing and line amounts are then in
+     *                     that currency and translated at the approved rate of the voucher date
+     * @param fxRate       a rate other than the approved one (e.g. the bank's actual rate), with {@code fxRateReason}
+     */
     record VoucherInput(String fundCode, UUID orgUnitId, UUID supplierId, LocalDate dvDate, String particulars,
-            List<BillingInput> billings, List<LineInput> lines) {
+            List<BillingInput> billings, List<LineInput> lines, String currency, BigDecimal fxRate, String fxRateReason) {
+
+        VoucherInput(String fundCode, UUID orgUnitId, UUID supplierId, LocalDate dvDate, String particulars, List<BillingInput> billings,
+                List<LineInput> lines) {
+            this(fundCode, orgUnitId, supplierId, dvDate, particulars, billings, lines, null, null, null);
+        }
+    }
+
+    /** A foreign-currency voucher's amounts in its currency and the rate used (TOR 1.14); null for a peso voucher. */
+    record ForeignView(String currency, BigDecimal rate, LocalDate rateDate, String rateReason, BigDecimal gross, BigDecimal net,
+            List<BigDecimal> billingAmounts, List<BigDecimal> lineAmounts) {
     }
 
     record TaxView(String taxCode, String description, BigDecimal baseAmount, BigDecimal rate, BigDecimal amount) {
@@ -131,11 +157,12 @@ class VoucherService implements DisbursementApi {
             BigDecimal taxAmount, BigDecimal netAmount, String status, boolean preparedByMe, Instant preparedAt,
             Instant paidAt, UUID journalId, String decisionReason, String budgetAcknowledgement,
             List<BillingInput> billings, List<LineView> lines, List<TaxView> taxes, UUID invoiceId, BigDecimal penaltyAmount,
-            Instant approvedAt, String claimType) {
+            Instant approvedAt, String claimType, String journalNo, Instant postedAt, ForeignView foreign) {
     }
 
     /** The supporting documents the voucher's kind of claim needs, and which are still missing (PD 1445 s.4(6)). */
-    record DocumentCheck(boolean checklistInForce, String claimType, String claimName, List<String> required, List<String> missing) {
+    /** @param builtIn the checklist is the built-in COA Circular 2012-001 list (PCSO has not approved its own): the kind is then optional */
+    record DocumentCheck(boolean checklistInForce, String claimType, String claimName, List<String> required, List<String> missing, boolean builtIn) {
     }
 
     /** What submission would compute, shown to the preparer first (taxes, net, budget per line). */
@@ -151,7 +178,7 @@ class VoucherService implements DisbursementApi {
     }
 
     record LedgerRow(String dvNo, LocalDate dvDate, String particulars, String status, BigDecimal grossAmount,
-            BigDecimal taxAmount, BigDecimal netAmount, Instant paidAt, List<BillingInput> billings) {
+            BigDecimal taxAmount, BigDecimal netAmount, Instant paidAt, List<BillingInput> billings, String fundCode) {
     }
 
     // --- drafts ---
@@ -223,17 +250,48 @@ class VoucherService implements DisbursementApi {
         return documentCheck(vouchers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher")));
     }
 
+    private RequestDocuments requestDocuments;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRequestDocuments(RequestDocuments requestDocuments) {
+        this.requestDocuments = requestDocuments;
+    }
+
+    private TransactionTemplate apart;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setTransactionManager(PlatformTransactionManager tm) {
+        var t = new TransactionTemplate(tm);
+        t.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        t.setReadOnly(true);
+        this.apart = t;
+    }
+
+    /**
+     * The budget's availability read in a transaction of its own (TOR 13.9): a line with no budget line or allotment makes
+     * the budget service throw, and thrown inside this voucher's transaction that would mark it rollback-only, so the
+     * read-only preview failed instead of reporting the problem on the line.
+     */
+    private BudgetApi.Availability availabilityApart(String fund, UUID unit, String account, LocalDate date) {
+        return apart.execute(s -> budget.availability(fund, unit, account, date));
+    }
+
     private DocumentCheck documentCheck(DisbursementVoucher dv) {
-        var list = claimTypes.on(dv.getDvDate());
-        if (list.isEmpty()) {
-            return new DocumentCheck(false, dv.getClaimType(), null, List.of(), List.of());
-        }
+        // TOR 13.1 (increment 89): PCSO's approved list, else the built-in COA Circular 2012-001 list
+        var builtIn = !claimTypes.approvedOn(dv.getDvDate());
+        var list = claimTypes.effective(dv.getDvDate());
         var type = dv.getClaimType() == null ? null : list.stream().filter(c -> c.code().equals(dv.getClaimType())).findFirst().orElse(null);
         if (type == null) {
-            return new DocumentCheck(true, dv.getClaimType(), null, List.of(), List.of());
+            return new DocumentCheck(true, dv.getClaimType(), null, List.of(), List.of(), builtIn);
         }
-        var attached = supporting.kinds(VoucherSupportingDocuments.OWNER, dv.getPublicId().toString());
-        return new DocumentCheck(true, type.code(), type.name(), type.documents(), type.documents().stream().filter(d -> !attached.contains(d.trim())).toList());
+        // the voucher's own documents and those filed with the Request for Payment it was prepared from
+        var attached = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        attached.addAll(supporting.kinds(VoucherSupportingDocuments.OWNER, dv.getPublicId().toString()));
+        if (requestDocuments != null) {
+            attached.addAll(requestDocuments.kindsForVoucher(dv.getId()));
+        }
+        return new DocumentCheck(true, type.code(), type.name(), type.documents(), type.documents().stream().filter(d -> !attached.contains(d.trim())).toList(),
+                builtIn);
     }
 
     /** Once PCSO lists the kinds of claim, a voucher names its kind and carries each document it needs before it goes on. */
@@ -243,6 +301,9 @@ class VoucherService implements DisbursementApi {
             return;
         }
         if (check.claimName() == null) {
+            if (check.builtIn()) {
+                return; // under the built-in list the kind of claim is optional
+            }
             throw new Errors.RuleViolation("CLAIM_TYPE_REQUIRED", "Choose the kind of claim of voucher " + (dv.getDvNo() == null ? "" : dv.getDvNo() + " ")
                     + "so its supporting documents can be checked");
         }
@@ -278,8 +339,11 @@ class VoucherService implements DisbursementApi {
         var supplier = in.supplierId() == null ? Optional.<SupplierDirectory.SupplierRef>empty() : suppliers.find(in.supplierId());
         if (supplier.isEmpty()) {
             p.add(v("supplierId", "UNKNOWN_SUPPLIER", "Choose the payee from the supplier master"));
-        } else if (!supplier.get().active()) {
+        } else if (!supplier.get().canTransact()) { // TOR 12.5: on hold may still be vouchered; its payment is held
             p.add(v("supplierId", "SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.get().code() + " is " + supplier.get().status()));
+        } else if (supplier.get().maxVouchers() != null && suppliers.liveVouchers(supplier.get().id(), dv.getId()) >= supplier.get().maxVouchers()) {
+            p.add(v("supplierId", "ONE_TIME_PAYEE_USED", "Payee " + supplier.get().code() + " is a one-time payee and already has "
+                    + supplier.get().maxVouchers() + " voucher(s); add it as a regular supplier (TOR 12.4)"));
         }
         if (in.particulars() == null || in.particulars().isBlank() || in.particulars().length() > 2000) {
             p.add(v("particulars", "REQUIRED", "Particulars of up to 2,000 characters are required"));
@@ -323,10 +387,49 @@ class VoucherService implements DisbursementApi {
         if (p.isEmpty() && billed.compareTo(charged) != 0) {
             p.add(v("lines", "BILLINGS_MISMATCH", "Billings total " + billed.toPlainString() + " but charges total " + charged.toPlainString()));
         }
+        String currency = null;
+        ph.gov.pcso.fas.accounting.ForeignExchangeApi.Translation t = null;
+        try {
+            currency = fx.foreignCurrency(in.currency());
+            if (currency != null && p.isEmpty()) {
+                var minor = fx.minorUnits(currency);
+                if (billings.stream().anyMatch(b -> b.getAmount().stripTrailingZeros().scale() > minor)
+                        || lines.stream().anyMatch(l -> l.getAmount().stripTrailingZeros().scale() > minor)) {
+                    p.add(v("lines", "INVALID_FOREIGN_AMOUNT", currency + " amounts have at most " + minor + " decimal places"));
+                } else {
+                    t = fx.translate(currency, charged, date, in.fxRate(), in.fxRateReason());
+                }
+            }
+        } catch (Errors.RuleViolation e) {
+            p.add(v(e.code().equals("RATE_OVERRIDE_REASON") || e.code().equals("INVALID_RATE") ? "fxRate" : "currency", e.code(), e.getMessage()));
+        }
         if (!p.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_VOUCHER", "The voucher has errors", p);
         }
+        if (t != null) {
+            // amounts were entered in the currency: keep them and book each in pesos, the last absorbing the rounding so the
+            // peso billings and charges both total the translated gross
+            billings = translated(billings, t, DvBilling::getAmount, (b, php) -> new DvBilling(b.getInvoiceNo(), b.getInvoiceDate(), php,
+                    b.getDescription()).foreign(b.getAmount()));
+            lines = translated(lines, t, DvLine::getAmount, (l, php) -> new DvLine(l.getLineNo(), l.getAccountCode(), l.getDescription(), php)
+                    .foreign(l.getAmount()));
+        }
         dv.edit(fund, unit.get().id(), supplier.get().id(), supplier.get().name(), date, in.particulars().trim(), billings, lines);
+        dv.foreign(currency, t == null ? null : t.rate(), t == null ? null : t.rateDate(), t == null ? null : t.overrideReason(),
+                t == null ? null : t.foreignAmount());
+    }
+
+    private static <T> ArrayList<T> translated(List<T> items, ph.gov.pcso.fas.accounting.ForeignExchangeApi.Translation t,
+            java.util.function.Function<T, BigDecimal> amount, java.util.function.BiFunction<T, BigDecimal, T> make) {
+        var out = new ArrayList<T>();
+        var left = t.php();
+        for (int i = 0; i < items.size(); i++) {
+            var it = items.get(i);
+            var php = i == items.size() - 1 ? left : amount.apply(it).multiply(t.rate()).setScale(2, java.math.RoundingMode.HALF_UP);
+            left = left.subtract(php);
+            out.add(make.apply(it, php));
+        }
+        return out;
     }
 
     // --- submission ---
@@ -355,7 +458,7 @@ class VoucherService implements DisbursementApi {
                 continue;
             }
             try {
-                var a = budget.availability(dv.getFundCode(), unit.publicId(), l.getAccountCode(), dv.getDvDate());
+                var a = availabilityApart(dv.getFundCode(), unit.publicId(), l.getAccountCode(), dv.getDvDate());
                 out.add(new BudgetCheck(l.getLineNo(), l.getAccountCode(), l.getAmount(), a.available(), a.controlMode(),
                         a.available().compareTo(l.getAmount()) < 0, null));
             } catch (DomainException e) {
@@ -382,10 +485,8 @@ class VoucherService implements DisbursementApi {
         if (supplier.taxCategory() == null) {
             return List.of();
         }
-        var table = config.effective(TAX_KEY, dv.getDvDate()).map(ConfigLookup.Value::value).orElseThrow(() ->
-                new Errors.RuleViolation("TAX_TABLE_NOT_CONFIGURED", "Supplier " + supplier.code() + " has tax category "
-                        + supplier.taxCategory() + " but no approved " + TAX_KEY + " is in force on " + dv.getDvDate()));
-        var entries = WithholdingTaxes.parse(table, json);
+        // the approved table, or until PCSO approves one the built-in table from the BIR regulations (TaxDefaults, TOR 11.3)
+        var entries = TaxDefaults.withholding(config, json, dv.getDvDate()).value();
         // A category the table does not know is a typing mistake, not an exemption (an exempt supplier has no category):
         // withholding nothing without a word would underpay BIR.
         if (entries.stream().noneMatch(e -> e.categories().contains(supplier.taxCategory()))) {
@@ -393,7 +494,11 @@ class VoucherService implements DisbursementApi {
                     + supplier.taxCategory() + ", which is not in the approved " + TAX_KEY + "; correct the supplier's tax category"
                     + " (or clear it if the supplier is exempt) before submitting");
         }
-        return WithholdingTaxes.compute(entries, supplier.taxCategory(), dv.getGrossAmount()).stream()
+        // an approved exemption certificate in force on the voucher date removes the taxes it covers
+        var exemption = exemptions.inForce(supplier.id(), dv.getDvDate());
+        dv.setTaxExemptionId(exemption.map(TaxExemptionService.InForce::id).orElse(null));
+        return WithholdingTaxes.compute(entries, supplier.taxCategory(), supplier.vatStatus(), dv.getGrossAmount()).stream()
+                .filter(t -> exemption.isEmpty() || !exemption.get().covers(t.code()))
                 .map(t -> new DvTax(t.code(), t.name(), t.base(), t.rate(), t.amount())).toList();
     }
 
@@ -451,7 +556,9 @@ class VoucherService implements DisbursementApi {
         String number = dv.getDvNo();
         UUID allocation = dv.getNumberAllocationId();
         if (number == null) {
-            var a = numbering.allocate(SERIES, Map.of("FUND", dv.getFundCode(), "ORG_UNIT", unit.code()), dv.getDvDate(),
+            // FUNDPREFIX: the fund's prefix (ap.dv-fund-prefixes) for a series PCSO keeps per fund as e.g. {FUNDPREFIX}-{YYYY}-{MM}-{SEQ:4} (TOR 11.2)
+            var prefix = TaxDefaults.fundPrefixes(config, json, dv.getDvDate()).getOrDefault(dv.getFundCode(), dv.getFundCode());
+            var a = numbering.allocate(SERIES, Map.of("FUND", dv.getFundCode(), "ORG_UNIT", unit.code(), "FUNDPREFIX", prefix), dv.getDvDate(),
                     "DISBURSEMENT_VOUCHER", dv.getPublicId().toString());
             number = a.number();
             allocation = a.id();
@@ -460,6 +567,12 @@ class VoucherService implements DisbursementApi {
         var instance = workflow.start(new WorkflowApi.StartRequest(WORKFLOW, dv.getPublicId().toString(), "DV " + number + " · "
                 + dv.getPayeeName(), gross, "PHP", dv.getFundCode(), dv.getOrgUnitId(), Set.of()));
         dv.submitted(number, allocation, taxes, blank(budgetAcknowledgement), instance);
+        if (dv.getCurrencyCode() != null) {
+            // what is withheld is in pesos (BIR); the supplier is owed the rest, in its currency at the voucher's rate
+            var withheldFc = dv.getGrossAmount().subtract(dv.getNetAmount()).divide(dv.getFxRate(), fx.minorUnits(dv.getCurrencyCode()),
+                    java.math.RoundingMode.HALF_UP);
+            dv.foreignNet(dv.getFcGross().subtract(withheldFc));
+        }
         audit.record(AuditEntry.of(MODULE, "voucher", "DV_SUBMITTED").object("DisbursementVoucher", number)
                 .after(Map.of("gross", gross.toPlainString(), "tax", dv.getTaxAmount().toPlainString(), "net", dv.getNetAmount().toPlainString()))
                 .build());
@@ -488,7 +601,7 @@ class VoucherService implements DisbursementApi {
         requireDocuments(dv);
         var unit = org.unit(dv.getOrgUnitId()).orElseThrow();
         var supplier = suppliers.find(supplierPublicId(dv)).orElseThrow();
-        if (!supplier.active()) {
+        if (!supplier.canTransact()) { // TOR 12.5: a voucher of a supplier on hold is approved; its payment is held
             throw new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.code() + " is now " + supplier.status());
         }
         var exempt = budgetExempt(dv.getDvDate());
@@ -523,10 +636,14 @@ class VoucherService implements DisbursementApi {
             lines.add(new PostingApi.Line(dv.getPenaltyAccount(), dv.getFundCode(), unit.publicId(), null, dv.getPenaltyAmount(),
                     "Late-delivery penalty · " + text, null, null));
         }
-        lines.add(new PostingApi.Line(payable, dv.getFundCode(), unit.publicId(), null, dv.getNetAmount(), text, "SUPPLIER", supplier.code()));
+        // a foreign-currency payable keeps its foreign amount and rate, so revaluation and settlement find it (PAS 21.23, 21.28)
+        lines.add(new PostingApi.Line(payable, dv.getFundCode(), unit.publicId(), null, dv.getNetAmount(), text, "SUPPLIER", supplier.code(),
+                dv.getCurrencyCode() == null ? null : new PostingApi.Foreign(dv.getCurrencyCode(), BigDecimal.ZERO, dv.getFcNet(), dv.getFxRate())));
+        var now = clock.now();
         var posted = posting.post(new PostingApi.PostingRequest(MODULE, "DISBURSEMENT_VOUCHER", dv.getDvNo(), "APPROVED",
-                "dv:" + dv.getPublicId(), dv.getDvDate(), clock.today(), false, text + " · " + dv.getParticulars(), lines));
-        dv.approved(approver, clock.now(), posted.journalId(), payable);
+                "dv:" + dv.getPublicId(), dv.getDvDate(), clock.today(), false, text + " · " + dv.getParticulars(), lines)
+                .approvedBy(dv.getPreparedBy(), dv.getPreparedAt(), approver, now));
+        dv.approved(approver, now, posted.journalId(), payable);
     }
 
     // --- cancellation of an approved, unpaid voucher ---
@@ -589,7 +706,7 @@ class VoucherService implements DisbursementApi {
         return (new Payable(dv.getId(), dv.getPublicId(), dv.getDvNo(), dv.getFundCode(),
                 dv.getOrgUnitId(), dv.getPayeeName(), supplierCode(dv), dv.getNetAmount(), dv.getStatus().name(), dv.getPayableAccount(),
                 dv.getDvDate(), dv.getParticulars(), dv.getGrossAmount(), dv.getTaxAmount(), dv.getApprovedAt(), dv.getPaymentMethod(),
-                dv.getPaymentRef()));
+                dv.getPaymentRef(), dv.getApprovedBy(), dv.getJournalId(), dv.getCurrencyCode(), dv.getFcNet(), dv.getFxRate()));
     }
 
     @Override
@@ -604,7 +721,17 @@ class VoucherService implements DisbursementApi {
     @Transactional
     public void claimPayment(UUID dvId, String method, String ref) {
         var dv = vouchers.lockByPublicId(dvId).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        requirePayable(dv);
         dv.claimPayment(method, ref);
+    }
+
+    /** TOR 12.5: payments (checks, cash) go only to an active payee; on hold, blocked or inactive holds them. */
+    private void requirePayable(DisbursementVoucher dv) {
+        var supplier = suppliers.findById(dv.getSupplierId()).orElseThrow();
+        if (!supplier.payable()) {
+            throw new Errors.RuleViolation("SUPPLIER_PAYMENT_HELD", "Payment to " + supplier.code() + " " + supplier.name() + " is held: the payee is "
+                    + supplier.status().toLowerCase(java.util.Locale.ROOT).replace('_', ' '));
+        }
     }
 
     @Override
@@ -617,18 +744,39 @@ class VoucherService implements DisbursementApi {
     @Transactional
     public void released(UUID dvId, LocalDate date, String checkRef) {
         var dv = vouchers.lockByPublicId(dvId).orElseThrow();
+        requirePayable(dv);
         var unit = org.unit(dv.getOrgUnitId()).orElseThrow();
         for (var l : dv.getLines()) {
             if (l.getBudgetLineId() == null) {
                 continue; // exempt line, never charged to a budget
             }
             budget.move(new BudgetApi.Movement(MODULE, "DISBURSEMENT_VOUCHER", dv.getDvNo(), "PAID",
-                    "dv:" + dv.getPublicId() + ":paid:" + l.getLineNo(), date, dv.getFundCode(), unit.publicId(), l.getAccountCode(),
+                    "dv:" + dv.getPublicId() + ":paid" + (dv.getPaymentReopened() == 0 ? "" : String.valueOf(dv.getPaymentReopened() + 1)) + ":"
+                            + l.getLineNo(), date, dv.getFundCode(), unit.publicId(), l.getAccountCode(),
                     BudgetApi.Stage.ACTUAL, BudgetApi.Stage.DISBURSED, l.getAmount(), null, l.getBudgetLineId()));
         }
         dv.paid(clock.now());
         events.publishEvent(new VoucherPaid(dv.getPublicId(), dv.getDvNo()));
         audit.record(AuditEntry.of(MODULE, "voucher", "DV_PAID").object("DisbursementVoucher", dv.getDvNo()).transactionRef(checkRef).build());
+    }
+
+    @Override
+    @Transactional
+    public void paymentVoided(UUID dvId, LocalDate date, String ref, String reason) {
+        var dv = vouchers.lockByPublicId(dvId).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        var unit = org.unit(dv.getOrgUnitId()).orElseThrow();
+        var n = dv.getPaymentReopened() + 1;
+        dv.paymentVoided(ref);
+        for (var l : dv.getLines()) {
+            if (l.getBudgetLineId() == null) {
+                continue;
+            }
+            budget.move(new BudgetApi.Movement(MODULE, "DISBURSEMENT_VOUCHER", dv.getDvNo(), "PAYMENT_VOIDED",
+                    "dv:" + dv.getPublicId() + ":unpaid" + n + ":" + l.getLineNo(), date, dv.getFundCode(), unit.publicId(), l.getAccountCode(),
+                    BudgetApi.Stage.DISBURSED, BudgetApi.Stage.ACTUAL, l.getAmount(), null, l.getBudgetLineId()));
+        }
+        audit.record(AuditEntry.of(MODULE, "voucher", "DV_PAYMENT_VOIDED").object("DisbursementVoucher", dv.getDvNo()).transactionRef(ref)
+                .severity(AuditEntry.Severity.HIGH).reason(reason).build());
     }
 
     @Override
@@ -657,8 +805,12 @@ class VoucherService implements DisbursementApi {
             LocalDate invoiceDate, String billingNote, List<MatchedCharge> charges, BigDecimal penalty) {
         access.require(CREATE);
         var supplier = suppliers.findById(supplierId).orElseThrow();
-        if (!supplier.active()) {
+        if (!supplier.canTransact()) { // TOR 12.5: on hold may still be vouchered; its payment is held
             throw new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.code() + " is " + supplier.status());
+        }
+        if (supplier.maxVouchers() != null && suppliers.liveVouchers(supplier.id(), null) >= supplier.maxVouchers()) {
+            throw new Errors.RuleViolation("ONE_TIME_PAYEE_USED", "Payee " + supplier.code() + " is a one-time payee and already has "
+                    + supplier.maxVouchers() + " voucher(s); add it as a regular supplier (TOR 12.4)");
         }
         if (particulars == null || particulars.isBlank() || particulars.length() > 2000) {
             throw new Errors.RuleViolation("INVALID_VOUCHER", "Particulars of up to 2,000 characters are required");
@@ -721,10 +873,23 @@ class VoucherService implements DisbursementApi {
     /** Schedule of ageing of accounts payable (TOR 13.8(1)): approved, unpaid vouchers by days since the voucher date. */
     @Transactional(readOnly = true)
     public List<AgingRow> aging(LocalDate asOf, List<Integer> bucketDays) {
+        return aging(asOf, bucketDays, null);
+    }
+
+    /** As above, for the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public List<AgingRow> aging(LocalDate asOf, List<Integer> bucketDays, UUID dimensionUnitId) {
+        return aging(asOf, bucketDays, dimensionUnitId, null);
+    }
+
+    /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
+    @Transactional(readOnly = true)
+    public List<AgingRow> aging(LocalDate asOf, List<Integer> bucketDays, UUID dimensionUnitId, String dimensionAsOf) {
         access.require(READ);
         var date = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, date);
         var limits = bucketDays == null || bucketDays.isEmpty() ? List.of(30, 60, 90) : bucketDays.stream().sorted().toList();
-        return vouchers.findByStatusOrderByDvDateAsc(DisbursementVoucher.Status.APPROVED).stream().map(dv -> {
+        return vouchers.findByStatusOrderByDvDateAsc(DisbursementVoucher.Status.APPROVED).stream().filter(dv -> by.includes(dv.getOrgUnitId())).map(dv -> {
             var days = ChronoUnit.DAYS.between(dv.getDvDate(), date);
             var bucket = "over " + limits.get(limits.size() - 1);
             var lower = 0;
@@ -748,7 +913,7 @@ class VoucherService implements DisbursementApi {
         return vouchers.findBySupplierIdAndStatusInOrderByDvDateAsc(s.id(), List.of(DisbursementVoucher.Status.APPROVED,
                 DisbursementVoucher.Status.PAID, DisbursementVoucher.Status.CANCEL_PENDING, DisbursementVoucher.Status.CANCELLED))
                 .stream().map(dv -> new LedgerRow(dv.getDvNo(), dv.getDvDate(), dv.getParticulars(), dv.getStatus().name(),
-                        dv.getGrossAmount(), dv.getTaxAmount(), dv.getNetAmount(), dv.getPaidAt(), billings(dv))).toList();
+                        dv.getGrossAmount(), dv.getTaxAmount(), dv.getNetAmount(), dv.getPaidAt(), billings(dv), dv.getFundCode())).toList();
     }
 
     /** Taxes withheld per tax code for a period, for BIR returns and certificates (TOR 11.6, 11.7). */
@@ -765,7 +930,13 @@ class VoucherService implements DisbursementApi {
 
     // --- views and helpers ---
 
+    /** A posted journal's number and time, for the lists of documents that end in a voucher. */
+    PostingApi.PostedRef posted(UUID journalId) {
+        return journalId == null ? null : posting.posted(List.of(journalId)).get(journalId);
+    }
+
     VoucherView view(DisbursementVoucher dv) {
+        var posted = dv.getJournalId() == null ? null : posting.posted(List.of(dv.getJournalId())).get(dv.getJournalId());
         var actor = ph.gov.pcso.fas.shared.context.RequestContext.current().actorUserId();
         var unit = org.unit(dv.getOrgUnitId());
         return new VoucherView(dv.getPublicId(), dv.getDvNo(), dv.getFundCode(), unit.map(OrgDirectory.UnitRef::code).orElse(null),
@@ -777,7 +948,14 @@ class VoucherService implements DisbursementApi {
                         l.getBudgetLineId(), l.isPreCharged())).toList(),
                 dv.getTaxes().stream().map(VoucherService::view).toList(),
                 dv.getInvoiceId() == null ? null : invoices.findById(dv.getInvoiceId()).map(SupplierInvoice::getPublicId).orElse(null),
-                dv.getPenaltyAmount(), dv.getApprovedAt(), dv.getClaimType());
+                dv.getPenaltyAmount(), dv.getApprovedAt(), dv.getClaimType(), posted == null ? null : posted.journalNo(), posted == null ? null : posted.postedAt(),
+                foreignView(dv));
+    }
+
+    static ForeignView foreignView(DisbursementVoucher dv) {
+        return dv.getCurrencyCode() == null ? null : new ForeignView(dv.getCurrencyCode(), plain(dv.getFxRate()),
+                dv.getFxRateDate(), dv.getFxRateReason(), dv.getFcGross(), dv.getFcNet(), dv.getBillings().stream().map(DvBilling::getFcAmount).toList(),
+                dv.getLines().stream().map(DvLine::getFcAmount).toList());
     }
 
     private static List<BillingInput> billings(DisbursementVoucher dv) {
@@ -799,6 +977,14 @@ class VoucherService implements DisbursementApi {
 
     private SupplierDirectory.SupplierRef supplierRef(DisbursementVoucher dv) {
         return suppliers.findById(dv.getSupplierId()).orElseThrow();
+    }
+
+    static BigDecimal plain(BigDecimal v) {
+        if (v == null) {
+            return null;
+        }
+        var s = v.stripTrailingZeros();
+        return s.scale() < 0 ? s.setScale(0) : s;
     }
 
     private static boolean centavos(BigDecimal a) {

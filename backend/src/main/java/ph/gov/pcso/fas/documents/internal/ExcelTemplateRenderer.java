@@ -77,9 +77,65 @@ final class ExcelTemplateRenderer {
                         }
                     }
                 }
+                for (var box : boxes((XSSFSheet) sheet)) {
+                    var m = FIELD.matcher(textOf(box));
+                    while (m.find()) {
+                        out.add(m.group(1));
+                    }
+                }
             }
         }
         return out;
+    }
+
+    /** The drawn boxes of a sheet that hold text (a tick box's field, a text box). */
+    private static List<org.apache.poi.xssf.usermodel.XSSFSimpleShape> boxes(XSSFSheet sheet) {
+        var out = new ArrayList<org.apache.poi.xssf.usermodel.XSSFSimpleShape>();
+        var drawing = sheet.getDrawingPatriarch();
+        if (drawing != null) {
+            for (var shape : drawing.getShapes()) {
+                if (shape instanceof org.apache.poi.xssf.usermodel.XSSFSimpleShape sp && textOf(sp).contains("{{")) {
+                    out.add(sp);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Writes a box's text, centred in it: its field in a layout, a tick or the value in the filled copy. */
+    static void label(org.apache.poi.xssf.usermodel.XSSFSimpleShape box, String text) {
+        var shape = box.getCTShape();
+        if (shape.isSetTxBody()) {
+            shape.unsetTxBody();
+        }
+        var body = shape.addNewTxBody();
+        var props = body.addNewBodyPr();
+        props.setAnchor(org.openxmlformats.schemas.drawingml.x2006.main.STTextAnchoringType.CTR);
+        props.setLIns(0);
+        props.setRIns(0);
+        props.setTIns(0);
+        props.setBIns(0);
+        var para = body.addNewP();
+        para.addNewPPr().setAlgn(org.openxmlformats.schemas.drawingml.x2006.main.STTextAlignType.CTR);
+        var run = para.addNewR();
+        var font = run.addNewRPr();
+        font.setSz(900);
+        font.addNewSolidFill().addNewSrgbClr().setVal(new byte[] {0, 0, 0});
+        run.setT(text);
+    }
+
+    /** A box's text as the sheet holds it. */
+    private static String textOf(org.apache.poi.xssf.usermodel.XSSFSimpleShape box) {
+        var sb = new StringBuilder();
+        var body = box.getCTShape().getTxBody();
+        if (body != null) {
+            for (var para : body.getPArray()) {
+                for (var run : para.getRArray()) {
+                    sb.append(run.getT());
+                }
+            }
+        }
+        return sb.toString();
     }
 
     static byte[] render(byte[] layout, Map<String, Object> data) {
@@ -105,6 +161,10 @@ final class ExcelTemplateRenderer {
                     for (var cell : row) {
                         write(cell, root, styles);
                     }
+                }
+                for (var box : boxes(sheet)) {
+                    var whole = FIELD.matcher(textOf(box).trim());
+                    label(box, whole.matches() && root.value(whole.group(1)) instanceof Boolean b ? (b ? "\u2713" : "") : text(textOf(box), root));
                 }
                 var header = sheet.getHeader();
                 var footer = sheet.getFooter();

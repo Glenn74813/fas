@@ -24,6 +24,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
+import { HistoryButton } from '../app/DocumentHistory'
 import type {
   Agent,
   AgentLedger,
@@ -38,10 +39,16 @@ import type {
   UnitNode,
 } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, readableCode, today, useAction } from '../app/components'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { Cases, Letters, PenaltiesAndFees } from './ArCollections'
 import { peso } from './JournalsPage'
 import { ImpairmentAllowance } from './ImpairmentAllowance'
+import { WriteOffPolicyTab, WriteOffRequestsTab } from './WriteOffPolicy'
+import { AgentMasterfileTab } from './RevenueReports'
+import { PickField } from '../app/PickField'
+import { AgentField, SuggestField, UnitCodeField } from '../app/lookups'
+import { useReportBy } from '../app/ReportBy'
 
 /** TOR 25.1.13 "Shortage (Overage)": a shortage as is, an overage in parentheses. */
 export function shortageOverage(n: number | null): string {
@@ -64,12 +71,15 @@ export function ReceivablesPage() {
   const [params, setParams] = useSearchParams()
   const tabs = [
     { id: 'agents', label: 'Agents' },
+    { id: 'masterfile', label: 'Agents by office' },
     { id: 'balance', label: 'AR balance' },
     { id: 'aging', label: 'Aging' },
     { id: 'remittances', label: 'Remittances' },
     { id: 'exceptions', label: 'Exceptions' },
     { id: 'transfers', label: 'Transfers to funds' },
-    { id: 'writeoffs', label: 'Write-offs' },
+    { id: 'writeoffs', label: 'Residual write-offs' },
+    { id: 'writeoff-requests', label: 'Write-off requests' },
+    { id: 'writeoff-policy', label: 'Write-off policy' },
     { id: 'allowance', label: 'Allowance for impairment' },
     { id: 'penalties', label: 'Penalties and fees' },
     { id: 'letters', label: 'Letters' },
@@ -85,12 +95,15 @@ export function ReceivablesPage() {
         {tabs.map((t) => <Tab key={t.id} value={t.id} label={t.label} />)}
       </Tabs>
       {tab === 'agents' && <Agents />}
+      {tab === 'masterfile' && <AgentMasterfileTab />}
       {tab === 'balance' && <Balance />}
       {tab === 'aging' && <Aging />}
       {tab === 'remittances' && <Remittances />}
       {tab === 'exceptions' && <Exceptions />}
       {tab === 'transfers' && <Transfers />}
       {tab === 'writeoffs' && <WriteOffs />}
+      {tab === 'writeoff-requests' && <WriteOffRequestsTab />}
+      {tab === 'writeoff-policy' && <WriteOffPolicyTab />}
       {tab === 'allowance' && <ImpairmentAllowance />}
       {tab === 'penalties' && <PenaltiesAndFees />}
       {tab === 'letters' && <Letters />}
@@ -111,9 +124,9 @@ function Agents() {
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
         <TextField label="Search code or name" value={filter.q} onChange={set('q')} />
-        <TextField label="Area code" value={filter.area} onChange={set('area')} sx={{ width: 130, minWidth: 130 }} />
-        <TextField label="Region code" value={filter.region} onChange={set('region')} sx={{ width: 130, minWidth: 130 }} />
-        <TextField label="Branch code" value={filter.branch} onChange={set('branch')} sx={{ width: 130, minWidth: 130 }} />
+        <UnitCodeField label="Area" types={['AREA']} blank="All areas" value={filter.area} onChange={set('area')} sx={{ width: 200 }} />
+        <UnitCodeField label="Region" types={['REGION']} blank="All regions" value={filter.region} onChange={set('region')} sx={{ width: 200 }} />
+        <UnitCodeField label="Branch" types={['BRANCH']} blank="All branches" value={filter.branch} onChange={set('branch')} sx={{ width: 200 }} />
         {can('ar:agent:manage') && <Button variant="contained" onClick={() => setEditing('new')}>New agent</Button>}
       </Stack>
       <ErrorAlert error={agents.error} />
@@ -158,6 +171,7 @@ function AgentDialog({ agent, onClose }: { agent: Agent | null; onClose: () => v
   const save = useAction(() => agent ? api(`/api/v1/ar/agents/${agent.id}`, { method: 'PUT', body }) : api('/api/v1/ar/agents', { method: 'POST', body }),
     [['agents']])
   const branches = (units.data ?? []).filter((u) => u.unitType === 'BRANCH')
+  const agentTypes = (useQuery({ queryKey: ['agents', ''], queryFn: () => api<Agent[]>('/api/v1/ar/agents') }).data ?? []).map((a) => a.agentType)
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>{agent ? `Edit agency ${agent.agencyCode}` : 'New agent'}</DialogTitle>
@@ -169,16 +183,16 @@ function AgentDialog({ agent, onClose }: { agent: Agent | null; onClose: () => v
             <TextField label="Agency name" value={f.agencyName} onChange={set('agencyName')} required sx={{ flex: 2 }} />
           </Stack>
           <Stack direction="row" sx={{ gap: 2 }}>
-            <TextField select label="Branch" value={f.branchCode} onChange={set('branchCode')} required sx={{ flex: 2 }}
+            <PickField label="Branch" value={f.branchCode} onChange={set('branchCode')} required sx={{ flex: 2 }}
               helperText={branches.length === 0 ? 'No units of type Branch yet; add them under Organization structure' : undefined}>
               {branches.map((u) => <MenuItem key={u.id} value={u.code}>{u.code} {u.name}</MenuItem>)}
-            </TextField>
-            <TextField label="Agent type" value={f.agentType} onChange={set('agentType')} required sx={{ flex: 1 }} helperText="e.g. individual, corporation" />
+            </PickField>
+            <SuggestField label="Agent type" values={agentTypes} value={f.agentType} onChange={set('agentType')} required sx={{ flex: 1 }} helperText="e.g. individual, corporation" />
           </Stack>
           <Stack direction="row" sx={{ gap: 2 }}>
-            <TextField select label="Bond" value={f.bondType} onChange={set('bondType')} sx={{ flex: 1 }}>
+            <PickField label="Bond" value={f.bondType} onChange={set('bondType')} sx={{ flex: 1 }}>
               <MenuItem value="">None</MenuItem><MenuItem value="CASH">Cash bond</MenuItem><MenuItem value="SURETY">Surety bond</MenuItem>
-            </TextField>
+            </PickField>
             <TextField label="Bond amount" value={f.bondAmount} onChange={set('bondAmount')} sx={{ flex: 1 }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
             <TextField type="date" label="Bond expiry" value={f.bondExpiry} onChange={set('bondExpiry')} sx={{ flex: 1 }} slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
@@ -254,16 +268,22 @@ function LedgerDialog({ agent, onClose }: { agent: Agent; onClose: () => void })
 }
 
 function Balance() {
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const [asOf, setAsOf] = useState(today())
-  const b = useQuery({ queryKey: ['ar-balance', asOf], queryFn: () => api<ArBalance>(`/api/v1/ar/balance?asOf=${asOf}`) })
+  const by = useReportBy()
+  const b = useQuery({ queryKey: ['ar-balance', asOf, by.unitId], queryFn: () => api<ArBalance>(`/api/v1/ar/balance?asOf=${asOf}${by.param}`) })
   return (
     <>
-      <TextField type="date" label="Sales up to" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ mb: 2 }} />
+      <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <TextField type="date" label="Sales up to" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        {by.field}
+      </Stack>
       <ErrorAlert error={b.error} />
       {b.data && (
         <>
           <Stack direction="row" sx={{ gap: 3, mb: 2, flexWrap: 'wrap' }}>
-            <Totals title="By game" rows={b.data.byGame} /><Totals title="By area" rows={b.data.byArea} /><Totals title="By fund" rows={b.data.byFund} />
+            <Totals title="By game" rows={b.data.byGame} /><Totals title="By area" rows={b.data.byArea} label={officeName} /><Totals title="By fund" rows={b.data.byFund} label={fundName} />
             <Stack><Typography variant="subtitle2">Total open</Typography><Typography variant="h6">{peso(b.data.total)}</Typography></Stack>
           </Stack>
           <Table size="small" aria-label="AR balance">
@@ -271,8 +291,8 @@ function Balance() {
             <TableBody>
               {b.data.rows.map((r, i) => (
                 <TableRow key={i}>
-                  <TableCell>{r.agencyCode} · {r.agencyName}</TableCell><TableCell>{r.areaCode ?? '—'}</TableCell><TableCell>{r.branchCode}</TableCell>
-                  <TableCell>{r.gameCode}</TableCell><TableCell>{r.fundCode}</TableCell><TableCell>{r.category}</TableCell><TableCell align="right">{peso(r.open)}</TableCell>
+                  <TableCell>{r.agencyCode} · {r.agencyName}</TableCell><TableCell>{r.areaCode ? officeName(r.areaCode) : '—'}</TableCell><TableCell>{officeName(r.branchCode)}</TableCell>
+                  <TableCell>{r.gameCode}</TableCell><TableCell>{fundName(r.fundCode)}</TableCell><TableCell>{r.category}</TableCell><TableCell align="right">{peso(r.open)}</TableCell>
                 </TableRow>
               ))}
               {b.data.rows.length === 0 && <TableRow><TableCell colSpan={7}>Nothing is owed.</TableCell></TableRow>}
@@ -284,11 +304,11 @@ function Balance() {
   )
 }
 
-function Totals({ title, rows }: { title: string; rows: { key: string; open: number }[] }) {
+function Totals({ title, rows, label = (k) => k }: { title: string; rows: { key: string; open: number }[]; label?: (key: string) => string }) {
   return (
     <Stack>
       <Typography variant="subtitle2">{title}</Typography>
-      {rows.map((r) => <Typography key={r.key} variant="body2">{r.key}: {peso(r.open)}</Typography>)}
+      {rows.map((r) => <Typography key={r.key} variant="body2">{label(r.key)}: {peso(r.open)}</Typography>)}
       {rows.length === 0 && <Typography variant="body2">—</Typography>}
     </Stack>
   )
@@ -297,12 +317,14 @@ function Totals({ title, rows }: { title: string; rows: { key: string; open: num
 function Aging() {
   const [asOf, setAsOf] = useState(today())
   const [buckets, setBuckets] = useState('30,60,90')
-  const a = useQuery({ queryKey: ['ar-aging', asOf, buckets], queryFn: () => api<ArAging>(`/api/v1/ar/aging?asOf=${asOf}&buckets=${encodeURIComponent(buckets)}`) })
+  const by = useReportBy()
+  const a = useQuery({ queryKey: ['ar-aging', asOf, buckets, by.unitId], queryFn: () => api<ArAging>(`/api/v1/ar/aging?asOf=${asOf}&buckets=${encodeURIComponent(buckets)}${by.param}`) })
   return (
     <>
-      <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
+      <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="Buckets (days)" value={buckets} onChange={(e) => setBuckets(e.target.value)} helperText="Upper limits, comma-separated" />
+        {by.field}
       </Stack>
       <ErrorAlert error={a.error} />
       {a.data && (
@@ -417,7 +439,7 @@ function AssignDialog({ remittance, onClose }: { remittance: Remittance; onClose
         <ErrorAlert error={assign.error} />
         <Typography variant="body2" sx={{ mb: 2 }}>The bank reported agency {remittance.agencyCode} {remittance.agencyName}, {peso(remittance.amount)}.</Typography>
         <Stack sx={{ gap: 2 }}>
-          <TextField label="Agency code it belongs to" value={agencyCode} onChange={(e) => setAgencyCode(e.target.value)} required />
+          <AgentField label="Agent it belongs to" value={agencyCode} onChange={(e) => setAgencyCode(e.target.value)} required />
           <TextField label="Why (kept in the audit log)" value={note} onChange={(e) => setNote(e.target.value)} required multiline />
         </Stack>
       </DialogContent>
@@ -431,6 +453,7 @@ function AssignDialog({ remittance, onClose }: { remittance: Remittance; onClose
 
 function Transfers() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const banks = useQuery({ queryKey: ['bank-accounts'], queryFn: () => api<BankAccount[]>('/api/v1/cash/bank-accounts') })
   const [collecting, setCollecting] = useState('')
   const positions = useQuery({ queryKey: ['fund-positions', collecting], enabled: !!collecting,
@@ -439,9 +462,9 @@ function Transfers() {
   const [requesting, setRequesting] = useState<FundPosition | null>(null)
   return (
     <>
-      <TextField select label="Collecting account" value={collecting} onChange={(e) => setCollecting(e.target.value)} sx={{ minWidth: 340, mb: 2 }}>
-        {(banks.data ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.code} · {b.bankName} ({b.fundCode})</MenuItem>)}
-      </TextField>
+      <PickField label="Collecting account" value={collecting} onChange={(e) => setCollecting(e.target.value)} sx={{ minWidth: 340, mb: 2 }}>
+        {(banks.data ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.code} · {b.bankName} ({fundName(b.fundCode)})</MenuItem>)}
+      </PickField>
       <ErrorAlert error={banks.error ?? positions.error ?? list.error} />
       {positions.data && (
         <Table size="small" aria-label="Allocated collections" sx={{ mb: 3 }}>
@@ -449,7 +472,7 @@ function Transfers() {
           <TableBody>
             {positions.data.map((p) => (
               <TableRow key={p.fundCode}>
-                <TableCell>{p.fundCode}</TableCell><TableCell align="right">{peso(p.allocated)}</TableCell><TableCell align="right">{peso(p.transferred)}</TableCell>
+                <TableCell>{fundName(p.fundCode)}</TableCell><TableCell align="right">{peso(p.allocated)}</TableCell><TableCell align="right">{peso(p.transferred)}</TableCell>
                 <TableCell align="right">{peso(p.pending)}</TableCell><TableCell align="right" sx={{ fontWeight: 600 }}>{peso(p.available)}</TableCell>
                 <TableCell align="right">{can('ar:transfer:request') && p.available > 0 && <Button size="small" onClick={() => setRequesting(p)}>Transfer…</Button>}</TableCell>
               </TableRow>
@@ -460,16 +483,17 @@ function Transfers() {
       )}
       <Typography variant="subtitle2">Transfers</Typography>
       <Table size="small" aria-label="Transfers to fund accounts">
-        <TableHead><TableRow><TableCell>Date</TableCell><TableCell>From</TableCell><TableCell>To</TableCell><TableCell>Fund</TableCell><TableCell align="right">Amount</TableCell><TableCell>Reference</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>Date</TableCell><TableCell>From</TableCell><TableCell>To</TableCell><TableCell>Fund</TableCell><TableCell align="right">Amount</TableCell><TableCell>Reference</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
         <TableBody>
           {(list.data ?? []).map((t) => (
             <TableRow key={t.id}>
-              <TableCell>{formatDate(t.transferDate)}</TableCell><TableCell>{t.collectingAccount}</TableCell><TableCell>{t.fundAccount}</TableCell><TableCell>{t.fundCode}</TableCell>
+              <TableCell>{formatDate(t.transferDate)}</TableCell><TableCell>{t.collectingAccount}</TableCell><TableCell>{t.fundAccount}</TableCell><TableCell>{fundName(t.fundCode)}</TableCell>
               <TableCell align="right">{peso(t.amount)}</TableCell><TableCell>{t.reference}</TableCell>
               <TableCell><Chip size="small" color={t.status === 'POSTED' ? 'success' : t.status === 'PENDING' ? 'warning' : 'default'} label={readableCode(t.status)} /></TableCell>
+              <TableCell align="right"><HistoryButton types={['AR_REMITTANCE_TRANSFER']} refs={[t.id]} title={`Transfer of ${fundName(t.fundCode)} collections`} /></TableCell>
             </TableRow>
           ))}
-          {list.data?.length === 0 && <TableRow><TableCell colSpan={7}>No transfers yet.</TableCell></TableRow>}
+          {list.data?.length === 0 && <TableRow><TableCell colSpan={8}>No transfers yet.</TableCell></TableRow>}
         </TableBody>
       </Table>
       {requesting && <TransferDialog collectingId={collecting} position={requesting} banks={(banks.data ?? []).filter((b) => b.fundCode === requesting.fundCode && b.id !== collecting)}
@@ -479,20 +503,21 @@ function Transfers() {
 }
 
 function TransferDialog({ collectingId, position, banks, onClose }: { collectingId: string; position: FundPosition; banks: BankAccount[]; onClose: () => void }) {
+  const fundName = useFundNames()
   const [f, setF] = useState({ fundAccountId: banks[0]?.id ?? '', amount: position.available.toFixed(2), transferDate: today(), reference: '' })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const request = useAction(() => api('/api/v1/ar/transfers', { method: 'POST', body: { collectingAccountId: collectingId, ...f } }),
     [['fund-positions'], ['allocated-transfers']])
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Transfer {position.fundCode} collections</DialogTitle>
+      <DialogTitle>Transfer {fundName(position.fundCode)} collections</DialogTitle>
       <DialogContent>
         <ErrorAlert error={request.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          {banks.length === 0 && <Alert severity="warning">There is no other active {position.fundCode} bank account to transfer to.</Alert>}
-          <TextField select label={`${position.fundCode} account`} value={f.fundAccountId} onChange={set('fundAccountId')} required>
+          {banks.length === 0 && <Alert severity="warning">There is no other active {fundName(position.fundCode)} bank account to transfer to.</Alert>}
+          <PickField label={`${fundName(position.fundCode)} account`} value={f.fundAccountId} onChange={set('fundAccountId')} required>
             {banks.map((b) => <MenuItem key={b.id} value={b.id}>{b.code} · {b.bankName}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="Amount" value={f.amount} onChange={set('amount')} required helperText={`At most ${peso(position.available)} (TOR 25.1.7)`}
             slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
           <TextField type="date" label="Transfer date" value={f.transferDate} onChange={set('transferDate')} slotProps={{ inputLabel: { shrink: true } }} />
@@ -512,21 +537,23 @@ function WriteOffs() {
   return (
     <>
       <Alert severity="info" sx={{ mb: 2 }}>
-        Request a write-off from an agent's ledger (Agents tab). Only a residual balance up to the approved threshold
-        (the write-off threshold, Administration › Configuration) can be written off, and only after a supervisor approves it.
+        Request a write-off from an agent's ledger (Agents tab). Only a residual balance up to the approved limit (the write-off policy's
+        residual balance limit, or the write-off threshold setting when the policy sets none) can be written off, and only after a supervisor
+        approves it. Dormant receivables are written off through Write-off requests.
       </Alert>
       <ErrorAlert error={list.error} />
       <Table size="small" aria-label="Write-offs">
-        <TableHead><TableRow><TableCell>Requested</TableCell><TableCell>Agency</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Threshold</TableCell><TableCell>Reason</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>Requested</TableCell><TableCell>Agency</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Threshold</TableCell><TableCell>Reason</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
         <TableBody>
           {(list.data ?? []).map((w) => (
             <TableRow key={w.id}>
               <TableCell>{formatDate(w.requestedAt.slice(0, 10))}</TableCell><TableCell>{w.agencyCode} · {w.agencyName}</TableCell>
               <TableCell align="right">{peso(w.amount)}</TableCell><TableCell align="right">{peso(w.threshold)}</TableCell><TableCell>{w.reason}</TableCell>
               <TableCell><Chip size="small" color={w.status === 'POSTED' ? 'success' : w.status === 'PENDING' ? 'warning' : 'default'} label={readableCode(w.status)} /></TableCell>
+              <TableCell align="right"><HistoryButton types={['AR_WRITE_OFF']} refs={[w.id]} title={`Write-off for ${w.agencyCode}`} /></TableCell>
             </TableRow>
           ))}
-          {list.data?.length === 0 && <TableRow><TableCell colSpan={6}>No write-offs.</TableCell></TableRow>}
+          {list.data?.length === 0 && <TableRow><TableCell colSpan={7}>No write-offs.</TableCell></TableRow>}
         </TableBody>
       </Table>
     </>

@@ -50,7 +50,11 @@ class Bir2307Service {
     }
 
     /** PCSO as withholding agent, as registered with BIR, and the authorized signatory of its certificates. */
-    record Agent(String tin, String name, String address, String zip, String signatoryName, String signatoryTin, String signatoryTitle) {
+    record Agent(String tin, String name, String address, String zip, String signatoryName, String signatoryTin, String signatoryTitle, String rdo) {
+
+        Agent(String tin, String name, String address, String zip, String signatoryName, String signatoryTin, String signatoryTitle) {
+            this(tin, name, address, zip, signatoryName, signatoryTin, signatoryTitle, null);
+        }
     }
 
     /** A party to the certificate; {@code individual} for a person or sole proprietor (Form 2306 prints their name on its own line). */
@@ -89,7 +93,7 @@ class Bir2307Service {
         access.require(VoucherService.READ);
         var q = quarter(year, quarter);
         var table = new HashMap<String, WithholdingTaxes.Entry>();
-        config.effective(VoucherService.TAX_KEY, q[1]).ifPresent(v -> WithholdingTaxes.parse(v.value(), json).forEach(e -> table.put(e.code(), e)));
+        TaxDefaults.withholding(config, json, q[1]).value().forEach(e -> table.put(e.code(), e));
         var rows = jdbc.sql("""
                 SELECT dv.supplier_id, t.tax_code, SUM(t.base_amount), SUM(t.amount)
                 FROM ap.dv_tax t JOIN ap.disbursement_voucher dv ON dv.id = t.dv_id
@@ -109,7 +113,7 @@ class Bir2307Service {
         }
         var out = new ArrayList<Payee>();
         sums.forEach((id, a) -> {
-            var s = suppliers.findById(id).orElseThrow();
+            var s = suppliers.findAsOf(id, q[1]).orElseThrow(); // TOR 12.8: as registered at the quarter's end
             out.add(new Payee(s.publicId(), s.code(), s.name(), tin(s.tin()), a[0], a[1]));
         });
         out.sort(java.util.Comparator.comparing(Payee::name));
@@ -118,13 +122,39 @@ class Bir2307Service {
 
     @Transactional(readOnly = true)
     public Certificate certificate(UUID supplierId, int year, int quarter) {
+        return certificate(supplierId, year, quarter, null);
+    }
+
+    /**
+     * The certificate of one voucher (TOR 11.6): issued with every voucher that withholds tax, for the income payment
+     * of that voucher only, in its month of the quarter. The quarterly certificate above sums all of them.
+     */
+    @Transactional(readOnly = true)
+    public Certificate voucherCertificate(UUID voucherId) {
+        access.require(VoucherService.READ);
+        var dv = jdbc.sql("""
+                SELECT dv.id, s.public_id, dv.dv_date, dv.dv_no, dv.status FROM ap.disbursement_voucher dv JOIN sup.supplier s ON s.id = dv.supplier_id
+                WHERE dv.public_id = :id""").param("id", voucherId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getObject(2, UUID.class),
+                rs.getObject(3, LocalDate.class), rs.getString(4), rs.getString(5)}).optional().orElseThrow(() -> new Errors.NotFound("Voucher"));
+        var date = (LocalDate) dv[2];
+        if (!STATUSES.contains("'" + dv[4] + "'")) {
+            throw new Errors.RuleViolation("VOUCHER_NOT_APPROVED", "A certificate is issued for an approved voucher");
+        }
+        var c = certificate((UUID) dv[1], date.getYear(), (date.getMonthValue() - 1) / 3 + 1, (Long) dv[0]);
+        var notes = new ArrayList<String>(c.notes());
+        notes.add(0, "Certificate for voucher " + dv[3] + " of " + date + " only; the quarterly certificate sums every voucher of the quarter");
+        return new Certificate(c.year(), c.quarter(), c.periodFrom(), c.periodTo(), c.payee(), c.payor(), c.expanded(), c.expandedTotal(), c.business(),
+                c.businessTotal(), c.signatoryName(), c.signatoryTin(), c.signatoryTitle(), notes, c.finals(), c.finalsTotal());
+    }
+
+    private Certificate certificate(UUID supplierId, int year, int quarter, Long voucherId) {
         access.require(VoucherService.READ);
         var q = quarter(year, quarter);
-        var supplier = suppliers.find(supplierId).orElseThrow(() -> new Errors.NotFound("Supplier"));
+        var supplier = suppliers.findAsOf(supplierId, q[1]).orElseThrow(() -> new Errors.NotFound("Supplier")); // TOR 12.8
         var agent = config.effective(AGENT_KEY, q[1]).map(v -> parseAgent(v.value(), json)).orElseThrow(() -> new Errors.RuleViolation(
                 "WITHHOLDING_AGENT_NOT_SET", "Approve " + AGENT_KEY + " (PCSO's TIN, registered name and address as withholding agent) first"));
         var table = new HashMap<String, WithholdingTaxes.Entry>();
-        config.effective(VoucherService.TAX_KEY, q[1]).ifPresent(v -> WithholdingTaxes.parse(v.value(), json).forEach(e -> table.put(e.code(), e)));
+        TaxDefaults.withholding(config, json, q[1]).value().forEach(e -> table.put(e.code(), e));
         var notes = new ArrayList<String>();
         // per tax code: [month1, month2, month3, tax]
         var sums = new TreeMap<String, BigDecimal[]>();
@@ -132,9 +162,9 @@ class Bir2307Service {
         jdbc.sql("""
                 SELECT t.tax_code, MIN(t.description), MONTH(dv.dv_date), SUM(t.base_amount), SUM(t.amount)
                 FROM ap.dv_tax t JOIN ap.disbursement_voucher dv ON dv.id = t.dv_id
-                WHERE dv.supplier_id = :s AND dv.dv_date BETWEEN :from AND :to AND dv.status IN %s
+                WHERE dv.supplier_id = :s AND dv.dv_date BETWEEN :from AND :to AND dv.status IN %s AND (:dv IS NULL OR dv.id = :dv)
                 GROUP BY t.tax_code, MONTH(dv.dv_date)
-                """.formatted(STATUSES)).param("s", supplier.id()).param("from", q[0]).param("to", q[1]).query((rs, n) -> {
+                """.formatted(STATUSES)).param("s", supplier.id()).param("from", q[0]).param("to", q[1]).param("dv", voucherId).query((rs, n) -> {
                     var code = rs.getString(1);
                     names.putIfAbsent(code, rs.getString(2));
                     var a = sums.computeIfAbsent(code, k -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});

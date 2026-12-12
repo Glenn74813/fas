@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 
 @RestController
 @RequestMapping("/api/v1/cash")
@@ -61,16 +62,18 @@ class CashController {
     public CashReports.CashDisbursementRecord cashDisbursementRecord(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String fund) {
-        return cashReports.disbursementRecord(from, to, fund);
+            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID dimensionUnitId,
+            @RequestParam(required = false) String dimensionAsOf) {
+        return cashReports.disbursementRecord(from, to, fund, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     @GetMapping("/reports/cash-disbursed")
     public CashReports.CashDisbursed cashDisbursed(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String fund) {
-        return cashReports.cashDisbursed(from, to, fund);
+            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID dimensionUnitId,
+            @RequestParam(required = false) String dimensionAsOf) {
+        return cashReports.cashDisbursed(from, to, fund, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     @GetMapping("/petty-cash/custodians")
@@ -100,14 +103,20 @@ class CashController {
         return pettyCash.vouchers(id);
     }
 
+    /**
+     * {@code kind} EXPENSE (default; paid against receipts: {@code expenses}, or one receipt of the voucher's own payee,
+     * account and amount with {@code receiptType}/{@code receiptNo}) or ADVANCE (liquidated later; TOR 17.1).
+     */
     record NewPcv(LocalDate pcvDate, @NotBlank @Size(max = 300) String payee, @NotBlank @Size(max = 1000) String purpose,
-            @NotBlank String accountCode, @NotNull java.math.BigDecimal amount) {
+            @Size(max = 50) String accountCode, @NotNull java.math.BigDecimal amount, @Size(max = 10) String kind, @Size(max = 20) String receiptType,
+            @Size(max = 60) String receiptNo, @Size(max = 20) String supplierTin, @Size(max = 50) List<PettyCashService.ExpenseInput> expenses) {
     }
 
     @PostMapping("/petty-cash/funds/{id}/vouchers")
     @ResponseStatus(HttpStatus.CREATED)
     public PettyCashService.VoucherView issuePcv(@PathVariable UUID id, @Valid @RequestBody NewPcv b) {
-        return pettyCash.issue(id, b.pcvDate(), b.payee(), b.purpose(), b.accountCode(), b.amount());
+        return pettyCash.issue(id, new PettyCashService.IssueInput(b.pcvDate(), b.kind(), b.payee(), b.purpose(), b.accountCode(), b.amount(),
+                b.receiptType(), b.receiptNo(), b.supplierTin(), b.expenses()));
     }
 
     @PostMapping("/petty-cash/vouchers/{id}/cancel")
@@ -115,12 +124,14 @@ class CashController {
         return pettyCash.cancel(id, b.reason());
     }
 
-    record Replenish(@Size(max = 1000) String budgetAcknowledgement) {
+    /** {@code cashCounted}: the custodian's count of the cash on hand; {@code countNote} explains a difference (TOR 17.2). */
+    record Replenish(@Size(max = 1000) String budgetAcknowledgement, java.math.BigDecimal cashCounted, @Size(max = 1000) String countNote) {
     }
 
     @PostMapping("/petty-cash/funds/{id}/replenish")
     public java.util.Map<String, UUID> replenish(@PathVariable UUID id, @Valid @RequestBody(required = false) Replenish b) {
-        return java.util.Map.of("dvId", pettyCash.replenish(id, b == null ? null : b.budgetAcknowledgement()));
+        return java.util.Map.of("dvId", pettyCash.replenish(id, b == null ? null : b.budgetAcknowledgement(),
+                b == null ? null : b.cashCounted(), b == null ? null : b.countNote()));
     }
 
     record Reason(@NotBlank @Size(max = 1000) String reason) {
@@ -185,13 +196,14 @@ class CashController {
 
     // --- receipts ---
 
-    record IssueReceipt(@NotBlank String opNo, @NotEmpty List<CollectionService.PaymentInput> payments) {
+    /** {@code cashTendered}: the cash handed over, when change is due (optional). */
+    record IssueReceipt(@NotBlank String opNo, @NotEmpty List<CollectionService.PaymentInput> payments, java.math.BigDecimal cashTendered) {
     }
 
     @PostMapping("/receipts")
     @ResponseStatus(HttpStatus.CREATED)
     public CollectionService.ReceiptView issueReceipt(@Valid @RequestBody IssueReceipt b) {
-        return collections.issueReceipt(b.opNo(), b.payments());
+        return collections.issueReceipt(b.opNo(), b.payments(), b.cashTendered());
     }
 
     @GetMapping("/receipts/{id}")
@@ -204,6 +216,15 @@ class CashController {
         return collections.undeposited(fund);
     }
 
+    record SendReceipt(@jakarta.validation.constraints.Size(max = 254) String email) {
+    }
+
+    /** E-mails the payor the receipt's private link. */
+    @PostMapping("/receipts/{id}/send")
+    public CollectionService.ReceiptView sendReceipt(@PathVariable UUID id, @Valid @RequestBody(required = false) SendReceipt b) {
+        return collections.send(id, b == null ? null : b.email());
+    }
+
     @PostMapping("/receipts/{id}/cancel")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public CollectionService.ReceiptView cancelReceipt(@PathVariable UUID id, @Valid @RequestBody Reason b) {
@@ -212,19 +233,21 @@ class CashController {
 
     // --- deposits ---
 
-    record NewDeposit(@NotNull UUID bankAccountId, LocalDate depositDate, @NotEmpty List<UUID> receiptIds) {
+    /** {@code denominations}: the cash deposited by bill and coin, as on the slip (optional). */
+    record NewDeposit(@NotNull UUID bankAccountId, LocalDate depositDate, @NotEmpty List<UUID> receiptIds, List<CollectionDesk.Pieces> denominations) {
     }
 
     @PostMapping("/deposits")
     @ResponseStatus(HttpStatus.CREATED)
     public CollectionService.DepositView deposit(@Valid @RequestBody NewDeposit b) {
-        return collections.deposit(b.bankAccountId(), b.depositDate(), b.receiptIds());
+        return collections.deposit(b.bankAccountId(), b.depositDate(), b.receiptIds(), b.denominations());
     }
 
     @GetMapping("/register")
     public CollectionService.Register register(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return collections.register(from, to);
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(required = false) UUID dimensionUnitId,
+            @RequestParam(required = false) String dimensionAsOf) {
+        return collections.register(from, to, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     // --- fund transfers ---

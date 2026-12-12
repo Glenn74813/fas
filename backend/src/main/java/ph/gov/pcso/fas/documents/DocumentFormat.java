@@ -40,6 +40,12 @@ public final class DocumentFormat {
         return d == null ? "" : DATE.format(d);
     }
 
+    /** "10/26/2026 4:55 PM" in Manila time, for when something was approved. */
+    public static String dateTime(java.time.Instant t) {
+        return t == null ? "" : java.time.format.DateTimeFormatter.ofPattern("MM/dd/yyyy h:mm a", java.util.Locale.ENGLISH)
+                .format(t.atZone(java.time.ZoneId.of("Asia/Manila")));
+    }
+
     /** "October 26, 2026", for letters. */
     public static String longDate(LocalDate d) {
         return d == null ? "" : LONG_DATE.format(d);

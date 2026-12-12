@@ -64,6 +64,37 @@ class StatementLine extends BaseEntity {
     @Column(name = "unmatch_reason", length = 500)
     private String unmatchReason;
 
+    /** A bank-side item booked by an adjusting journal prepared here (TOR 18; GAM): its kind, the account and the journal. */
+    @Column(name = "adjusting_kind", length = 12)
+    private String adjustingKind;
+
+    @Column(name = "adjusting_account", length = 50)
+    private String adjustingAccount;
+
+    @Column(name = "adjusting_journal_id")
+    private java.util.UUID adjustingJournalId;
+
+    void adjusting(String kind, String account, java.util.UUID journalId) {
+        if (!"UNMATCHED".equals(status)) {
+            throw new ph.gov.pcso.fas.shared.error.Errors.Conflict("LINE_MATCHED", "Only an unmatched line is booked by an adjusting journal");
+        }
+        this.adjustingKind = kind;
+        this.adjustingAccount = account;
+        this.adjustingJournalId = journalId;
+    }
+
+    String getAdjustingKind() {
+        return adjustingKind;
+    }
+
+    String getAdjustingAccount() {
+        return adjustingAccount;
+    }
+
+    java.util.UUID getAdjustingJournalId() {
+        return adjustingJournalId;
+    }
+
     protected StatementLine() {
     }
 
@@ -111,6 +142,11 @@ class StatementLine extends BaseEntity {
         matchNote = note;
         matchedBy = by;
         matchedAt = now;
+    }
+
+    /** A credit not yet matched to anything (e.g. a gateway payout waiting for its settlement report). */
+    boolean isUnmatchedCredit() {
+        return !isDebit() && "UNMATCHED".equals(status) && adjustingJournalId == null;
     }
 
     boolean isDebit() {

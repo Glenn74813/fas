@@ -56,15 +56,15 @@ class ApiKeyService {
         this.maxDays = maxDays;
     }
 
-    record KeyView(UUID id, String name, String prefix, String status, Instant createdAt, Instant expiresAt, Instant lastUsedAt,
+    record ApiKeyView(UUID id, String name, String prefix, String status, Instant createdAt, Instant expiresAt, Instant lastUsedAt,
             Instant revokedAt, String revokeReason, boolean expired) {
     }
 
-    record ClientView(UUID id, String name, String status, List<KeyView> keys) {
+    record ClientView(UUID id, String name, String status, List<ApiKeyView> keys) {
     }
 
     /** The key itself is in {@code key} only in this answer; it cannot be shown again. */
-    record IssuedKey(KeyView view, String key) {
+    record IssuedKey(ApiKeyView view, String key) {
     }
 
     /** A request authenticated by a key. */
@@ -122,7 +122,7 @@ class ApiKeyService {
     }
 
     @Transactional
-    public KeyView revoke(UUID keyId, String reason) {
+    public ApiKeyView revoke(UUID keyId, String reason) {
         access.require(MANAGE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Give the reason for revoking the key");
@@ -159,8 +159,8 @@ class ApiKeyService {
                 }));
     }
 
-    private KeyView view(ApiKey k, Instant now) {
-        return new KeyView(k.getPublicId(), k.getName(), k.getKeyPrefix(), k.getStatus().name(), k.getCreatedAt(), k.getExpiresAt(),
+    private ApiKeyView view(ApiKey k, Instant now) {
+        return new ApiKeyView(k.getPublicId(), k.getName(), k.getKeyPrefix(), k.getStatus().name(), k.getCreatedAt(), k.getExpiresAt(),
                 k.getLastUsedAt(), k.getRevokedAt(), k.getRevokeReason(), !now.isBefore(k.getExpiresAt()));
     }
 

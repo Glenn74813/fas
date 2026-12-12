@@ -16,13 +16,17 @@ flowchart LR
     AP_CLERK(["Accounts Payable Clerk"])
     AR_ACCOUNTANT(["Accounts Receivable Accountant"])
     AUDITOR(["Internal/COA Auditor (read-only)"])
+    BILLING_OFFICER(["Billing Officer"])
     BUDGET_APPROVER(["Budget Approver"])
     BUDGET_OFFICER(["Budget Officer"])
+    CASHIER(["Cashier"])
+    CHECK_PREPARER(["Check Preparer"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     CONTROLLER(["Controller / Finance Head"])
     PETTY_CASH_CUSTODIAN(["Petty Cash Custodian"])
     REQUISITIONER(["Requisitioner"])
     REVENUE_ACCOUNTANT(["Revenue Accountant"])
+    TREASURER(["Treasurer / Cash Division Head"])
     TREASURY_OFFICER(["Treasury Officer"])
   end
   subgraph cases["accounting"]
@@ -31,26 +35,30 @@ flowchart LR
     u1("Propose cost allocation rules and prepare allocation runs")
     u2("View cost allocation rules and runs")
     u3("Approve chart-of-accounts changes")
-    u4("Propose chart-of-accounts changes")
-    u5("View the chart of accounts")
-    u6("Post manual journal lines to control accounts (G §5)")
-    u7("Approve or reject exchange rates entered by someone else")
-    u8("Maintain currencies and enter exchange rates for approval")
-    u9("View currencies, exchange rates and foreign-currency balances")
-    u10("Run the period-end revaluation of foreign-currency balances")
-    u11("Post entries between the head office and a branch through the reciprocal accounts")
-    u12("Approve journal entries and reversals")
-    u13("Prepare journal entries and submit them for approval")
-    u14("View journals and ledgers")
-    u15("Request reversal of posted journals")
-    u16("Tag or untag a posted journal as a prior-period error correction or a COA audit adjustment")
-    u17("Create fiscal years; open, soft-close and hard-close periods; request reopening")
-    u18("Post manual adjustments to a soft-closed period (G §9)")
-    u19("View fiscal years and periods")
-    u20("Approve reopening a closed period")
-    u21("Trial balance, general ledger and journal reports")
-    u22("Approve account-determination (posting) rules")
-    u23("Propose account-determination (posting) rules")
+    u4("Request deletion of an unused account created in error (approved by another person)")
+    u5("Propose chart-of-accounts changes")
+    u6("View the chart of accounts")
+    u7("Post manual journal lines to control accounts (G §5)")
+    u8("Approve or reject exchange rates entered by someone else")
+    u9("Maintain currencies and enter exchange rates for approval")
+    u10("View currencies, exchange rates and foreign-currency balances")
+    u11("Approve a foreign-currency revaluation prepared by someone else, which posts it")
+    u12("Run the period-end revaluation of foreign-currency balances")
+    u13("Post entries between the head office and a branch through the reciprocal accounts")
+    u14("Approve journal entries and reversals")
+    u15("Prepare journal entries and submit them for approval")
+    u16("View journals and ledgers")
+    u17("Request reversal of posted journals")
+    u18("Tag or untag a posted journal as a prior-period error correction or a COA audit adjustment")
+    u19("Close a period although an item of its closing checklist is not met, stating why (TOR 5.2)")
+    u20("Create fiscal years; open, soft-close and hard-close periods; request reopening")
+    u21("Post manual adjustments to a soft-closed period (G §9)")
+    u22("View fiscal years and periods")
+    u23("Approve reopening a closed period")
+    u24("Trial balance, general ledger and journal reports")
+    u25("Approve account-determination (posting) rules")
+    u26("Propose account-determination (posting) rules")
+    u27("Propose account segments, their lists of values and account-segment rules")
   end
   CHIEF_ACCOUNTANT --- u0
   ACCOUNTANT --- u1
@@ -59,50 +67,62 @@ flowchart LR
   CHIEF_ACCOUNTANT --- u2
   CONTROLLER --- u2
   CONTROLLER --- u3
-  ACCOUNTANT --- u4
+  CHIEF_ACCOUNTANT --- u4
   ACCOUNTANT --- u5
-  AP_CLERK --- u5
-  AR_ACCOUNTANT --- u5
-  AUDITOR --- u5
-  BUDGET_APPROVER --- u5
-  BUDGET_OFFICER --- u5
-  CHIEF_ACCOUNTANT --- u5
-  CONTROLLER --- u5
-  PETTY_CASH_CUSTODIAN --- u5
-  REQUISITIONER --- u5
-  REVENUE_ACCOUNTANT --- u5
-  TREASURY_OFFICER --- u5
+  ACCOUNTANT --- u6
+  AP_CLERK --- u6
+  AR_ACCOUNTANT --- u6
+  AUDITOR --- u6
+  BUDGET_APPROVER --- u6
+  BUDGET_OFFICER --- u6
   CHIEF_ACCOUNTANT --- u6
+  CONTROLLER --- u6
+  PETTY_CASH_CUSTODIAN --- u6
+  REQUISITIONER --- u6
+  REVENUE_ACCOUNTANT --- u6
+  TREASURY_OFFICER --- u6
   CHIEF_ACCOUNTANT --- u7
-  ACCOUNTANT --- u8
+  CHIEF_ACCOUNTANT --- u8
   ACCOUNTANT --- u9
-  AUDITOR --- u9
-  CHIEF_ACCOUNTANT --- u9
-  CONTROLLER --- u9
+  ACCOUNTANT --- u10
+  AP_CLERK --- u10
+  AUDITOR --- u10
+  BILLING_OFFICER --- u10
+  CASHIER --- u10
+  CHECK_PREPARER --- u10
   CHIEF_ACCOUNTANT --- u10
-  ACCOUNTANT --- u11
+  CONTROLLER --- u10
+  TREASURER --- u10
+  TREASURY_OFFICER --- u10
   CHIEF_ACCOUNTANT --- u11
+  CONTROLLER --- u11
   CHIEF_ACCOUNTANT --- u12
   ACCOUNTANT --- u13
-  ACCOUNTANT --- u14
-  AUDITOR --- u14
+  CHIEF_ACCOUNTANT --- u13
   CHIEF_ACCOUNTANT --- u14
-  CONTROLLER --- u14
   ACCOUNTANT --- u15
+  ACCOUNTANT --- u16
+  AUDITOR --- u16
   CHIEF_ACCOUNTANT --- u16
-  CHIEF_ACCOUNTANT --- u17
+  CONTROLLER --- u16
+  ACCOUNTANT --- u17
   CHIEF_ACCOUNTANT --- u18
-  ACCOUNTANT --- u19
-  AUDITOR --- u19
   CHIEF_ACCOUNTANT --- u19
   CONTROLLER --- u19
-  CONTROLLER --- u20
-  ACCOUNTANT --- u21
-  AUDITOR --- u21
+  CHIEF_ACCOUNTANT --- u20
   CHIEF_ACCOUNTANT --- u21
-  CONTROLLER --- u21
+  ACCOUNTANT --- u22
+  AUDITOR --- u22
+  CHIEF_ACCOUNTANT --- u22
   CONTROLLER --- u22
-  CHIEF_ACCOUNTANT --- u23
+  CONTROLLER --- u23
+  ACCOUNTANT --- u24
+  AUDITOR --- u24
+  CHIEF_ACCOUNTANT --- u24
+  CONTROLLER --- u24
+  CONTROLLER --- u25
+  CHIEF_ACCOUNTANT --- u26
+  CHIEF_ACCOUNTANT --- u27
 ```
 
 ## accountspayable
@@ -112,64 +132,85 @@ flowchart LR
   subgraph actors[Roles]
     direction TB
     ACCOUNTANT(["Accountant"])
+    AGM_CORPORATE(["Assistant General Manager, Corporate Services"])
     AP_CLERK(["Accounts Payable Clerk"])
     AP_DEPARTMENT_MANAGER(["Department Manager (AP)"])
     AUDITOR(["Internal/COA Auditor (read-only)"])
     CHECK_PREPARER(["Check Preparer"])
     CHECK_SIGNATORY_1(["Check Signatory (countersign)"])
     CHECK_SIGNATORY_2(["Check Signatory (principal)"])
+    CHECK_SIGNATORY_3(["Check Signatory (third)"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     CONTROLLER(["Controller / Finance Head"])
     DISBURSING_OFFICER(["Disbursing Officer"])
+    GENERAL_MANAGER(["General Manager"])
     PETTY_CASH_CUSTODIAN(["Petty Cash Custodian"])
     REQUISITIONER(["Requisitioner"])
   end
   subgraph cases["accountspayable"]
     direction TB
-    u0("Approve disbursement vouchers")
-    u1("Prepare disbursement vouchers and request their cancellation")
-    u2("View disbursement vouchers and payables reports")
-    u3("Enter supplier invoices against purchase orders and run the three-way match")
-    u4("Approve matched AP clearing entries (Department Manager, TOR 13.3)")
-    u5("Approve the final late-delivery penalty of a supplier invoice")
-    u6("Approve Requests for Payment")
-    u7("Prepare Requests for Payment for an office and attach their supporting documents")
-    u8("View all Requests for Payment")
-    u9("Approve schedules of prepaid and accrued expenses")
-    u10("Prepare schedules of prepaid and accrued expenses, post their monthly entries and record settlements")
-    u11("View the schedules of prepaid and accrued expenses")
+    u0("Prepare, send and follow up supplier confirmation letters and record the suppliers' replies")
+    u1("Approve disbursement vouchers")
+    u2("Prepare disbursement vouchers and request their cancellation")
+    u3("View disbursement vouchers and payables reports")
+    u4("Enter supplier invoices against purchase orders and run the three-way match")
+    u5("Run and review the daily AP posting proof (AP ledger against the general ledger)")
+    u6("Approve matched AP clearing entries (Department Manager, TOR 13.3)")
+    u7("Approve the final late-delivery penalty of a supplier invoice")
+    u8("Approve Requests for Payment")
+    u9("Prepare Requests for Payment for an office and attach their supporting documents")
+    u10("View all Requests for Payment")
+    u11("Approve schedules of prepaid and accrued expenses")
+    u12("Prepare schedules of prepaid and accrued expenses, post their monthly entries and record settlements")
+    u13("View the schedules of prepaid and accrued expenses")
+    u14("Approve DST and LGU share computations and tax exemptions prepared by someone else")
+    u15("See payees' full TINs in tax reports and download BIR alphalist files (each access is logged)")
+    u16("Prepare the monthly DST and LGU share computations, record tax exemptions and keep the LGU list")
   end
+  ACCOUNTANT --- u0
+  AP_CLERK --- u0
   CHIEF_ACCOUNTANT --- u0
-  CONTROLLER --- u0
-  AP_CLERK --- u1
-  ACCOUNTANT --- u2
+  CHIEF_ACCOUNTANT --- u1
+  CONTROLLER --- u1
   AP_CLERK --- u2
-  AP_DEPARTMENT_MANAGER --- u2
-  AUDITOR --- u2
-  CHECK_PREPARER --- u2
-  CHECK_SIGNATORY_1 --- u2
-  CHECK_SIGNATORY_2 --- u2
-  CHIEF_ACCOUNTANT --- u2
-  CONTROLLER --- u2
-  DISBURSING_OFFICER --- u2
-  PETTY_CASH_CUSTODIAN --- u2
+  ACCOUNTANT --- u3
+  AGM_CORPORATE --- u3
   AP_CLERK --- u3
-  AP_DEPARTMENT_MANAGER --- u4
-  AP_DEPARTMENT_MANAGER --- u5
+  AP_DEPARTMENT_MANAGER --- u3
+  AUDITOR --- u3
+  CHECK_PREPARER --- u3
+  CHECK_SIGNATORY_1 --- u3
+  CHECK_SIGNATORY_2 --- u3
+  CHECK_SIGNATORY_3 --- u3
+  CHIEF_ACCOUNTANT --- u3
+  CONTROLLER --- u3
+  DISBURSING_OFFICER --- u3
+  GENERAL_MANAGER --- u3
+  PETTY_CASH_CUSTODIAN --- u3
+  AP_CLERK --- u4
+  ACCOUNTANT --- u5
+  CHIEF_ACCOUNTANT --- u5
   AP_DEPARTMENT_MANAGER --- u6
-  AP_CLERK --- u7
-  REQUISITIONER --- u7
-  AP_CLERK --- u8
+  AP_DEPARTMENT_MANAGER --- u7
   AP_DEPARTMENT_MANAGER --- u8
-  AUDITOR --- u8
-  CHIEF_ACCOUNTANT --- u8
-  CHIEF_ACCOUNTANT --- u9
-  ACCOUNTANT --- u10
-  ACCOUNTANT --- u11
-  AP_CLERK --- u11
-  AUDITOR --- u11
+  AP_CLERK --- u9
+  REQUISITIONER --- u9
+  AP_CLERK --- u10
+  AP_DEPARTMENT_MANAGER --- u10
+  AUDITOR --- u10
+  CHIEF_ACCOUNTANT --- u10
   CHIEF_ACCOUNTANT --- u11
-  CONTROLLER --- u11
+  ACCOUNTANT --- u12
+  ACCOUNTANT --- u13
+  AP_CLERK --- u13
+  AUDITOR --- u13
+  CHIEF_ACCOUNTANT --- u13
+  CONTROLLER --- u13
+  CHIEF_ACCOUNTANT --- u14
+  CONTROLLER --- u14
+  CHIEF_ACCOUNTANT --- u15
+  CONTROLLER --- u15
+  AP_CLERK --- u16
 ```
 
 ## accountsreceivable
@@ -183,6 +224,7 @@ flowchart LR
     AR_SUPERVISOR(["Accounts Receivable Supervisor"])
     AUDITOR(["Internal/COA Auditor (read-only)"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
+    GENERAL_MANAGER(["General Manager"])
     LEGAL_COLLECTION_OFFICER(["Legal / Collection Officer"])
     REVENUE_ACCOUNTANT(["Revenue Accountant"])
     TREASURER(["Treasurer / Cash Division Head"])
@@ -208,7 +250,10 @@ flowchart LR
     u16("Approve transfers of allocated collections")
     u17("Request transfer of allocated collections to a fund's account")
     u18("Approve write-offs")
-    u19("Request write-off of an agent's small residual balance")
+    u19("Approve write-off requests as head of the agency")
+    u20("Certify write-off requests (Chief Accountant level) and record the COA decision on them")
+    u21("Review write-off requests for the legal grounds")
+    u22("Request write-off of an agent's small residual balance")
   end
   AR_SUPERVISOR --- u0
   AR_ACCOUNTANT --- u1
@@ -216,6 +261,7 @@ flowchart LR
   AR_SUPERVISOR --- u2
   AUDITOR --- u2
   CHIEF_ACCOUNTANT --- u2
+  GENERAL_MANAGER --- u2
   LEGAL_COLLECTION_OFFICER --- u2
   REVENUE_ACCOUNTANT --- u2
   TREASURER --- u2
@@ -240,7 +286,10 @@ flowchart LR
   TREASURER --- u16
   AR_ACCOUNTANT --- u17
   AR_SUPERVISOR --- u18
-  AR_ACCOUNTANT --- u19
+  GENERAL_MANAGER --- u19
+  CHIEF_ACCOUNTANT --- u20
+  LEGAL_COLLECTION_OFFICER --- u21
+  AR_ACCOUNTANT --- u22
 ```
 
 ## audit
@@ -268,6 +317,8 @@ flowchart LR
     direction TB
     AUDITOR(["Internal/COA Auditor (read-only)"])
     BANK_RECONCILER(["Bank Reconciler"])
+    BILLING_OFFICER(["Billing Officer"])
+    BILLING_SUPERVISOR(["Billing Supervisor"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     TREASURER(["Treasurer / Cash Division Head"])
   end
@@ -276,14 +327,19 @@ flowchart LR
     u0("Review and approve bank reconciliations prepared by someone else")
     u1("Match statement lines manually and upload bank statements")
     u2("View bank statements, outstanding items and reconciliations")
+    u3("Review the daily bank reconciliation and approve statement schedules (TOR 18.2, 18.4)")
   end
   CHIEF_ACCOUNTANT --- u0
   TREASURER --- u0
   BANK_RECONCILER --- u1
   AUDITOR --- u2
   BANK_RECONCILER --- u2
+  BILLING_OFFICER --- u2
+  BILLING_SUPERVISOR --- u2
   CHIEF_ACCOUNTANT --- u2
   TREASURER --- u2
+  CHIEF_ACCOUNTANT --- u3
+  TREASURER --- u3
 ```
 
 ## billing
@@ -302,27 +358,31 @@ flowchart LR
     direction TB
     u0("Prepare, finalize and send billing statements; request cancellations")
     u1("Approve the cancellation of bills and the voiding of payments and e-documents")
-    u2("Keep the customer master")
-    u3("Watch and release the BIR EIS submission queue")
-    u4("Approve credit and debit notes on bills")
-    u5("Record customer payments and issue e-invoices / e-acknowledgement receipts")
-    u6("View customers, bills, payments, e-invoices and receipts, and billing reports")
-    u7("Approve templates (TOR 26.2.2.2, 26.3.2.2)")
-    u8("Prepare billing, e-invoice and e-receipt templates")
+    u2("Approve penalties and fees billed at other than the computed amount (TOR 16.1)")
+    u3("Keep the customer master")
+    u4("Watch and release the BIR EIS submission queue")
+    u5("Approve gateway refunds and the resolution of mismatched or reversed online payments")
+    u6("Approve credit and debit notes on bills")
+    u7("Record customer payments and issue e-invoices / e-acknowledgement receipts")
+    u8("View customers, bills, payments, e-invoices and receipts, and billing reports")
+    u9("Approve templates (TOR 26.2.2.2, 26.3.2.2)")
+    u10("Prepare billing, e-invoice and e-receipt templates")
   end
   BILLING_OFFICER --- u0
   BILLING_SUPERVISOR --- u1
-  BILLING_OFFICER --- u2
-  BILLING_SUPERVISOR --- u3
+  BILLING_SUPERVISOR --- u2
+  BILLING_OFFICER --- u3
   BILLING_SUPERVISOR --- u4
-  BILLING_OFFICER --- u5
-  ACCOUNTANT --- u6
-  AUDITOR --- u6
-  BILLING_OFFICER --- u6
+  BILLING_SUPERVISOR --- u5
   BILLING_SUPERVISOR --- u6
-  CHIEF_ACCOUNTANT --- u6
-  BILLING_SUPERVISOR --- u7
+  BILLING_OFFICER --- u7
+  ACCOUNTANT --- u8
+  AUDITOR --- u8
   BILLING_OFFICER --- u8
+  BILLING_SUPERVISOR --- u8
+  CHIEF_ACCOUNTANT --- u8
+  BILLING_SUPERVISOR --- u9
+  BILLING_OFFICER --- u10
 ```
 
 ## budget
@@ -371,6 +431,7 @@ flowchart LR
     CHECK_PREPARER(["Check Preparer"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     COLLECTING_OFFICER(["Collecting / Billing Officer"])
+    CONTROLLER(["Controller / Finance Head"])
     DISBURSING_OFFICER(["Disbursing Officer"])
     PETTY_CASH_CUSTODIAN(["Petty Cash Custodian"])
     TREASURER(["Treasurer / Cash Division Head"])
@@ -384,16 +445,19 @@ flowchart LR
     u3("Reveal the full number of a PCSO bank account (audited)")
     u4("Record deposits of collections")
     u5("Record dishonored checks (Notice of Dishonored Checks) and their redemption")
-    u6("Issue and cancel orders of payment")
-    u7("Pay approved disbursement vouchers in cash")
-    u8("Set up petty cash funds")
-    u9("Issue petty cash vouchers and request replenishment (custodian)")
-    u10("Approve cancellation of receipts")
-    u11("Collect payments and issue receipts (cashier)")
-    u12("Collections, deposits and cash reports")
-    u13("Approve fund transfers")
-    u14("Request fund transfers between bank accounts")
-    u15("Record cash overages and shortages of collecting officers")
+    u6("Approve fund transfer limits")
+    u7("Propose fund transfer limits (per transaction, per day, accounts allowed, cut-off)")
+    u8("Issue and cancel orders of payment")
+    u9("Pay approved disbursement vouchers in cash")
+    u10("Approve the setting up of petty cash funds")
+    u11("Set up petty cash funds")
+    u12("Issue petty cash vouchers and request replenishment (custodian)")
+    u13("Approve cancellation of receipts")
+    u14("Collect payments and issue receipts (cashier)")
+    u15("Collections, deposits and cash reports")
+    u16("Approve fund transfers")
+    u17("Request fund transfers between bank accounts")
+    u18("Record cash overages and shortages of collecting officers")
   end
   TREASURER --- u0
   TREASURY_OFFICER --- u1
@@ -408,25 +472,29 @@ flowchart LR
   CASHIER --- u4
   CHIEF_ACCOUNTANT --- u5
   TREASURER --- u5
-  COLLECTING_OFFICER --- u6
-  DISBURSING_OFFICER --- u7
-  TREASURER --- u8
-  PETTY_CASH_CUSTODIAN --- u9
-  TREASURER --- u10
-  CASHIER --- u11
-  ACCOUNTANT --- u12
-  AUDITOR --- u12
-  BANK_RECONCILER --- u12
-  CASHIER --- u12
-  CHIEF_ACCOUNTANT --- u12
-  COLLECTING_OFFICER --- u12
-  DISBURSING_OFFICER --- u12
+  CONTROLLER --- u6
+  TREASURER --- u7
+  COLLECTING_OFFICER --- u8
+  DISBURSING_OFFICER --- u9
+  CONTROLLER --- u10
+  TREASURER --- u11
   PETTY_CASH_CUSTODIAN --- u12
-  TREASURER --- u12
-  TREASURY_OFFICER --- u12
   TREASURER --- u13
-  TREASURY_OFFICER --- u14
+  CASHIER --- u14
+  ACCOUNTANT --- u15
+  AUDITOR --- u15
+  BANK_RECONCILER --- u15
+  CASHIER --- u15
+  CHIEF_ACCOUNTANT --- u15
+  COLLECTING_OFFICER --- u15
+  CONTROLLER --- u15
+  DISBURSING_OFFICER --- u15
+  PETTY_CASH_CUSTODIAN --- u15
   TREASURER --- u15
+  TREASURY_OFFICER --- u15
+  TREASURER --- u16
+  TREASURY_OFFICER --- u17
+  TREASURER --- u18
 ```
 
 ## checkmanagement
@@ -436,14 +504,18 @@ flowchart LR
   subgraph actors[Roles]
     direction TB
     ACCOUNTANT(["Accountant"])
+    AGM_CORPORATE(["Assistant General Manager, Corporate Services"])
     AUDITOR(["Internal/COA Auditor (read-only)"])
     BANK_RECONCILER(["Bank Reconciler"])
     CHECK_PREPARER(["Check Preparer"])
     CHECK_SIGNATORY_1(["Check Signatory (countersign)"])
     CHECK_SIGNATORY_2(["Check Signatory (principal)"])
+    CHECK_SIGNATORY_3(["Check Signatory (third)"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     DISBURSING_OFFICER(["Disbursing Officer"])
+    GENERAL_MANAGER(["General Manager"])
     TREASURER(["Treasurer / Cash Division Head"])
+    TREASURY_OFFICER(["Treasury Officer"])
   end
   subgraph cases["checkmanagement"]
     direction TB
@@ -453,21 +525,47 @@ flowchart LR
     u3("Release checks to payees")
     u4("First (countersigning) signatory")
     u5("Principal signatory; a check is available once signed (TOR 15.17)")
+    u6("Third signature on checks of the amounts that need one")
+    u7("Receive (or return) the disbursing officer's report of checks disbursed, in accounting")
+    u8("Approve bank interface profiles")
+    u9("Propose bank interface profiles (file layouts, delivery, check stock and alignment)")
+    u10("Approve manual (hand-written) checks")
+    u11("Decide whether a positive pay exception is paid or returned")
+    u12("Generate and send positive pay files and record the bank's answers and exceptions")
+    u13("Approve reprints of checks already printed")
+    u14("Approve check assignment rules")
+    u15("Propose check assignment rules (which bank account pays which vouchers)")
   end
   TREASURER --- u0
   CHECK_PREPARER --- u1
   ACCOUNTANT --- u2
+  AGM_CORPORATE --- u2
   AUDITOR --- u2
   BANK_RECONCILER --- u2
   CHECK_PREPARER --- u2
   CHECK_SIGNATORY_1 --- u2
   CHECK_SIGNATORY_2 --- u2
+  CHECK_SIGNATORY_3 --- u2
   CHIEF_ACCOUNTANT --- u2
   DISBURSING_OFFICER --- u2
+  GENERAL_MANAGER --- u2
   TREASURER --- u2
+  TREASURY_OFFICER --- u2
   DISBURSING_OFFICER --- u3
   CHECK_SIGNATORY_1 --- u4
   CHECK_SIGNATORY_2 --- u5
+  CHECK_SIGNATORY_3 --- u6
+  ACCOUNTANT --- u7
+  CHIEF_ACCOUNTANT --- u7
+  TREASURER --- u8
+  TREASURY_OFFICER --- u9
+  TREASURER --- u10
+  TREASURER --- u11
+  CHECK_PREPARER --- u12
+  TREASURY_OFFICER --- u12
+  TREASURER --- u13
+  TREASURER --- u14
+  TREASURY_OFFICER --- u15
 ```
 
 ## coaaudit
@@ -536,20 +634,24 @@ flowchart LR
     PROPERTY_APPROVER(["Property Approver"])
     PROPERTY_OFFICER(["Property Officer"])
     TREASURER(["Treasurer / Cash Division Head"])
+    TREASURY_OFFICER(["Treasury Officer"])
   end
   subgraph cases["financialreporting"]
     direction TB
     u0("View the accomplishment report of every module and the cash-flow forecast")
     u1("Build, run and save ad hoc reports on the records one may read")
     u2("Share saved ad hoc reports with other users")
-    u3("Approve financial statement layouts")
-    u4("Propose financial statement layouts")
+    u3("Approve, reject or retire cash-flow forecast scenarios prepared by others")
+    u4("Prepare cash-flow forecast scenarios (assumptions) and save forecasts as baselines")
+    u5("Approve financial statement layouts")
+    u6("Propose financial statement layouts")
   end
   ACCOUNTANT --- u0
   AUDITOR --- u0
   CHIEF_ACCOUNTANT --- u0
   CONTROLLER --- u0
   TREASURER --- u0
+  TREASURY_OFFICER --- u0
   ACCOUNTANT --- u1
   AP_CLERK --- u1
   AP_DEPARTMENT_MANAGER --- u1
@@ -565,8 +667,13 @@ flowchart LR
   AR_SUPERVISOR --- u2
   CHIEF_ACCOUNTANT --- u2
   CONTROLLER --- u2
+  CHIEF_ACCOUNTANT --- u3
   CONTROLLER --- u3
-  CHIEF_ACCOUNTANT --- u4
+  TREASURER --- u3
+  ACCOUNTANT --- u4
+  TREASURY_OFFICER --- u4
+  CONTROLLER --- u5
+  CHIEF_ACCOUNTANT --- u6
 ```
 
 ## fixedassets
@@ -668,6 +775,8 @@ flowchart LR
     AUDITOR(["Internal/COA Auditor (read-only)"])
     BANK_RECONCILER(["Bank Reconciler"])
     BUDGET_OFFICER(["Budget Officer"])
+    CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
+    CONTROLLER(["Controller / Finance Head"])
     ORG_STRUCTURE_ADMIN(["Organization Structure Administrator"])
     REVENUE_ACCOUNTANT(["Revenue Accountant"])
     SUPPLIER_ADMIN(["Supplier Maintenance"])
@@ -678,10 +787,12 @@ flowchart LR
     u1("Upload files to the import pipeline (plus the import type's own permission)")
   end
   AUDITOR --- u0
+  CONTROLLER --- u0
   ACCOUNTANT --- u1
   AR_ACCOUNTANT --- u1
   BANK_RECONCILER --- u1
   BUDGET_OFFICER --- u1
+  CHIEF_ACCOUNTANT --- u1
   ORG_STRUCTURE_ADMIN --- u1
   REVENUE_ACCOUNTANT --- u1
   SUPPLIER_ADMIN --- u1
@@ -693,17 +804,39 @@ flowchart LR
 flowchart LR
   subgraph actors[Roles]
     direction TB
+    ACCOUNTANT(["Accountant"])
+    AP_CLERK(["Accounts Payable Clerk"])
+    AR_SUPERVISOR(["Accounts Receivable Supervisor"])
     AUDITOR(["Internal/COA Auditor (read-only)"])
+    CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     INTEGRATION_ADMIN(["Integration Administrator"])
+    REVENUE_ACCOUNTANT(["Revenue Accountant"])
+    SYSTEM_ADMIN(["System Administrator"])
   end
   subgraph cases["integration"]
     direction TB
-    u0("Release held and dead-lettered integration messages for delivery; receives delivery alerts")
-    u1("View outbound integration messages, their delivery attempts and channels")
+    u0("Change a feed's settings and close rejected records without posting")
+    u1("View the PCSO system feeds, their runs, records and rejected queue")
+    u2("Pull a PCSO system feed now and retry rejected records")
+    u3("Release held and dead-lettered integration messages for delivery; receives delivery alerts")
+    u4("View outbound integration messages, their delivery attempts and channels")
   end
   INTEGRATION_ADMIN --- u0
+  ACCOUNTANT --- u1
+  AP_CLERK --- u1
+  AR_SUPERVISOR --- u1
   AUDITOR --- u1
+  CHIEF_ACCOUNTANT --- u1
   INTEGRATION_ADMIN --- u1
+  REVENUE_ACCOUNTANT --- u1
+  SYSTEM_ADMIN --- u1
+  ACCOUNTANT --- u2
+  AP_CLERK --- u2
+  INTEGRATION_ADMIN --- u2
+  REVENUE_ACCOUNTANT --- u2
+  INTEGRATION_ADMIN --- u3
+  AUDITOR --- u4
+  INTEGRATION_ADMIN --- u4
 ```
 
 ## inventory
@@ -767,6 +900,29 @@ flowchart LR
   SUPPLY_OFFICER --- u13
 ```
 
+## notifications
+
+```mermaid
+flowchart LR
+  subgraph actors[Roles]
+    direction TB
+    AUDITOR(["Internal/COA Auditor (read-only)"])
+    BUDGET_OFFICER(["Budget Officer"])
+    INTEGRATION_ADMIN(["Integration Administrator"])
+    WORKFLOW_ADMIN(["Workflow Administrator"])
+  end
+  subgraph cases["notifications"]
+    direction TB
+    u0("Cancel e-mail and SMS waiting to be sent, or send failed ones again")
+    u1("View the e-mail and SMS delivery log and the SMS usage and cost report")
+  end
+  INTEGRATION_ADMIN --- u0
+  AUDITOR --- u1
+  BUDGET_OFFICER --- u1
+  INTEGRATION_ADMIN --- u1
+  WORKFLOW_ADMIN --- u1
+```
+
 ## operations
 
 ```mermaid
@@ -775,6 +931,8 @@ flowchart LR
     direction TB
     AUDITOR(["Internal/COA Auditor (read-only)"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
+    RECORDS_APPROVER(["Records Disposal Approver"])
+    RECORDS_OFFICER(["Records Officer"])
     SECURITY_ADMIN(["Security Administrator"])
     SYSTEM_ADMIN(["System Administrator"])
   end
@@ -782,18 +940,28 @@ flowchart LR
     direction TB
     u0("Acknowledge and resolve errors; receives error alerts")
     u1("View the error and transaction logs")
-    u2("Place and release legal holds on records")
-    u3("View the records retention schedule and legal holds")
+    u2("Approve retention schedule versions and records disposal requests")
+    u3("Place and release legal holds on records")
+    u4("Propose retention schedule versions, record post-audited years, archive and restore records, request disposals")
+    u5("View the records retention schedule and legal holds")
+    u6("Be notified of approved records disposals as the COA auditor (witness)")
   end
   SYSTEM_ADMIN --- u0
   AUDITOR --- u1
   SECURITY_ADMIN --- u1
   SYSTEM_ADMIN --- u1
-  CHIEF_ACCOUNTANT --- u2
-  SYSTEM_ADMIN --- u2
-  AUDITOR --- u3
+  RECORDS_APPROVER --- u2
   CHIEF_ACCOUNTANT --- u3
+  RECORDS_APPROVER --- u3
+  RECORDS_OFFICER --- u3
   SYSTEM_ADMIN --- u3
+  RECORDS_OFFICER --- u4
+  AUDITOR --- u5
+  CHIEF_ACCOUNTANT --- u5
+  RECORDS_APPROVER --- u5
+  RECORDS_OFFICER --- u5
+  SYSTEM_ADMIN --- u5
+  AUDITOR --- u6
 ```
 
 ## organization
@@ -813,6 +981,7 @@ flowchart LR
     CASHIER(["Cashier"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     COLLECTING_OFFICER(["Collecting / Billing Officer"])
+    CONFIG_ADMIN(["Configuration Administrator"])
     CONFIG_APPROVER(["Configuration Approver"])
     CONFIG_MAKER(["Configuration Maker"])
     CONTROLLER(["Controller / Finance Head"])
@@ -848,6 +1017,7 @@ flowchart LR
   CASHIER --- u3
   CHIEF_ACCOUNTANT --- u3
   COLLECTING_OFFICER --- u3
+  CONFIG_ADMIN --- u3
   CONFIG_APPROVER --- u3
   CONFIG_MAKER --- u3
   CONTROLLER --- u3
@@ -970,26 +1140,34 @@ flowchart LR
   subgraph cases["suppliers"]
     direction TB
     u0("Reveal a supplier's full bank account number (audited)")
-    u1("Approve suppliers and supplier changes")
-    u2("Propose new suppliers and supplier changes")
-    u3("View suppliers (bank account numbers masked)")
+    u1("View claimants (prize winners, beneficiaries and other confidential payees)")
+    u2("Approve suppliers and supplier changes")
+    u3("Propose new suppliers and supplier changes")
+    u4("View suppliers (bank account numbers masked)")
   end
   TREASURER --- u0
+  ACCOUNTANT --- u1
+  AP_CLERK --- u1
+  AUDITOR --- u1
+  CHIEF_ACCOUNTANT --- u1
+  SUPPLIER_ADMIN --- u1
   SUPPLIER_APPROVER --- u1
-  SUPPLIER_ADMIN --- u2
-  ACCOUNTANT --- u3
-  AP_CLERK --- u3
-  AP_DEPARTMENT_MANAGER --- u3
-  AUDITOR --- u3
-  CHIEF_ACCOUNTANT --- u3
-  PROCUREMENT_APPROVER --- u3
-  PROCUREMENT_OFFICER --- u3
-  PROPERTY_OFFICER --- u3
-  REQUISITIONER --- u3
+  TREASURER --- u1
+  SUPPLIER_APPROVER --- u2
   SUPPLIER_ADMIN --- u3
-  SUPPLIER_APPROVER --- u3
-  SUPPLY_OFFICER --- u3
-  TREASURER --- u3
+  ACCOUNTANT --- u4
+  AP_CLERK --- u4
+  AP_DEPARTMENT_MANAGER --- u4
+  AUDITOR --- u4
+  CHIEF_ACCOUNTANT --- u4
+  PROCUREMENT_APPROVER --- u4
+  PROCUREMENT_OFFICER --- u4
+  PROPERTY_OFFICER --- u4
+  REQUISITIONER --- u4
+  SUPPLIER_ADMIN --- u4
+  SUPPLIER_APPROVER --- u4
+  SUPPLY_OFFICER --- u4
+  TREASURER --- u4
 ```
 
 ## systemconfiguration
@@ -999,6 +1177,7 @@ flowchart LR
   subgraph actors[Roles]
     direction TB
     AUDITOR(["Internal/COA Auditor (read-only)"])
+    CONFIG_ADMIN(["Configuration Administrator"])
     CONFIG_APPROVER(["Configuration Approver"])
     CONFIG_MAKER(["Configuration Maker"])
   end
@@ -1007,20 +1186,26 @@ flowchart LR
     u0("Approve or reject proposed configuration values")
     u1("Define new configuration keys")
     u2("Propose configuration values")
-    u3("View configuration keys and versions")
-    u4("Create numbering series")
-    u5("View numbering series and continuity reports")
+    u3("View and edit settings as raw JSON on Settings (configuration administrators); changes still go through approval")
+    u4("View configuration keys and versions")
+    u5("Create numbering series")
+    u6("View numbering series and continuity reports")
   end
   CONFIG_APPROVER --- u0
+  CONFIG_ADMIN --- u1
   CONFIG_MAKER --- u1
+  CONFIG_ADMIN --- u2
   CONFIG_MAKER --- u2
-  AUDITOR --- u3
-  CONFIG_APPROVER --- u3
-  CONFIG_MAKER --- u3
+  CONFIG_ADMIN --- u3
+  AUDITOR --- u4
+  CONFIG_ADMIN --- u4
+  CONFIG_APPROVER --- u4
   CONFIG_MAKER --- u4
-  AUDITOR --- u5
-  CONFIG_APPROVER --- u5
   CONFIG_MAKER --- u5
+  AUDITOR --- u6
+  CONFIG_ADMIN --- u6
+  CONFIG_APPROVER --- u6
+  CONFIG_MAKER --- u6
 ```
 
 ## workflow
@@ -1029,11 +1214,13 @@ flowchart LR
 flowchart LR
   subgraph actors[Roles]
     direction TB
+    AGM_CORPORATE(["Assistant General Manager, Corporate Services"])
     AUDITOR(["Internal/COA Auditor (read-only)"])
     BUDGET_APPROVER(["Budget Approver"])
     CHIEF_ACCOUNTANT(["Chief Accountant / Accounting Reviewer"])
     CONFIG_APPROVER(["Configuration Approver"])
     CONTROLLER(["Controller / Finance Head"])
+    GENERAL_MANAGER(["General Manager"])
     ORG_STRUCTURE_ADMIN(["Organization Structure Administrator"])
     SECURITY_ADMIN(["Security Administrator"])
     SUPPLIER_APPROVER(["Supplier Approver"])
@@ -1043,29 +1230,48 @@ flowchart LR
   end
   subgraph cases["workflow"]
     direction TB
-    u0("Approve or reject proposed workflow versions")
-    u1("Propose new workflow versions (routing, levels, amounts, SLAs)")
-    u2("View workflow definitions, versions and steps")
-    u3("Delegate one's own approval authority for a period")
-    u4("Revoke anyone's delegation")
-    u5("View any approval and its history")
-    u6("Assign an open approval task to a specific eligible person")
+    u0("Approve or reject proposed holidays and office hours")
+    u1("Propose holidays, work suspensions and office hours for SLA due times")
+    u2("Approve or reject proposed workflow versions")
+    u3("Propose new workflow versions (routing, levels, amounts, SLAs)")
+    u4("View workflow definitions, versions and steps")
+    u5("Delegate one's own approval authority for a period")
+    u6("Revoke anyone's delegation")
+    u7("View any approval and its history")
+    u8("Approve as Assistant General Manager (a level of the approval matrix)")
+    u9("Approve as Finance Head (a level of the approval matrix)")
+    u10("Approve as General Manager (a level of the approval matrix)")
+    u11("Approval turnaround and SLA report")
+    u12("Assign an open approval task to a specific eligible person")
   end
   WORKFLOW_APPROVER --- u0
   WORKFLOW_ADMIN --- u1
-  AUDITOR --- u2
-  WORKFLOW_ADMIN --- u2
   WORKFLOW_APPROVER --- u2
-  BUDGET_APPROVER --- u3
-  CHIEF_ACCOUNTANT --- u3
-  CONFIG_APPROVER --- u3
-  CONTROLLER --- u3
-  ORG_STRUCTURE_ADMIN --- u3
-  SECURITY_ADMIN --- u3
-  SUPPLIER_APPROVER --- u3
-  TREASURER --- u3
+  WORKFLOW_ADMIN --- u3
+  AUDITOR --- u4
   WORKFLOW_ADMIN --- u4
-  AUDITOR --- u5
-  WORKFLOW_ADMIN --- u5
+  WORKFLOW_APPROVER --- u4
+  AGM_CORPORATE --- u5
+  BUDGET_APPROVER --- u5
+  CHIEF_ACCOUNTANT --- u5
+  CONFIG_APPROVER --- u5
+  CONTROLLER --- u5
+  GENERAL_MANAGER --- u5
+  ORG_STRUCTURE_ADMIN --- u5
+  SECURITY_ADMIN --- u5
+  SUPPLIER_APPROVER --- u5
+  TREASURER --- u5
   WORKFLOW_ADMIN --- u6
+  AUDITOR --- u7
+  WORKFLOW_ADMIN --- u7
+  AGM_CORPORATE --- u8
+  CONTROLLER --- u9
+  GENERAL_MANAGER --- u10
+  AGM_CORPORATE --- u11
+  AUDITOR --- u11
+  CONTROLLER --- u11
+  GENERAL_MANAGER --- u11
+  WORKFLOW_ADMIN --- u11
+  WORKFLOW_APPROVER --- u11
+  WORKFLOW_ADMIN --- u12
 ```

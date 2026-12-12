@@ -30,6 +30,16 @@ test('a requisitioner requests a payment with its documents; the manager approve
   const dialog = page.getByRole('dialog', { name: /Request for Payment \(draft\)/ })
   await dialog.getByLabel('Document file').setInputFiles({ name: 'soa.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetic statement of account') })
   await expect(dialog.getByLabel('Supporting documents')).toContainText('soa.txt')
+  // TOR 13.1: the kind of claim from the approved list (increment 101 demo), and each document COA Circular 2012-001 asks for it
+  const checklist = dialog.getByLabel('Document checklist')
+  await checklist.getByRole('combobox', { name: 'Kind of claim' }).click()
+  await page.getByRole('option', { name: /Rental of space or equipment/ }).click()
+  for (const doc of ['Budget Utilization Request and Status (BURS), certified for availability of allotment', 'Lease contract', 'Statement of account or billing']) {
+    await checklist.getByRole('textbox', { name: 'Document', exact: true }).fill(doc)
+    await checklist.locator('input[type=file]').setInputFiles({ name: 'document.txt', mimeType: 'text/plain', buffer: Buffer.from(`Synthetic ${doc}`) })
+    await expect(checklist.getByRole('table', { name: 'Supporting documents' })).toContainText(doc)
+  }
+  await expect(checklist).toContainText('All required documents filed')
   await dialog.getByRole('button', { name: 'Submit for approval' }).click()
   const submitted = page.getByRole('dialog', { name: /Request for Payment RFP-OPERATING-/ })
   await expect(submitted).toContainText('pending approval')

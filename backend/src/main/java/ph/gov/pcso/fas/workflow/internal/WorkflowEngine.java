@@ -44,11 +44,13 @@ class WorkflowEngine implements WorkflowApi {
     private final ApplicationEventPublisher events;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final BusinessCalendar calendar;
 
     WorkflowEngine(WorkflowDefinitionRepository definitions, WorkflowVersionRepository versions,
             WorkflowStepRepository steps, WorkflowInstanceRepository instances, ApprovalTaskRepository tasks,
             DelegationService delegations, AccessGuard access, UserDirectory users, ApplicationEventPublisher events,
-            BusinessClock clock, AuditTrail audit) {
+            BusinessClock clock, AuditTrail audit, BusinessCalendar calendar) {
+        this.calendar = calendar;
         this.definitions = definitions;
         this.versions = versions;
         this.steps = steps;
@@ -65,11 +67,11 @@ class WorkflowEngine implements WorkflowApi {
     record TaskView(UUID taskId, UUID instanceId, String documentType, String documentRef, String summary,
             java.math.BigDecimal amount, String currency, String fundCode, int stepNo, String stepName,
             int stepCount, String status, Instant openedAt, Instant dueAt, boolean escalated, String initiatorName,
-            String actingForName) {
+            String actingForName, Integer slaHours, boolean overdue) {
     }
 
     record HistoryEntry(int stepNo, String stepName, String status, String actedByName, String actedForName,
-            Instant actedAt, String comment) {
+            Instant actedAt, String comment, Instant openedAt, Instant dueAt, Integer slaHours) {
     }
 
     record InstanceView(UUID instanceId, String documentType, String documentRef, String summary, String status,
@@ -120,8 +122,54 @@ class WorkflowEngine implements WorkflowApi {
         if (actor != instance.getInitiatorUserId()) {
             throw new Errors.Forbidden("initiator of this document");
         }
-        tasks.findByInstanceIdAndStatus(instance.getId(), ApprovalTask.Status.OPEN).forEach(t -> t.cancel(clock.now()));
+        tasks.findByInstanceIdAndStatus(instance.getId(), ApprovalTask.Status.OPEN).forEach(t -> {
+            publishWithdrawn(instance, t, actor, reason);
+            t.cancel(clock.now());
+        });
         finish(instance, WorkflowEvents.Outcome.CANCELLED, actor, reason);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<OpenStep> openStep(String documentType, String documentRef) {
+        return running(documentType, documentRef).flatMap(i -> tasks.findByInstanceIdAndStatus(i.getId(), ApprovalTask.Status.OPEN).stream()
+                .findFirst().map(t -> new OpenStep(t.getStepNo(), t.getStepName(), t.getApproverPermission(), i.planned().size(), t.getDueAt())));
+    }
+
+    @Override
+    @Transactional
+    public String decide(String documentType, String documentRef, boolean approve, String comment) {
+        var instance = running(documentType, documentRef).orElseThrow(() ->
+                new Errors.Conflict("NO_APPROVAL_RUNNING", "This document has no approval in progress"));
+        var task = tasks.findByInstanceIdAndStatus(instance.getId(), ApprovalTask.Status.OPEN).stream().findFirst()
+                .orElseThrow(() -> new Errors.Conflict("NO_APPROVAL_RUNNING", "This document has no approval step open"));
+        return act(task.getPublicId(), approve ? Action.APPROVE : Action.REJECT, comment).status();
+    }
+
+    @Override
+    @Transactional
+    public void withdraw(String documentType, String documentRef, String reason) {
+        var found = running(documentType, documentRef);
+        if (found.isEmpty()) {
+            return;
+        }
+        var instance = lock(found.get());
+        if (instance.getStatus() != WorkflowInstance.Status.IN_PROGRESS) {
+            return;
+        }
+        var actor = RequestContext.current().actorUserId();
+        long by = actor == null ? instance.getInitiatorUserId() : actor;
+        var why = reason == null || reason.isBlank() ? "Withdrawn by the document's module" : reason;
+        tasks.findByInstanceIdAndStatus(instance.getId(), ApprovalTask.Status.OPEN).forEach(t -> {
+            publishWithdrawn(instance, t, by, why);
+            t.cancel(clock.now());
+        });
+        finish(instance, WorkflowEvents.Outcome.CANCELLED, by, why);
+    }
+
+    private java.util.Optional<WorkflowInstance> running(String documentType, String documentRef) {
+        return instances.findByDocumentTypeAndDocumentRefOrderByStartedAtDesc(documentType, documentRef).stream()
+                .filter(i -> i.getStatus() == WorkflowInstance.Status.IN_PROGRESS).findFirst();
     }
 
     // --- task actions ---
@@ -160,6 +208,9 @@ class WorkflowEngine implements WorkflowApi {
                 .after(Map.of("step", task.getStepNo(), "stepName", task.getStepName(),
                         "onBehalfOf", onBehalfOf == null ? "" : onBehalfOf.toString()))
                 .build());
+        events.publishEvent(new WorkflowEvents.TaskActed(task.getPublicId(), instance.getPublicId(), instance.getDocumentType(),
+                instance.getDocumentRef(), task.getStepNo(), task.getStepName(), task.getApproverPermission(),
+                WorkflowEvents.Outcome.valueOf(outcome.name()), actor, onBehalfOf, task.getActedAt()));
         switch (action) {
             case APPROVE -> {
                 var next = instance.nextStep();
@@ -198,7 +249,93 @@ class WorkflowEngine implements WorkflowApi {
         audit.record(AuditEntry.of("workflow", "tasks", "TASK_REASSIGNED").object("ApprovalTask", taskId).reason(reason)
                 .before(Map.of("assignedUserId", String.valueOf(before)))
                 .after(Map.of("assignedUserId", String.valueOf(target))).build());
+        events.publishEvent(new WorkflowEvents.TaskReassigned(task.getPublicId(), instance.getPublicId(), instance.getDocumentType(),
+                instance.getDocumentRef(), instance.getSummary(), task.getStepName(), before, target, actor(), reason.trim()));
         publishOpened(instance, task);
+    }
+
+    /**
+     * An escalation tier moves the task (TOR 1.17): to one person, if that person may act on it (otherwise the move is
+     * refused and only notified), or to the holders of a permission. Returns what was done, for the escalation log.
+     */
+    String reassignByTier(ApprovalTask task, WorkflowInstance instance, Long userId, String permission) {
+        if (userId != null) {
+            var user = users.find(userId).filter(UserDirectory.UserRef::active).orElse(null);
+            if (user == null) {
+                return "Not reassigned: the person is not an active user";
+            }
+            var check = ActionPolicy.decide(facts(task, instance, user.id(), true),
+                    p -> task.actableWith(perm -> access.userCan(p, perm, scope(instance))), List.of());
+            if (check instanceof ActionPolicy.Refused r) {
+                return "Not reassigned: " + r.message();
+            }
+            var before = task.getAssignedUserId();
+            task.assignTo(user.id());
+            audit.record(AuditEntry.of("workflow", "tasks", "TASK_REASSIGNED").object("ApprovalTask", task.getPublicId())
+                    .reason("Escalation tier").transactionRef(instance.getDocumentType() + ":" + instance.getDocumentRef())
+                    .before(Map.of("assignedUserId", String.valueOf(before))).after(Map.of("assignedUserId", String.valueOf(user.id()))).build());
+            return "Reassigned to " + name(user.id());
+        }
+        task.reassignToPermission(permission);
+        audit.record(AuditEntry.of("workflow", "tasks", "TASK_REASSIGNED").object("ApprovalTask", task.getPublicId())
+                .reason("Escalation tier").transactionRef(instance.getDocumentType() + ":" + instance.getDocumentRef())
+                .after(Map.of("reassignedPermission", permission)).build());
+        return "Reassigned to the holders of " + permission;
+    }
+
+    String displayName(long userId) {
+        return name(userId);
+    }
+
+    // --- for notices (TOR 8.1) ---
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<InstanceInfo> instanceInfo(UUID instanceId) {
+        return instances.findByPublicId(instanceId).map(i -> new InstanceInfo(i.getPublicId(), i.getDocumentType(),
+                definitions.findByDocumentType(i.getDocumentType()).map(WorkflowDefinition::getName).orElse("Document"),
+                i.getDocumentRef(), i.getSummary(), i.getInitiatorUserId(), i.getStatus().name(), i.planned()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> activeDelegatesOf(long delegatorUserId, String documentType) {
+        return delegations.activeDelegatesOf(delegatorUserId, documentType);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<PendingApproval>> pendingApprovals() {
+        var out = new java.util.TreeMap<Long, List<PendingApproval>>();
+        var names = new java.util.HashMap<String, String>();
+        var now = clock.now();
+        for (var task : tasks.findByStatusOrderByOpenedAtAsc(ApprovalTask.Status.OPEN)) {
+            var instance = instances.findById(task.getInstanceId()).orElseThrow();
+            var candidates = new java.util.LinkedHashSet<Long>();
+            if (task.getAssignedUserId() != null) {
+                candidates.add(task.getAssignedUserId());
+            } else {
+                for (var perm : java.util.Arrays.asList(task.getApproverPermission(),
+                        task.getEscalatedAt() == null ? null : task.getEscalationPermission(), task.getReassignedPermission())) {
+                    if (perm != null) {
+                        users.holders(perm, scope(instance)).forEach(u -> candidates.add(u.id()));
+                    }
+                }
+            }
+            for (var c : List.copyOf(candidates)) {
+                candidates.addAll(delegations.activeDelegatesOf(c, instance.getDocumentType()));
+            }
+            var docName = names.computeIfAbsent(instance.getDocumentType(), t -> definitions.findByDocumentType(t)
+                    .map(WorkflowDefinition::getName).orElse("Document"));
+            for (long c : candidates) {
+                if (decide(task, instance, c) instanceof ActionPolicy.Allowed a) {
+                    out.computeIfAbsent(c, k -> new ArrayList<>()).add(new PendingApproval(task.getPublicId(), docName, instance.getSummary(),
+                            task.getStepName(), task.getOpenedAt(), task.getDueAt(), task.getDueAt() != null && now.isAfter(task.getDueAt()),
+                            a.onBehalfOf() != null));
+                }
+            }
+        }
+        return out;
     }
 
     // --- queries ---
@@ -283,10 +420,23 @@ class WorkflowEngine implements WorkflowApi {
     private void open(WorkflowInstance instance, int stepNo, List<WorkflowStep> versionSteps) {
         var step = versionSteps.stream().filter(s -> s.getStepNo() == stepNo).findFirst().orElseThrow();
         instance.moveTo(stepNo);
-        var task = tasks.save(new ApprovalTask(instance.getId(), step, clock.now()));
+        var now = clock.now();
+        Instant due = null;
+        Instant reminder = null;
+        if (step.getSlaHours() != null) {
+            // SLA hours are working hours of the business calendar: office hours, no weekends or proclaimed holidays
+            var cal = calendar.current();
+            long minutes = step.getSlaHours() * 60L;
+            due = cal.plus(now, minutes);
+            if (step.getReminderPercent() != null) {
+                reminder = cal.plus(now, minutes * step.getReminderPercent() / 100);
+            }
+        }
+        var task = tasks.save(new ApprovalTask(instance.getId(), step, now, due, reminder));
         audit.record(AuditEntry.of("workflow", "tasks", "TASK_OPENED").object("ApprovalTask", task.getPublicId())
                 .transactionRef(instance.getDocumentType() + ":" + instance.getDocumentRef())
-                .after(Map.of("step", stepNo, "stepName", step.getName(), "permission", step.getApproverPermission()))
+                .after(Map.of("step", stepNo, "stepName", step.getName(), "permission", step.getApproverPermission(),
+                        "dueAt", String.valueOf(due)))
                 .build());
         publishOpened(instance, task);
     }
@@ -296,6 +446,16 @@ class WorkflowEngine implements WorkflowApi {
                 instance.getDocumentType(), instance.getDocumentRef(), instance.getSummary(), task.getStepName(),
                 task.getApproverPermission(), instance.getOrgUnitId(), instance.getFundCode(), task.getAssignedUserId(),
                 task.getDueAt(), ineligible(instance)));
+    }
+
+    /** The approvers of an open task are told it was withdrawn (TOR 8.1); published before the task is closed. */
+    private void publishWithdrawn(WorkflowInstance instance, ApprovalTask task, long by, String reason) {
+        var excluded = new HashSet<>(ineligible(instance));
+        excluded.add(by);
+        events.publishEvent(new WorkflowEvents.TaskWithdrawn(task.getPublicId(), instance.getPublicId(), instance.getDocumentType(),
+                instance.getDocumentRef(), instance.getSummary(), task.getStepName(), task.getApproverPermission(),
+                task.getEscalatedAt() == null ? null : task.getEscalationPermission(), instance.getOrgUnitId(), instance.getFundCode(),
+                task.getAssignedUserId(), excluded, by, reason));
     }
 
     Set<Long> ineligible(WorkflowInstance instance) {
@@ -330,14 +490,15 @@ class WorkflowEngine implements WorkflowApi {
         return new TaskView(t.getPublicId(), i.getPublicId(), i.getDocumentType(), i.getDocumentRef(), i.getSummary(),
                 i.getAmount(), i.getCurrency(), i.getFundCode(), t.getStepNo(), t.getStepName(), i.planned().size(),
                 t.getStatus().name(), t.getOpenedAt(), t.getDueAt(), t.getEscalatedAt() != null, name(i.getInitiatorUserId()),
-                onBehalfOf == null ? null : name(onBehalfOf));
+                onBehalfOf == null ? null : name(onBehalfOf), t.getSlaHours(), t.getDueAt() != null && clock.now().isAfter(t.getDueAt()));
     }
 
     InstanceView view(WorkflowInstance i) {
         var history = tasks.findByInstanceIdOrderByStepNoAsc(i.getId()).stream()
                 .map(t -> new HistoryEntry(t.getStepNo(), t.getStepName(), t.getStatus().name(),
                         t.getActedBy() == null ? null : name(t.getActedBy()),
-                        t.getActedFor() == null ? null : name(t.getActedFor()), t.getActedAt(), t.getComment()))
+                        t.getActedFor() == null ? null : name(t.getActedFor()), t.getActedAt(), t.getComment(), t.getOpenedAt(),
+                        t.getDueAt(), t.getSlaHours()))
                 .toList();
         return new InstanceView(i.getPublicId(), i.getDocumentType(), i.getDocumentRef(), i.getSummary(),
                 i.getStatus().name(), name(i.getInitiatorUserId()), i.getStartedAt(), i.getCompletedAt(),

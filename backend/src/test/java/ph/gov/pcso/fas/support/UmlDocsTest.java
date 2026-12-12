@@ -63,7 +63,7 @@ class UmlDocsTest {
     static final Set<String> PLATFORM = Set.of("workflow", "imports", "documents", "notifications", "integration", "identity", "organization",
             "systemconfiguration", "audit", "operations", "shared");
 
-    private final ApplicationModules modules = ApplicationModules.of(FasApplication.class);
+    private final ApplicationModules modules = ApplicationModules.of(FasApplication.class, new ph.gov.pcso.fas.DoNotIncludeTestsInAnyBuildFolder());
 
     @Test
     void theGeneratedDiagramsAreCurrent() throws IOException {

@@ -34,6 +34,13 @@ class ClearanceDocuments extends ReportDocuments {
         this.clock = clock;
     }
 
+    /** Readers of the receivables screens see the history of these documents (TOR 1.8); pseudo-types without a workflow show the audit trail. */
+    @Override
+    public Map<String, String> timelinePermissions() {
+        return Map.of("AR_REMITTANCE_TRANSFER", AgentService.READ, "AR_WRITE_OFF", AgentService.READ, "AR_FEE", AgentService.READ, "AR_LIQUIDATION",
+                AgentService.READ, "AR_ALLOWANCE", AgentService.READ, "AR_LETTER_RELEASE", AgentService.READ, "AR_CASH_ADVANCE", AgentService.READ);
+    }
+
     @Override
     protected LocalDate today() {
         return clock.today();

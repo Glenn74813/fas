@@ -22,6 +22,7 @@ import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.security.UserDirectory;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
+import ph.gov.pcso.fas.systemconfiguration.DataValidation;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
 import ph.gov.pcso.fas.workflow.WorkflowEvents;
 
@@ -51,9 +52,15 @@ class BudgetService {
     private final AuditTrail audit;
     private final JdbcClient jdbc;
 
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
+    private final DataValidation validation;
+
     BudgetService(BudgetLineRepository lines, BudgetAmendmentRepository amendments, BudgetOverrideRepository overrides,
             BudgetControl control, ChartApi chart, OrgDirectory org, WorkflowApi workflow, AccessGuard access,
-            CurrentUser currentUser, UserDirectory users, BusinessClock clock, AuditTrail audit, JdbcClient jdbc) {
+            CurrentUser currentUser, UserDirectory users, BusinessClock clock, AuditTrail audit, JdbcClient jdbc, ph.gov.pcso.fas.organization.ReportingDimensions dimensions,
+            DataValidation validation) {
+        this.dimensions = dimensions;
+        this.validation = validation;
         this.lines = lines;
         this.amendments = amendments;
         this.overrides = overrides;
@@ -99,8 +106,21 @@ class BudgetService {
      */
     @Transactional(readOnly = true)
     public List<BudgetApi.Availability> utilization(int yearNo, String fundCode, UUID orgUnitId) {
+        return utilization(yearNo, fundCode, orgUnitId, null);
+    }
+
+    /** As above, for the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public List<BudgetApi.Availability> utilization(int yearNo, String fundCode, UUID orgUnitId, UUID dimensionUnitId) {
+        return utilization(yearNo, fundCode, orgUnitId, dimensionUnitId, null);
+    }
+
+    /** With the basis of the grouping (TOR 1.4): the structure as it stood at the end of the year, or as it stands now. */
+    @Transactional(readOnly = true)
+    public List<BudgetApi.Availability> utilization(int yearNo, String fundCode, UUID orgUnitId, UUID dimensionUnitId, String dimensionAsOf) {
         access.require(READ);
         var year = chart.fiscalYear(yearNo).orElseThrow(() -> new Errors.NotFound("Fiscal year " + yearNo));
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, year.endDate());
         Long unit = orgUnitId == null ? null : org.unitOn(orgUnitId, year.endDate()).map(OrgDirectory.UnitRef::id)
                 .orElseThrow(() -> new Errors.NotFound("Org unit"));
         var asOf = clock.today().isAfter(year.endDate()) ? year.endDate() : clock.today().isBefore(year.startDate())
@@ -108,6 +128,7 @@ class BudgetService {
         return lines.findByYearNoOrderByFundCodeAscOrgUnitIdAscAccountIdAsc(yearNo).stream()
                 .filter(l -> fundCode == null || fundCode.isBlank() || l.getFundCode().equalsIgnoreCase(fundCode.trim()))
                 .filter(l -> unit == null || l.getOrgUnitId() == unit)
+                .filter(l -> by.includes(l.getOrgUnitId()))
                 .map(l -> control.view(l, asOf)).toList();
     }
 
@@ -171,8 +192,26 @@ class BudgetService {
                 .or(() -> chart.account(accountCode == null ? "" : accountCode, start));
         if (account.isEmpty()) {
             errors.add("Account " + accountCode + " does not exist in FY " + yearNo);
+        } else if (!account.get().active()) {
+            // TOR 1.9: an inactive account takes no budget. A summary (header) account may hold a budget that covers
+            // the detail accounts below it (budgeting by allotment class or object of expenditure); it is never charged.
+            errors.add("Account " + account.get().code() + " \u00b7 " + account.get().name() + " is inactive and cannot be budgeted");
         }
         return errors.isEmpty() ? new Key(yearNo, fund, unit.get().id(), account.get().id()) : null;
+    }
+
+    /**
+     * The user-defined rules for budget lines (TOR 1.11, 1.12) broken by one line, as messages naming the rule's field.
+     * {@code source} is UPLOAD, PROPOSAL or AMENDMENT; the office is given by ID or by code.
+     */
+    List<String> userRules(int yearNo, String kind, String source, String fundCode, UUID orgUnitId, String orgUnitCode, String accountCode,
+            BigDecimal amount) {
+        var office = orgUnitCode != null ? orgUnitCode.trim().toUpperCase(java.util.Locale.ROOT)
+                : orgUnitId == null ? null : org.unitOn(orgUnitId, clock.today()).map(OrgDirectory.UnitRef::code).orElse(null);
+        return validation.check(BudgetValidationTarget.CODE, clock.today(), DataValidation.Subject.of(DataValidation.values("yearNo", yearNo,
+                "kind", kind, "source", source, "fund", fundCode == null ? null : fundCode.trim().toUpperCase(java.util.Locale.ROOT),
+                "officeCode", office, "accountCode", accountCode == null ? null : accountCode.trim(), "amount", amount)))
+                .stream().map(DomainException.Violation::message).toList();
     }
 
     boolean lineExists(Key k) {
@@ -240,6 +279,7 @@ class BudgetService {
             if (d.stripTrailingZeros().scale() > 2) {
                 errors.add("At most 2 decimal places");
             }
+            errors.addAll(userRules(in.yearNo(), "EXPENSE", "AMENDMENT", l.fundCode(), l.orgUnitId(), null, l.accountCode(), d));
             errors.forEach(e -> problems.add(new DomainException.Violation("lines[" + resolved.size() + "]", "INVALID_LINE", e)));
             if (k != null && errors.isEmpty()) {
                 resolved.add(new AmendmentLine(k.fundCode(), k.orgUnitId(), k.accountId(), d));

@@ -42,6 +42,10 @@ class ConfigKey {
     @Column(name = "created_by", updatable = false)
     private Long createdBy;
 
+    /** The parts of the value that are account codes (TOR 1.10), e.g. {@code =ACCOUNTS}; null when none. See V8_9. */
+    @Column(name = "account_fields", length = 400)
+    private String accountFields;
+
     protected ConfigKey() {
     }
 
@@ -69,6 +73,10 @@ class ConfigKey {
 
     ScopeType getScopeType() {
         return scopeType;
+    }
+
+    String getAccountFields() {
+        return accountFields;
     }
 }
 
@@ -216,5 +224,9 @@ class ConfigVersion extends BaseEntity {
 
     String getDecisionReason() {
         return decisionReason;
+    }
+
+    Instant getDecidedAt() {
+        return decidedAt;
     }
 }

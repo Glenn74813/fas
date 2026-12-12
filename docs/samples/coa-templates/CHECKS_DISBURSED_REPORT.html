@@ -1,0 +1,58 @@
+<!-- Sample template (increments 110 and 131, TOR 15.12): the disbursing officer's report of checks disbursed (released) from
+     a bank account in a period, received by accounting. FAS's own complete placeholder layout (form FAS-CHK-D01), labelled
+     "Placeholder layout" on the page; PCSO replaces it by approving a new version of this template
+     (docs/evidence/tor-15/pcso-decisions.md, row 10). -->
+<style>
+  .r { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; line-height: 1.25; }
+  .r table { width: 100%; border-collapse: collapse; font-size: inherit; }
+  .r .head { text-align: center; margin-bottom: 6px; }
+  .r .agency { font-size: 13px; font-weight: bold; }
+  .r .title { font-size: 14px; font-weight: bold; margin-top: 6px; }
+  .r .copy { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 5px; }
+  .r .demo { float: left; font-size: 8px; border: 1px dashed #000; padding: 1px 5px; }
+  .r .g td, .r .g th { border: 1px solid #000; padding: 3px 4px; vertical-align: top; }
+  .r .g th { background: #f2f2f2; }
+  .r .num { text-align: right; white-space: nowrap; }
+  .r .tot td { font-weight: bold; background: #f2f2f2; }
+  .r h4 { margin: 8px 0 3px; }
+  .r .sig td { border: none; text-align: center; padding: 26px 6px 0; width: 50%; }
+  .r .sig .line { border-top: 1px solid #000; font-weight: bold; }
+  .r .form { font-size: 8px; text-align: right; }
+  .r thead { display: table-header-group; }
+  .r .sig .cap { font-size: 8px; }
+  .r .note { font-size: 8px; border-top: 1px dashed #000; margin-top: 8px; padding-top: 3px; }
+</style>
+<div class="r">
+  <span class="demo">{{layoutStatus}}</span><span class="copy">{{copyLabel}}</span>
+  <div class="form">Form {{formNo}}</div>
+  <div class="head">
+    <div>Republic of the Philippines</div>
+    <div class="agency">PHILIPPINE CHARITY SWEEPSTAKES OFFICE</div>
+    <div class="title">REPORT OF CHECKS DISBURSED</div>
+    <div>No. <b>{{reportNo}}</b> · {{status}}</div>
+  </div>
+  <table class="g">
+    <tr><td>Bank account: <b>{{bankAccount}}</b> · {{bankName}}</td><td>Fund cluster: {{fundCluster}}</td><td>Period: {{periodFrom}} to {{periodTo}}</td></tr>
+  </table>
+  <h4>Checks released</h4>
+  <table class="g">
+    <thead><tr><th>Check no.</th><th>Check date</th><th>DV no.</th><th>Payee</th><th>Amount</th><th>Released on</th><th>Received by</th></tr></thead>
+    {{#rows}}<tr><td>{{checkNo}}</td><td>{{checkDate}}</td><td>{{dvNo}}</td><td>{{payee}}</td><td class="num">{{amount}}</td><td>{{releasedOn}}</td>
+      <td>{{releasedTo}}</td></tr>{{/rows}}
+    <tr class="tot"><td colspan="4">Total ({{count}} checks)</td><td class="num">{{total}}</td><td colspan="2"></td></tr>
+  </table>
+  <h4>Certification</h4>
+  <p>I certify that the checks listed above were released to the payees or their authorized representatives on the dates shown,
+    against their identification and, where given, the payees' official receipts, and that no other check of this account was
+    released in the period.</p>
+  <p>Remarks: {{remarks}}</p>
+  <table class="sig">
+    <tr>
+      <td><div class="line">{{preparedBy}}</div>Disbursing Officer<br><span class="cap">Signature over printed name</span><br>Date: {{preparedOn}}</td>
+      <td><div class="line">{{receivedBy}}&nbsp;</div>Received by (Accounting)<br><span class="cap">Signature over printed name</span><br>Date: {{receivedOn}}</td>
+    </tr>
+  </table>
+  <div class="note">Received by: the payee or the authorized representative who signed for the check. Accounting records the report as
+    received (or returns it) in FAS; the report then cannot change. {{layoutNote}}</div>
+  <div style="font-size: 8px; margin-top: 3px">Form {{formNo}} · Printed by {{printedBy}} on {{printedAt}}</div>
+</div>

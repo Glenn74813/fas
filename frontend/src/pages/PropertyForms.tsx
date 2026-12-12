@@ -7,6 +7,7 @@ import { ErrorAlert, ReasonDialog, formatDate, today, useAction } from '../app/c
 import { CoaReports, PrintButton } from '../app/PrintDocument'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 type Col = [label: string, key: string, kind?: 'peso' | 'date' | 'num']
 
@@ -68,11 +69,11 @@ export function FormsTab() {
         { type: 'SEMI_EXPENDABLE_LEDGER_CARD', label: 'SPLC · Semi-expendable property ledger card', dates: 'period', choose: { label: 'Semi-expendable class', param: 'classCode', options: semi } },
       ]} />
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Form" value={form} onChange={(e) => setForm(e.target.value)} sx={{ minWidth: 380 }}>
+        <PickField size="small" label="Form" value={form} onChange={(e) => setForm(e.target.value)} sx={{ minWidth: 380 }}>
           {Object.entries(FORMS).map(([k, x]) => <MenuItem key={k} value={k}>{x.label}</MenuItem>)}
           <MenuItem value="SPLC">SPLC · Semi-expendable property ledger card</MenuItem>
           <MenuItem value="LEASES">Report on lease of real properties</MenuItem>
-        </TextField>
+        </PickField>
         {(f?.range || form === 'SPLC') && <TextField type="date" size="small" label="From" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />}
         <TextField type="date" size="small" label={f?.range || form === 'SPLC' ? 'To' : 'As of'} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
@@ -110,9 +111,9 @@ function LedgerCard({ from, to }: { from: string; to: string }) {
   const card = useQuery({ queryKey: ['fa-splc', cls, from, to], enabled: !!cls, queryFn: () => api<Ledger>(`/api/v1/property/forms/ledger-card?classCode=${encodeURIComponent(cls)}&from=${from}&to=${to}`) })
   return (
     <>
-      <TextField select size="small" label="Semi-expendable class" value={cls} onChange={(e) => setCls(e.target.value)} sx={{ minWidth: 280, mb: 2 }}>
+      <PickField size="small" label="Semi-expendable class" value={cls} onChange={(e) => setCls(e.target.value)} sx={{ minWidth: 280, mb: 2 }}>
         {(classes.data ?? []).filter((c) => c.kind === 'SEMI_EXPENDABLE').map((c) => <MenuItem key={c.code} value={c.code}>{c.code} {c.name}</MenuItem>)}
-      </TextField>
+      </PickField>
       <ErrorAlert error={card.error} />
       {card.data && (
         <Table size="small" aria-label="Semi-expendable property ledger card">
@@ -192,7 +193,7 @@ function LeaseDialog({ onClose }: { onClose: () => void }) {
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-            <TextField select label="PCSO is the" value={f.role} onChange={set('role')} sx={{ minWidth: 160 }}><MenuItem value="LESSOR">Lessor</MenuItem><MenuItem value="LESSEE">Lessee</MenuItem></TextField>
+            <PickField label="PCSO is the" value={f.role} onChange={set('role')} sx={{ minWidth: 160 }}><MenuItem value="LESSOR">Lessor</MenuItem><MenuItem value="LESSEE">Lessee</MenuItem></PickField>
             <TextField label="Property" value={f.property} onChange={set('property')} sx={{ flex: '1 1 240px' }} />
             <TextField label="Location" value={f.location} onChange={set('location')} sx={{ flex: '1 1 200px' }} />
             <TextField label="Area (sq m)" value={f.areaSqm} onChange={set('areaSqm')} sx={{ width: 120, minWidth: 120 }} />
@@ -207,8 +208,8 @@ function LeaseDialog({ onClose }: { onClose: () => void }) {
             <TextField label="Monthly rental" value={f.monthlyRental} onChange={set('monthlyRental')} />
             <TextField label="Deposit" value={f.deposit} onChange={set('deposit')} />
             <TextField label="Escalation" value={f.escalation} onChange={set('escalation')} sx={{ flex: '1 1 200px' }} />
-            <TextField select label="Fund" value={f.fundCode} onChange={set('fundCode')} sx={{ minWidth: 150 }}>{(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}</TextField>
-            <TextField select label="Office" value={f.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 180 }}>{(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}</TextField>
+            <PickField label="Fund" value={f.fundCode} onChange={set('fundCode')} sx={{ minWidth: 150 }}>{(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}</PickField>
+            <PickField label="Office" value={f.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 180 }}>{(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}</PickField>
           </Stack>
         </Stack>
       </DialogContent>

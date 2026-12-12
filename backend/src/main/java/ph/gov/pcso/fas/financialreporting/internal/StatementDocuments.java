@@ -24,11 +24,13 @@ class StatementDocuments extends ReportDocuments {
     private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH);
 
     private final StatementService statements;
+    private final CoaStatements coa;
     private final StatementNotes notes;
     private final BusinessClock clock;
 
-    StatementDocuments(StatementService statements, StatementNotes notes, BusinessClock clock) {
+    StatementDocuments(StatementService statements, CoaStatements coa, StatementNotes notes, BusinessClock clock) {
         this.statements = statements;
+        this.coa = coa;
         this.notes = notes;
         this.clock = clock;
     }
@@ -41,8 +43,8 @@ class StatementDocuments extends ReportDocuments {
     @Override
     protected List<Report> reports() {
         return List.of(
-                new Report("FINANCIAL_STATEMENT", "Financial statement", "an as-of date (the end of a month, e.g. 2026-12-31); statement= the statement's code; fund=",
-                        List.of("title", "asOf", "periodName", "fundLabel", "currentYear", "priorYear", "hasPrior", "hasColumns", "columns[label]",
+                new Report("FINANCIAL_STATEMENT", "Financial statement", "an as-of date (the end of a month, e.g. 2026-12-31); statement= the statement's code; fund=; dimensionUnitId= (and dimensionAsOf=REPORT_DATE or CURRENT) for the offices under a sector, region, branch …",
+                        List.of("title", "asOf", "periodName", "fundLabel", "coverage", "currentYear", "priorYear", "hasPrior", "hasColumns", "columns[label]",
                                 "rows[label, amount, prior, isHeader, isTotal, cells[value]]", "copyLabel", "printedBy", "printedAt"),
                         this::statement),
                 new Report("NOTES_TO_FS", "Notes to the financial statements", "an as-of date (the end of the year, e.g. 2026-12-31)",
@@ -57,7 +59,11 @@ class StatementDocuments extends ReportDocuments {
             throw new Errors.RuleViolation("REQUIRED", "Say which statement to print (statement= its code)");
         }
         var asOf = r.asOf();
-        var rep = statements.run(code.toUpperCase(Locale.ROOT), asOf.getYear(), asOf.getMonthValue(), r.param("fund"), 1);
+        var upper = code.toUpperCase(Locale.ROOT);
+        // the COA statements (their own page) print through the same template as the approved layouts
+        var dimension = ph.gov.pcso.fas.organization.ReportingDimensions.By.of(r.param("dimensionUnitId"), r.param("dimensionAsOf"));
+        var rep = upper.startsWith("COA_") ? coa.run(upper, asOf.getYear(), asOf.getMonthValue(), r.param("fund"), 1, dimension)
+                : statements.run(upper, asOf.getYear(), asOf.getMonthValue(), r.param("fund"), 1, dimension);
         var prior = rep.comparatives().isEmpty() ? null : rep.comparatives().get(0);
         var rows = new ArrayList<Map<String, Object>>();
         for (int i = 0; i < rep.lines().size(); i++) {
@@ -78,7 +84,10 @@ class StatementDocuments extends ReportDocuments {
         m.put("title", rep.name());
         m.put("asOf", LONG.format(rep.asOf()));
         m.put("periodName", rep.periodName());
-        m.put("fundLabel", rep.fundCode() == null ? "All funds" : rep.fundCode());
+        // the heading names the reporting dimension covered (TOR 1.2)
+        var fundLabel = rep.fundCode() == null ? "All funds" : rep.fundCode();
+        m.put("fundLabel", rep.coverage().isEmpty() ? fundLabel : fundLabel + " · " + rep.coverage());
+        m.put("coverage", rep.coverage());
         m.put("currentYear", String.valueOf(asOf.getYear()));
         m.put("priorYear", prior == null ? "" : String.valueOf(prior.yearNo()));
         m.put("hasPrior", prior != null);

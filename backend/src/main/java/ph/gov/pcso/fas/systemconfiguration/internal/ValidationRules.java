@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import ph.gov.pcso.fas.shared.error.DomainException;
@@ -20,6 +21,11 @@ import ph.gov.pcso.fas.systemconfiguration.ValidationTarget.Kind;
  * <p>A rule tests one field ({@code check}), optionally only when a condition on another field holds ({@code when}).
  * A rule on a line field is applied to each line; its condition may test the same line or the record. A blank value
  * passes every check but {@code REQUIRED}, so "required" and "format" are separate rules.
+ *
+ * <p>Ranges ({@code BETWEEN}, e.g. an account code range) and prefixes ({@code STARTS_WITH}) apply to checks and to
+ * conditions; a check or a condition may also compare a field with another field of the same kind
+ * ({@code otherField}), e.g. the document date on or before the posting date (TOR 2.1.11, 2.1.12). A line field may be
+ * compared with a field of the same line or of the record.
  */
 final class ValidationRules {
 
@@ -30,15 +36,21 @@ final class ValidationRules {
     static final long PATTERN_BUDGET_NANOS = 50_000_000L; // a pattern gets 50 ms per value
 
     enum Check {
-        REQUIRED, MIN_LENGTH, MAX_LENGTH, PATTERN, ONE_OF, NOT_ONE_OF, MIN, MAX, NOT_FUTURE, MAX_AGE_DAYS;
+        REQUIRED, MIN_LENGTH, MAX_LENGTH, PATTERN, ONE_OF, NOT_ONE_OF, MIN, MAX, NOT_FUTURE, MAX_AGE_DAYS,
+        STARTS_WITH, BETWEEN, SAME_AS_FIELD, NOT_SAME_AS_FIELD, AT_MOST_FIELD, AT_LEAST_FIELD;
 
         boolean fits(Kind kind) {
             return switch (this) {
-                case REQUIRED -> true;
-                case MIN_LENGTH, MAX_LENGTH, PATTERN, ONE_OF, NOT_ONE_OF -> kind == Kind.TEXT;
+                case REQUIRED, BETWEEN, SAME_AS_FIELD, NOT_SAME_AS_FIELD -> true;
+                case MIN_LENGTH, MAX_LENGTH, PATTERN, ONE_OF, NOT_ONE_OF, STARTS_WITH -> kind == Kind.TEXT;
                 case MIN, MAX -> kind == Kind.AMOUNT;
                 case NOT_FUTURE, MAX_AGE_DAYS -> kind == Kind.DATE;
+                case AT_MOST_FIELD, AT_LEAST_FIELD -> kind != Kind.TEXT;
             };
+        }
+
+        boolean comparesFields() {
+            return this == SAME_AS_FIELD || this == NOT_SAME_AS_FIELD || this == AT_MOST_FIELD || this == AT_LEAST_FIELD;
         }
 
         boolean needsNumber() {
@@ -47,22 +59,45 @@ final class ValidationRules {
     }
 
     enum Op {
-        IS, IS_NOT, BLANK, NOT_BLANK, MORE_THAN, LESS_THAN, AT_LEAST, AT_MOST;
+        IS, IS_NOT, BLANK, NOT_BLANK, MORE_THAN, LESS_THAN, AT_LEAST, AT_MOST, STARTS_WITH, BETWEEN,
+        SAME_AS_FIELD, NOT_SAME_AS_FIELD, MORE_THAN_FIELD, LESS_THAN_FIELD;
 
         boolean fits(Kind kind) {
             return switch (this) {
-                case IS, IS_NOT, BLANK, NOT_BLANK -> true;
+                case IS, IS_NOT, BLANK, NOT_BLANK, BETWEEN, SAME_AS_FIELD, NOT_SAME_AS_FIELD -> true;
                 case MORE_THAN, LESS_THAN, AT_LEAST, AT_MOST -> kind == Kind.AMOUNT;
+                case STARTS_WITH -> kind == Kind.TEXT;
+                case MORE_THAN_FIELD, LESS_THAN_FIELD -> kind != Kind.TEXT;
             };
+        }
+
+        boolean comparesFields() {
+            return this == SAME_AS_FIELD || this == NOT_SAME_AS_FIELD || this == MORE_THAN_FIELD || this == LESS_THAN_FIELD;
         }
     }
 
-    record Condition(String field, String op, List<String> values) {
+    /** {@code otherField} names the field compared with by the {@code *_FIELD} operators. */
+    record Condition(String field, String op, List<String> values, String otherField) {
+        Condition(String field, String op, List<String> values) {
+            this(field, op, values, null);
+        }
     }
 
-    /** One rule as stored. {@code number} is a length, an amount or a number of days; {@code text} is a pattern. */
+    /**
+     * One rule as stored. {@code number} is a length, an amount or a number of days; {@code text} is a pattern;
+     * {@code values} the list, prefixes or the two ends of a range; {@code otherField} the field a {@code *_FIELD} check
+     * compares with.
+     */
     record Rule(String id, String name, String field, String check, BigDecimal number, String text, List<String> values,
-            Condition when, String message) {
+            Condition when, String message, String otherField) {
+        Rule(String id, String name, String field, String check, BigDecimal number, String text, List<String> values,
+                Condition when, String message) {
+            this(id, name, field, check, number, text, values, when, message, null);
+        }
+
+        Rule withId(String newId) {
+            return new Rule(newId, name, field, check, number, text, values, when, message, otherField);
+        }
     }
 
     record RuleSet(List<Rule> rules) {
@@ -126,8 +161,14 @@ final class ValidationRules {
                     }
                 }
             }
-            if ((check == Check.ONE_OF || check == Check.NOT_ONE_OF) && !listOk(r.values())) {
+            if ((check == Check.ONE_OF || check == Check.NOT_ONE_OF || check == Check.STARTS_WITH) && !listOk(r.values())) {
                 p.add(at + "list between 1 and " + MAX_VALUES + " values");
+            }
+            if (check == Check.BETWEEN) {
+                rangeProblem(field, r.values()).ifPresent(x -> p.add(at + x));
+            }
+            if (check.comparesFields()) {
+                otherFieldProblem(target, field, r.otherField(), field.line()).ifPresent(x -> p.add(at + x));
             }
             if (r.when() != null) {
                 var cf = field(target, r.when().field());
@@ -143,7 +184,11 @@ final class ValidationRules {
                     if (!op.fits(cf.kind())) {
                         p.add(at + "the condition does not apply to " + cf.label());
                     }
-                    if (op != Op.BLANK && op != Op.NOT_BLANK) {
+                    if (op.comparesFields()) {
+                        otherFieldProblem(target, cf, r.when().otherField(), field.line()).ifPresent(x -> p.add(at + "the condition: " + x));
+                    } else if (op == Op.BETWEEN) {
+                        rangeProblem(cf, r.when().values()).ifPresent(x -> p.add(at + "the condition: " + x));
+                    } else if (op != Op.BLANK && op != Op.NOT_BLANK) {
                         if (!listOk(r.when().values())) {
                             p.add(at + "the condition needs between 1 and " + MAX_VALUES + " values");
                         } else if (cf.kind() == Kind.AMOUNT && r.when().values().stream().anyMatch(v -> amount(v) == null)) {
@@ -158,10 +203,54 @@ final class ValidationRules {
         return p;
     }
 
+    /** The two ends of a range, in order and of the field's kind. */
+    private static Optional<String> rangeProblem(ValidationTarget.Field field, List<String> values) {
+        if (values == null || values.size() != 2 || values.stream().anyMatch(v -> v == null || v.isBlank() || v.length() > 200)) {
+            return Optional.of("a range needs a lowest and a highest value");
+        }
+        if (field.kind() == Kind.AMOUNT && values.stream().anyMatch(v -> amount(v) == null)) {
+            return Optional.of("the range of " + field.label() + " needs amounts");
+        }
+        if (field.kind() == Kind.DATE && values.stream().anyMatch(v -> date(v) == null)) {
+            return Optional.of("the range of " + field.label() + " needs dates (YYYY-MM-DD)");
+        }
+        if (compare(field.kind(), values.get(0), values.get(1)) > 0) {
+            return Optional.of("the range of " + field.label() + " starts after it ends");
+        }
+        return Optional.empty();
+    }
+
+    /** The field a comparison names: known, not the field itself, of the same kind, and not a line field for a record rule. */
+    private static Optional<String> otherFieldProblem(ValidationTarget target, ValidationTarget.Field field, String other, boolean lineRule) {
+        var o = field(target, other);
+        if (o == null) {
+            return Optional.of("name the field to compare " + field.label() + " with");
+        }
+        if (o.key().equals(field.key())) {
+            return Optional.of(field.label() + " cannot be compared with itself");
+        }
+        if (o.kind() != field.kind()) {
+            return Optional.of(field.label() + " and " + o.label() + " are not the same kind of value");
+        }
+        if (o.line() && !lineRule) {
+            return Optional.of("a rule on the record cannot depend on a line field (" + o.label() + ")");
+        }
+        return Optional.empty();
+    }
+
     /** The broken rules. Assumes {@code set} passed {@link #problems}. */
     static List<DomainException.Violation> evaluate(ValidationTarget target, RuleSet set, LocalDate today,
             DataValidation.Subject subject) {
-        var out = new ArrayList<DomainException.Violation>();
+        return broken(target, set, today, subject).stream().map(Broken::violation).toList();
+    }
+
+    /** One failed check and the rule it broke. */
+    record Broken(Rule rule, DomainException.Violation violation) {
+    }
+
+    /** As {@link #evaluate}, keeping the rule each violation comes from (so an error can name it). */
+    static List<Broken> broken(ValidationTarget target, RuleSet set, LocalDate today, DataValidation.Subject subject) {
+        var out = new ArrayList<Broken>();
         for (var r : set.rules()) {
             var field = field(target, r.field());
             if (field == null) {
@@ -170,14 +259,14 @@ final class ValidationRules {
             if (field.line()) {
                 for (int i = 0; i < subject.lines().size(); i++) {
                     var line = subject.lines().get(i);
-                    if (applies(target, r, subject.values(), line) && !passes(r, field, line.get(field.key()), today)) {
-                        out.add(new DomainException.Violation("lines[" + i + "]." + field.key(), "USER_RULE",
-                                "Line " + (i + 1) + ": " + message(r, field)));
+                    if (applies(target, r, subject.values(), line) && !passes(target, r, field, line.get(field.key()), today, subject.values(), line)) {
+                        out.add(new Broken(r, new DomainException.Violation("lines[" + i + "]." + field.key(), "USER_RULE",
+                                "Line " + (i + 1) + ": " + message(target, r, field))));
                     }
                 }
             } else if (applies(target, r, subject.values(), Map.of())
-                    && !passes(r, field, subject.values().get(field.key()), today)) {
-                out.add(new DomainException.Violation(field.key(), "USER_RULE", message(r, field)));
+                    && !passes(target, r, field, subject.values().get(field.key()), today, subject.values(), Map.of())) {
+                out.add(new Broken(r, new DomainException.Violation(field.key(), "USER_RULE", message(target, r, field))));
             }
         }
         return out;
@@ -196,6 +285,21 @@ final class ValidationRules {
         if (op == Op.BLANK || op == Op.NOT_BLANK) {
             return blank(raw) == (op == Op.BLANK);
         }
+        if (op.comparesFields()) {
+            var of = field(target, r.when().otherField());
+            var other = of == null ? null : of.line() ? line.get(of.key()) : record.get(of.key());
+            if (blank(raw) || blank(other)) {
+                return op == Op.NOT_SAME_AS_FIELD && blank(raw) != blank(other);
+            }
+            int c = compareValues(cf.kind(), raw, other);
+            return switch (op) {
+                case SAME_AS_FIELD -> c == 0;
+                case NOT_SAME_AS_FIELD -> c != 0;
+                case MORE_THAN_FIELD -> c > 0;
+                case LESS_THAN_FIELD -> c < 0;
+                default -> false;
+            };
+        }
         if (blank(raw)) {
             return op == Op.IS_NOT;
         }
@@ -207,14 +311,32 @@ final class ValidationRules {
             case LESS_THAN -> cmp(raw, values.get(0)) < 0;
             case AT_LEAST -> cmp(raw, values.get(0)) >= 0;
             case AT_MOST -> cmp(raw, values.get(0)) <= 0;
+            case STARTS_WITH -> values.stream().anyMatch(v -> startsWith(raw, v));
+            case BETWEEN -> inRange(cf.kind(), raw, values);
             default -> false;
         };
     }
 
-    private static boolean passes(Rule r, ValidationTarget.Field field, Object raw, LocalDate today) {
+    private static boolean passes(ValidationTarget target, Rule r, ValidationTarget.Field field, Object raw, LocalDate today,
+            Map<String, Object> record, Map<String, Object> line) {
         var check = Check.valueOf(r.check().trim().toUpperCase(Locale.ROOT));
         if (blank(raw)) {
             return check != Check.REQUIRED;
+        }
+        if (check.comparesFields()) {
+            var of = field(target, r.otherField());
+            var other = of == null ? null : of.line() ? line.get(of.key()) : record.get(of.key());
+            if (blank(other)) {
+                return check != Check.SAME_AS_FIELD; // nothing to compare with: only "the same as" fails
+            }
+            int c = compareValues(field.kind(), raw, other);
+            return switch (check) {
+                case SAME_AS_FIELD -> c == 0;
+                case NOT_SAME_AS_FIELD -> c != 0;
+                case AT_MOST_FIELD -> c <= 0;
+                case AT_LEAST_FIELD -> c >= 0;
+                default -> true;
+            };
         }
         return switch (check) {
             case REQUIRED -> true;
@@ -227,7 +349,44 @@ final class ValidationRules {
             case MAX -> number(raw) != null && number(raw).compareTo(r.number()) <= 0;
             case NOT_FUTURE -> asDate(raw) != null && !asDate(raw).isAfter(today);
             case MAX_AGE_DAYS -> asDate(raw) != null && !asDate(raw).isBefore(today.minusDays(r.number().longValue()));
+            case STARTS_WITH -> r.values().stream().anyMatch(v -> startsWith(raw, v));
+            case BETWEEN -> inRange(field.kind(), raw, r.values());
+            case SAME_AS_FIELD, NOT_SAME_AS_FIELD, AT_MOST_FIELD, AT_LEAST_FIELD -> true;
         };
+    }
+
+    private static boolean startsWith(Object raw, String prefix) {
+        return text(raw).toUpperCase(Locale.ROOT).startsWith(prefix.trim().toUpperCase(Locale.ROOT));
+    }
+
+    /** Within the two ends, both included; text compares in alphabetical order, ignoring case (e.g. account codes). */
+    private static boolean inRange(Kind kind, Object raw, List<String> range) {
+        var v = kind == Kind.TEXT ? text(raw) : kind == Kind.AMOUNT ? number(raw) : asDate(raw);
+        if (v == null) {
+            return false;
+        }
+        return compareValues(kind, v, range.get(0)) >= 0 && compareValues(kind, v, range.get(1)) <= 0;
+    }
+
+    /** Compares two values of a kind (either may be text); unreadable values compare as equal. */
+    static int compareValues(Kind kind, Object a, Object b) {
+        return switch (kind) {
+            case TEXT -> text(a).compareToIgnoreCase(text(b));
+            case AMOUNT -> {
+                var x = number(a);
+                var y = number(b);
+                yield x == null || y == null ? 0 : x.compareTo(y);
+            }
+            case DATE -> {
+                var x = asDate(a);
+                var y = asDate(b);
+                yield x == null || y == null ? 0 : x.compareTo(y);
+            }
+        };
+    }
+
+    private static int compare(Kind kind, String a, String b) {
+        return compareValues(kind, a, b);
     }
 
     /** The whole value must match. A pattern that runs too long counts as not matching, so it cannot stall a save. */
@@ -240,6 +399,10 @@ final class ValidationRules {
     }
 
     static String message(Rule r, ValidationTarget.Field field) {
+        return message(null, r, field);
+    }
+
+    static String message(ValidationTarget target, Rule r, ValidationTarget.Field field) {
         if (r.message() != null && !r.message().isBlank()) {
             return r.message().trim();
         }
@@ -256,7 +419,18 @@ final class ValidationRules {
             case MAX -> label + " cannot exceed " + n;
             case NOT_FUTURE -> label + " cannot be in the future";
             case MAX_AGE_DAYS -> label + " cannot be more than " + n + " days ago";
+            case STARTS_WITH -> label + " must start with " + String.join(", ", r.values());
+            case BETWEEN -> label + " must be from " + r.values().get(0) + " to " + r.values().get(1);
+            case SAME_AS_FIELD -> label + " must be the same as " + otherLabel(target, r);
+            case NOT_SAME_AS_FIELD -> label + " cannot be the same as " + otherLabel(target, r);
+            case AT_MOST_FIELD -> label + (field.kind() == Kind.DATE ? " cannot be after " : " cannot exceed ") + otherLabel(target, r);
+            case AT_LEAST_FIELD -> label + (field.kind() == Kind.DATE ? " cannot be before " : " cannot be less than ") + otherLabel(target, r);
         };
+    }
+
+    private static String otherLabel(ValidationTarget target, Rule r) {
+        var o = target == null ? null : field(target, r.otherField());
+        return o == null ? String.valueOf(r.otherField()) : o.label().toLowerCase(Locale.ROOT);
     }
 
     static String checkLabel(Check c) {
@@ -271,6 +445,12 @@ final class ValidationRules {
             case MAX -> "At most";
             case NOT_FUTURE -> "Not in the future";
             case MAX_AGE_DAYS -> "Not older than N days";
+            case STARTS_WITH -> "Starts with";
+            case BETWEEN -> "In the range";
+            case SAME_AS_FIELD -> "Same as another field";
+            case NOT_SAME_AS_FIELD -> "Different from another field";
+            case AT_MOST_FIELD -> "At most / on or before another field";
+            case AT_LEAST_FIELD -> "At least / on or after another field";
         };
     }
 

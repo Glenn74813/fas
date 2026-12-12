@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -52,6 +53,10 @@ class Prize extends BaseEntity {
     private String claimJob;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(name = "forfeiture_journal_id")
+    private java.util.UUID forfeitureJournalId;
+    @Column(name = "forfeiture_booked_on")
+    private LocalDate forfeitureBookedOn;
 
     protected Prize() {
     }
@@ -73,6 +78,23 @@ class Prize extends BaseEntity {
         }
         claimedOn = on;
         claimJob = job;
+    }
+
+    /** The forfeiture has been booked to the receiving fund (TOR 19.11; CL-073). */
+    void forfeitureBooked(java.util.UUID journalId, LocalDate on) {
+        if (forfeitureJournalId != null) {
+            throw new Errors.Conflict("FORFEITURE_BOOKED", "The forfeiture of prize " + prizeRef + " was already booked on " + forfeitureBookedOn);
+        }
+        forfeitureJournalId = journalId;
+        forfeitureBookedOn = on;
+    }
+
+    java.util.UUID getForfeitureJournalId() {
+        return forfeitureJournalId;
+    }
+
+    LocalDate getForfeitureBookedOn() {
+        return forfeitureBookedOn;
     }
 
     String getPrizeRef() {
@@ -113,6 +135,10 @@ interface PrizeRepository extends JpaRepository<Prize, Long> {
 
     @Query("select p from Prize p where p.claimedOn is null and p.drawDate <= :d order by p.drawDate, p.id")
     List<Prize> unclaimedDrawnBy(@Param("d") LocalDate date);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Prize p where p.claimedOn is null and p.forfeitureJournalId is null and p.drawDate <= :d order by p.drawDate, p.id")
+    List<Prize> lockUnbookedDrawnBy(@Param("d") LocalDate date);
 }
 
 /** The approved claim period ({@value #KEY}, CL-073), read for the draw date. */
@@ -140,7 +166,7 @@ class PrizeClaimPeriod {
 
 /**
  * Forfeitures as of a date (TOR 19.11): prizes still unclaimed after the approved claim period from their draw.
- * Report only: how forfeited prizes are accounted for (e.g. reverting to the Charity Fund) awaits PCSO (CL-073).
+ * They are booked to the receiving fund by {@link ForfeitureBooking} under the approved {@code rev.forfeiture-treatment}.
  */
 @Service
 class ForfeitureService {
@@ -159,11 +185,13 @@ class ForfeitureService {
         this.clock = clock;
     }
 
-    record ForfeitedPrize(String prizeRef, String gameCode, LocalDate drawDate, String tier, BigDecimal amount, LocalDate forfeitedOn, String branchCode) {
+    /** {@code bookedOn}: when the forfeiture was booked to the receiving fund (TOR 19.11), null while it is not. */
+    record ForfeitedPrize(String prizeRef, String gameCode, LocalDate drawDate, String tier, BigDecimal amount, LocalDate forfeitedOn, String branchCode,
+            LocalDate bookedOn) {
     }
 
     record Report(LocalDate asOf, List<ForfeitedPrize> forfeited, Map<String, BigDecimal> forfeitedByGame, BigDecimal totalForfeited,
-            BigDecimal stillClaimable, int stillClaimableCount) {
+            BigDecimal stillClaimable, int stillClaimableCount, BigDecimal notYetBooked) {
     }
 
     @Transactional(readOnly = true)
@@ -178,14 +206,15 @@ class ForfeitureService {
             var deadline = period.deadline(p.getDrawDate());
             if (deadline.isBefore(d)) {
                 rows.add(new ForfeitedPrize(p.getPrizeRef(), p.getGameCode(), p.getDrawDate(), p.getTier(), p.getAmount(), deadline.plusDays(1),
-                        p.getBranchUnitId() == null ? null : org.unit(p.getBranchUnitId()).orElseThrow().code()));
+                        p.getBranchUnitId() == null ? null : org.unit(p.getBranchUnitId()).orElseThrow().code(), p.getForfeitureBookedOn()));
                 byGame.merge(p.getGameCode(), p.getAmount(), BigDecimal::add);
             } else {
                 claimable = claimable.add(p.getAmount());
                 claimableCount++;
             }
         }
-        return new Report(d, rows, byGame, byGame.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add), claimable, claimableCount);
+        return new Report(d, rows, byGame, byGame.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add), claimable, claimableCount,
+                rows.stream().filter(r -> r.bookedOn() == null).map(ForfeitedPrize::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 }
 
@@ -198,11 +227,21 @@ class PrizeImport implements ImportType {
     private final OrgDirectory org;
     private final BusinessClock clock;
 
-    PrizeImport(PrizeRepository prizes, GameRepository games, OrgDirectory org, BusinessClock clock) {
+    private final JdbcClient jdbc;
+
+    PrizeImport(PrizeRepository prizes, GameRepository games, OrgDirectory org, BusinessClock clock, JdbcClient jdbc) {
+        this.jdbc = jdbc;
         this.prizes = prizes;
         this.games = games;
         this.org = org;
         this.clock = clock;
+    }
+
+
+    /** What the upload wrote, read back after commit (TOR 1.19). */
+    @Override
+    public java.util.Optional<Reconciliation> reconcile(String jobId) {
+        return java.util.Optional.of(jdbc.sql("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM rev.prize WHERE import_job = :j").param("j", jobId).query((rs, n) -> new Reconciliation(rs.getLong(1), rs.getBigDecimal(2))).single());
     }
 
     @Override
@@ -282,9 +321,18 @@ class PrizeClaimImport implements ImportType {
     private final PrizeRepository prizes;
     private final PrizeClaimPeriod period;
 
-    PrizeClaimImport(PrizeRepository prizes, PrizeClaimPeriod period) {
+    private final JdbcClient jdbc;
+
+    PrizeClaimImport(PrizeRepository prizes, PrizeClaimPeriod period, JdbcClient jdbc) {
         this.prizes = prizes;
         this.period = period;
+        this.jdbc = jdbc;
+    }
+
+    /** What the upload wrote, read back after commit (TOR 1.19). */
+    @Override
+    public java.util.Optional<Reconciliation> reconcile(String jobId) {
+        return java.util.Optional.of(jdbc.sql("SELECT COUNT(*) FROM rev.prize WHERE claim_job = :j").param("j", jobId).query((rs, n) -> new Reconciliation(rs.getLong(1), null)).single());
     }
 
     @Override

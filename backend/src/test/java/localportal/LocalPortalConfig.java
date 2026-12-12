@@ -53,6 +53,44 @@ class LocalPortalConfig {
                 .build();
     }
 
+    /**
+     * Cloudflare demo (cloudflare/README.md): requests that reach this portal through Cloudflare (they carry
+     * {@code CF-Connecting-IP}) must come from the gateway Worker, which adds the key stored in
+     * {@code .local/cloudflare-demo/gateway-key}. Anyone who finds the quick-tunnel address therefore cannot skip the
+     * site's passcode. Local requests (the browser on :8181, Playwright) carry no Cloudflare header and are unaffected;
+     * without the key file the check is off. The file is read on each request, so the demo scripts can create or
+     * change it while the portal runs.
+     */
+    @Bean
+    org.springframework.boot.web.servlet.FilterRegistrationBean<jakarta.servlet.Filter> cloudflareGatewayGuard() {
+        var keyFile = java.nio.file.Path.of(System.getenv().getOrDefault("FAS_DEMO_STATE_DIR", "../.local/cloudflare-demo"), "gateway-key")
+                .toAbsolutePath().normalize();
+        jakarta.servlet.Filter filter = (request, response, chain) -> {
+            var http = (jakarta.servlet.http.HttpServletRequest) request;
+            if (http.getHeader("CF-Connecting-IP") != null && !gatewayKeyMatches(keyFile, http.getHeader("X-FAS-Gateway-Key"))) {
+                ((jakarta.servlet.http.HttpServletResponse) response).sendError(403);
+                return;
+            }
+            chain.doFilter(request, response);
+        };
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(filter);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
+    }
+
+    private static boolean gatewayKeyMatches(java.nio.file.Path keyFile, String given) {
+        if (!java.nio.file.Files.isRegularFile(keyFile)) {
+            return true; // Cloudflare demo not set up: nothing to enforce
+        }
+        try {
+            var expected = java.nio.file.Files.readString(keyFile).trim();
+            return given != null && !expected.isEmpty() && java.security.MessageDigest.isEqual(
+                    expected.getBytes(java.nio.charset.StandardCharsets.UTF_8), given.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
     @Bean
     RouterFunction<ServerResponse> demoSignInRoutes(JdbcClient jdbc, ph.gov.pcso.fas.identity.internal.SessionLimiter limiter) {
         return RouterFunctions.route()
@@ -73,7 +111,12 @@ class LocalPortalConfig {
                     servlet.getSession(true);
                     servlet.changeSessionId();
                     servlet.getSession().setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
-                    limiter.endOtherSessions(oid.toString(), servlet.getSession().getId()); // one session per user, as at a real sign-in
+                    // One session per user (RMC 5-2021) holds in production. The demo users are shared by everyone trying
+                    // the demo (fas-demo.pages.dev, the browser pane, screen checks), so here a sign-in does not end the
+                    // others' sessions unless -Dfas.demo.single-session=true asks for the production behaviour.
+                    if (Boolean.getBoolean("fas.demo.single-session")) {
+                        limiter.endOtherSessions(oid.toString(), servlet.getSession().getId());
+                    }
                     return ServerResponse.status(303).header("Location", "/").build();
                 })
                 .build();

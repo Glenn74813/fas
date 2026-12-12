@@ -86,7 +86,9 @@ class SchemaDocsIT extends SqlServerIntegrationTest {
         try (var in = SchemaDocsIT.class.getResourceAsStream("/schema-notes.properties")) {
             extra.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
         }
-        extra.forEach((k, v) -> notes.tables.putIfAbsent((String) k, (String) v));
+        // schema.table describes a table, schema.table.column a column (Increment 150)
+        extra.forEach((k, v) -> (((String) k).chars().filter(ch -> ch == '.').count() == 2 ? notes.columns : notes.tables)
+                .putIfAbsent((String) k, (String) v));
         assertThat(tables.keySet()).as("every table is described (migration comment, entity Javadoc or schema-notes.properties)")
                 .allMatch(notes.tables::containsKey);
         assertThat(tables.keySet().stream().map(k -> k.substring(0, k.indexOf('.'))).distinct())
@@ -219,7 +221,7 @@ class SchemaDocsIT extends SqlServerIntegrationTest {
         final List<String[]> scripts = new ArrayList<>();
 
         private static final Pattern CREATE = Pattern.compile("(?i)^\\s*CREATE\\s+(?:TABLE|VIEW)\\s+([a-z_]+)\\.([a-z_0-9]+)");
-        private static final Pattern ALTER_ADD = Pattern.compile("(?i)^\\s*ALTER\\s+TABLE\\s+([a-z_]+)\\.([a-z_0-9]+)\\s+ADD\\s+([a-z_0-9]+)\\s");
+        private static final Pattern ALTER_ADD = Pattern.compile("(?i)^\\s*ALTER\\s+TABLE\\s+([a-z_]+)\\.\\[?([a-z_0-9]+)]?\\s+ADD\\s+([a-z_0-9]+)\\s");
         private static final Pattern COLUMN = Pattern.compile("(?i)^\\s+([a-z_][a-z_0-9]*)\\s+[A-Z].*?--\\s*(.+)$");
 
         Notes(Path dir) throws IOException {

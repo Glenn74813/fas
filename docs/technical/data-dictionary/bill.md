@@ -30,6 +30,7 @@ Created in `V7_3__bir_cas.sql`.
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `decided_at` | datetime2(3) | yes |  | When it was decided. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `approved_by` | bigint | yes | FK → `iam.fas_user.id` | User who approved it. |
 
 - unique: uq_adj_note_public (public_id)
 - check ck_adj_note_kind: `([kind]='DEBIT' OR [kind]='CREDIT')`
@@ -37,6 +38,25 @@ Created in `V7_3__bir_cas.sql`.
 - check ck_adj_note_total: `([total]>(0))`
 - index ix_adj_note_bill (bill_id)
 - index unique index: uq_adj_note_no (note_no) filtered
+
+## bill.bill_revision
+
+TOR 16.4: a finalized bill's wording (particulars, narrative, collection instructions, customer address as printed) is revised with a reason; each revision is kept and the bill is reprinted as "Revised copy".
+
+Created in `V11_4__billing_statement_gaps.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `bill_id` | bigint | no | FK → `bill.billing_statement.id` |  |
+| `revision_no` | int | no |  |  |
+| `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
+| `before_json` | nvarchar(max) | no |  |  |
+| `after_json` | nvarchar(max) | no |  |  |
+| `revised_by` | bigint | no | FK → `iam.fas_user.id` | User who revised it. |
+| `revised_at` | datetime2(3) | no |  | When it was revised. |
+
+- unique: uq_brev_no (bill_id, revision_no)
 
 ## bill.billing_line
 
@@ -62,6 +82,10 @@ Created in `V4_5__billing.sql`.
 | `tax_amount` | decimal(19,4) | no |  |  |
 | `total` | decimal(19,4) | no |  |  |
 | `paid` | decimal(19,4) | no |  |  |
+| `fc_unit_price` | decimal(19,4) | yes |  |  |
+| `fc_discount` | decimal(19,4) | yes |  |  |
+| `fc_total` | decimal(19,4) | yes |  |  |
+| `charge_code` | nvarchar(30) | yes |  | on a penalty bill: PENALTY or the fee's code |
 
 - unique: uq_bline (bill_id, line_no)
 - check ck_bline_comp: `([component]='PENALTY' OR [component]='INTEREST' OR [component]='PRINCIPAL')`
@@ -109,13 +133,23 @@ Created in `V4_5__billing.sql`.
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `finalized_at` | datetime2(3) | yes |  | When it was finalized. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
-| `narrative` | nvarchar(4000) | yes |  |  |
+| `narrative` | nvarchar(max) | yes |  |  |
 | `replaces_bill_id` | bigint | yes | FK → `bill.billing_statement.id` |  |
 | `penalty_of_bill_id` | bigint | yes | FK → `bill.billing_statement.id` |  |
 | `recurring_id` | bigint | yes |  |  |
+| `currency_code` | nchar(3) | yes | FK → `acct.currency.code` |  |
+| `fx_rate` | decimal(19,8) | yes |  |  |
+| `fx_rate_date` | date | yes |  |  |
+| `fx_rate_reason` | nvarchar(500) | yes |  |  |
+| `fc_total` | decimal(19,4) | yes |  |  |
+| `fc_paid` | decimal(19,4) | yes |  |  |
+| `collection_instructions` | nvarchar(4000) | yes |  |  |
+| `content_template_id` | bigint | yes | FK → `bill.content_template.id` |  |
+| `revision_no` | int | no |  | default `((0))` |
 
 - unique: uq_bill_public (public_id)
 - check ck_bill_due: `([due_date]>=[bill_date])`
+- check ck_bill_fc: `([currency_code] IS NULL AND [fx_rate] IS NULL AND [fc_total] IS NULL AND [fc_paid] IS NULL OR [currency_code]<>'PHP' AND [fx_rate]>(0) AND [fx_rate_date] IS NOT NULL AND [fc_total]>(0) AND [fc_paid]>=(0) AND [fc_paid]<=[fc_total])`
 - check ck_bill_paid: `([paid]>=(0) AND [paid]<=[total])`
 - check ck_bill_status: `([status]='CANCELLED' OR [status]='CANCEL_PENDING' OR [status]='PAID' OR [status]='PARTIALLY_PAID' OR [status]='SENT' OR [status]='FINALIZED' OR [status]='DRAFT')`
 - index ix_bill_customer (customer_id, status)
@@ -123,9 +157,73 @@ Created in `V4_5__billing.sql`.
 - index unique index: uq_bill_recurring_date (recurring_id, bill_date) filtered
 - index unique index: uq_bill_source (source_module, source_ref) filtered
 
+## bill.charge_adjustment
+
+TOR 16.1: a penalty or fee billed at other than the computed amount (reduced, waived or increased) is approved by someone other than the officer who set it (workflow BILL_CHARGE_ADJUST) before the bill can be finalized.
+
+Created in `V11_4__billing_statement_gaps.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `bill_id` | bigint | no | FK → `bill.billing_statement.id` |  |
+| `of_bill_id` | bigint | no | FK → `bill.billing_statement.id` |  |
+| `computed` | decimal(19,2) | no |  |  |
+| `proposed` | decimal(19,2) | no |  |  |
+| `detail_json` | nvarchar(max) | no |  |  |
+| `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED, WITHDRAWN |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
+| `requested_at` | datetime2(3) | no |  | When it was requested. |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `resubmitted_bill_id` | bigint | yes | FK → `bill.billing_statement.id` | the penalty bill raised in place of this one's draft |
+
+- unique: uq_chadj_public (public_id)
+- check ck_chadj_decided: `([status]='WITHDRAWN' OR [status]='PENDING' OR [decided_by] IS NOT NULL AND [decided_at] IS NOT NULL)`
+- check ck_chadj_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
+- check ck_chadj_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index unique index: uq_chadj_bill (bill_id)
+
+## bill.content_template
+
+TOR 16.1: a saved bill template (customer, fund, office, particulars, narrative, collection instructions, lines, due days) from which one-time bills and recurring schedules are generated. Not the print layout (bill.template).
+
+Created in `V11_4__billing_statement_gaps.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `name` | nvarchar(200) | no |  |  |
+| `description` | nvarchar(1000) | yes |  |  |
+| `customer_id` | bigint | yes | FK → `bill.customer.id` |  |
+| `fund_code` | nvarchar(30) | yes | FK → `org.fund.code` | Fund the row belongs to. |
+| `org_unit_id` | bigint | yes | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `particulars` | nvarchar(1000) | no |  |  |
+| `narrative` | nvarchar(max) | yes |  |  |
+| `collection_instructions` | nvarchar(4000) | yes |  |  |
+| `lines_json` | nvarchar(max) | no |  |  |
+| `due_days` | int | no |  |  |
+| `status` | nvarchar(8) | no |  | Allowed values: ACTIVE, RETIRED |
+| `times_used` | int | no |  | default `((0))` |
+| `created_by` | bigint | no | FK → `iam.fas_user.id` | User who created it. |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `updated_by` | bigint | yes | FK → `iam.fas_user.id` | User who updated it. |
+| `updated_at` | datetime2(3) | yes |  | When the row was last changed. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_bctpl_public (public_id)
+- check ck_bctpl_due: `([due_days]>=(0) AND [due_days]<=(365))`
+- check ck_bctpl_status: `([status]='RETIRED' OR [status]='ACTIVE')`
+- index unique index: uq_bctpl_name (name) filtered
+
 ## bill.customer
 
-A layout for bills, e-invoices or e-receipts, used once approved (TOR 26.2.2, 26.3.2).
+A version of the layout for bills, e-invoices or e-receipts (TOR 26.2.2, 26.3.2, 1.22): numbered per kind, used once approved from its effective date. SUPERSEDED is a version replaced before increment 74; RETIRED is a scheduled version withdrawn before it took effect.
 
 Created in `V4_5__billing.sql`.
 
@@ -146,6 +244,7 @@ Created in `V4_5__billing.sql`.
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
 | `org_unit_id` | bigint | yes | FK → `org.org_unit.id` | Organization unit the row belongs to. |
 | `parent_id` | bigint | yes | FK → `bill.customer.id` |  |
+| `collection_instructions` | nvarchar(4000) | yes |  |  |
 
 - unique: uq_bcust_no (customer_no)
 - unique: uq_bcust_public (public_id)
@@ -154,6 +253,43 @@ Created in `V4_5__billing.sql`.
 - check ck_bcust_status: `([status]='INACTIVE' OR [status]='ACTIVE')`
 - check ck_bcust_type: `([customer_type]='INTERNAL' OR [customer_type]='GOVERNMENT' OR [customer_type]='CORPORATION' OR [customer_type]='INDIVIDUAL')`
 - index ix_bcust_name (name)
+
+## bill.e_delivery
+
+An e-invoice, e-receipt, e-bill or cashier receipt made available to its buyer: a private link for viewing it online (also printed on the document as a QR code) and the e-mail that carried the link. One row per document.
+
+Created in `V8_2__bir_einvoicing.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `doc_type` | nvarchar(10) | no |  | Allowed values: BILL, CASH_RCPT, E_INVOICE, E_RECEIPT |
+| `doc_public_id` | uniqueidentifier | no |  |  |
+| `doc_no` | nvarchar(60) | no |  |  |
+| `token` | nvarchar(64) | no |  | the secret part of the link |
+| `recipient_name` | nvarchar(300) | no |  |  |
+| `email` | nvarchar(254) | yes |  |  |
+| `content` | nvarchar(max) | no |  | the document as issued (JSON), shown by the online view |
+| `status` | nvarchar(10) | no |  | Allowed values: FAILED, NOT_SENT, PENDING, SENT |
+| `simulated` | bit | no |  | sent by the simulator, not a real mail service; default `((0))` |
+| `attempts` | int | no |  |  |
+| `last_error` | nvarchar(1000) | yes |  |  |
+| `sent_at` | datetime2(3) | yes |  | Time of sent. |
+| `view_count` | int | no |  |  |
+| `last_viewed_at` | datetime2(3) | yes |  | When it was last viewed. |
+| `cancelled` | bit | no |  | default `((0))` |
+| `cancel_reason` | nvarchar(1000) | yes |  |  |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `updated_at` | datetime2(3) | no |  | When the row was last changed. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_e_delivery_doc (doc_type, doc_public_id)
+- unique: uq_e_delivery_public (public_id)
+- unique: uq_e_delivery_token (token)
+- check ck_e_delivery_doc: `([doc_type]='CASH_RCPT' OR [doc_type]='E_RECEIPT' OR [doc_type]='E_INVOICE' OR [doc_type]='BILL')`
+- check ck_e_delivery_status: `([status]='FAILED' OR [status]='SENT' OR [status]='PENDING' OR [status]='NOT_SENT')`
+- index ix_e_delivery_pending (status, updated_at)
 
 ## bill.e_document
 
@@ -197,7 +333,7 @@ Created in `V4_5__billing.sql`.
 |---|---|---|---|---|
 | `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
 | `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
-| `doc_type` | nvarchar(10) | no |  | Allowed values: BILL, E_INVOICE, E_RECEIPT |
+| `doc_type` | nvarchar(10) | no |  | Allowed values: BILL, CASH_RCPT, E_INVOICE, E_RECEIPT |
 | `doc_public_id` | uniqueidentifier | no |  |  |
 | `doc_no` | nvarchar(60) | no |  |  |
 | `event` | nvarchar(10) | no |  | Allowed values: CANCEL, ISSUE |
@@ -211,13 +347,81 @@ Created in `V4_5__billing.sql`.
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `updated_at` | datetime2(3) | no |  | When the row was last changed. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `bir_json` | nvarchar(max) | yes |  |  |
+| `eis_unique_ids` | nvarchar(400) | yes |  |  |
+| `submit_id` | nvarchar(40) | yes |  |  |
 
 - unique: uq_eis_doc (doc_type, doc_public_id, event)
 - unique: uq_eis_public (public_id)
-- check ck_eis_doc: `([doc_type]='E_RECEIPT' OR [doc_type]='E_INVOICE' OR [doc_type]='BILL')`
+- check ck_eis_doc: `([doc_type]='CASH_RCPT' OR [doc_type]='E_RECEIPT' OR [doc_type]='E_INVOICE' OR [doc_type]='BILL')`
 - check ck_eis_event: `([event]='CANCEL' OR [event]='ISSUE')`
 - check ck_eis_status: `([status]='FAILED' OR [status]='REJECTED' OR [status]='ACCEPTED' OR [status]='SENT' OR [status]='HELD' OR [status]='QUEUED')`
 - index ix_eis_due (status, next_attempt_at)
+
+## bill.gateway_action
+
+A refund, or the resolution of a mismatched or reversed online payment, requested by one person and carried out only after another approves it (BILL_REFUND, BILL_GATEWAY_RESOLUTION): only then is the gateway called and the outcome recorded and posted.
+
+Created in `V9_3__upload_transfer_gateway_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `intent_id` | bigint | no | FK → `bill.payment_intent.id` |  |
+| `action` | nvarchar(12) | no |  | Allowed values: ACCEPT, REFUND, VOID, WRITE_OFF |
+| `reason` | nvarchar(500) | no |  | Reason or authority given by the user. |
+| `amount` | decimal(19,4) | yes |  |  |
+| `status` | nvarchar(12) | no |  | Allowed values: DONE, PENDING, REJECTED, WITHDRAWN |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
+| `requested_at` | datetime2(3) | no |  | When it was requested. |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+| `outcome` | nvarchar(1000) | yes |  |  |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_gateway_action_public (public_id)
+- check ck_ga_action: `([action]='VOID' OR [action]='WRITE_OFF' OR [action]='ACCEPT' OR [action]='REFUND')`
+- check ck_ga_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
+- check ck_ga_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='DONE' OR [status]='PENDING')`
+- index unique index: uq_ga_pending (intent_id) filtered
+
+## bill.gateway_callback_nonce
+
+The nonce of every accepted gateway callback: a callback whose nonce was seen before is a replay and is refused.
+
+Created in `V9_3__upload_transfer_gateway_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `gateway` | nvarchar(30) | no |  |  |
+| `nonce` | nvarchar(100) | no |  |  |
+| `sent_at` | datetime2(3) | no |  | Time of sent. |
+| `received_at` | datetime2(3) | no |  | When it was received. |
+
+- unique: uq_gcn_nonce (gateway, nonce)
+
+## bill.gateway_callback_rejection
+
+Callbacks refused: an address not on the gateway's allow-list, a bad signature, a timestamp outside the replay window, or a nonce used before. The body itself is never kept (only its SHA-256), so no payment data is stored.
+
+Created in `V9_3__upload_transfer_gateway_controls.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `gateway` | nvarchar(30) | no |  |  |
+| `remote_address` | nvarchar(60) | yes |  |  |
+| `reason_code` | nvarchar(30) | no |  |  |
+| `reason` | nvarchar(500) | no |  | Reason or authority given by the user. |
+| `body_sha256` | nchar(64) | yes |  |  |
+| `received_at` | datetime2(3) | no |  | When it was received. |
+
+- unique: uq_gcr_public (public_id)
+- index ix_gcr_received (received_at)
 
 ## bill.payment
 
@@ -245,9 +449,15 @@ Created in `V4_5__billing.sql`.
 | `prepared_by` | bigint | no | FK → `iam.fas_user.id` | User who prepared it. |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `currency_code` | nchar(3) | yes | FK → `acct.currency.code` |  |
+| `fc_amount` | decimal(19,4) | yes |  |  |
+| `fx_rate` | decimal(19,8) | yes |  |  |
+| `fx_rate_reason` | nvarchar(500) | yes |  |  |
+| `realized_fx` | decimal(19,4) | yes |  |  |
 
 - unique: uq_bpay_public (public_id)
 - check ck_bpay_amount: `([amount]>(0))`
+- check ck_bpay_fc: `([currency_code] IS NULL AND [fc_amount] IS NULL AND [fx_rate] IS NULL OR [currency_code]<>'PHP' AND [fc_amount]>(0) AND [fx_rate]>(0))`
 - check ck_bpay_method: `([method]='MIXED' OR [method]='ONLINE' OR [method]='E_WALLET' OR [method]='EFT' OR [method]='DIRECT_DEBIT' OR [method]='BANK_TRANSFER' OR [method]='DEBIT_CARD' OR [method]='CREDIT_CARD' OR [method]='CHECK' OR [method]='CASH')`
 - check ck_bpay_status: `([status]='VOIDED' OR [status]='VOID_PENDING' OR [status]='RECORDED')`
 - check ck_bpay_unapplied: `([unapplied]>=(0) AND [unapplied]<=[amount])`
@@ -266,6 +476,7 @@ Created in `V4_5__billing.sql`.
 | `bill_line_id` | bigint | no | FK → `bill.billing_line.id` |  |
 | `bill_id` | bigint | no | FK → `bill.billing_statement.id` |  |
 | `amount` | decimal(19,4) | no |  |  |
+| `fc_amount` | decimal(19,4) | yes |  |  |
 
 - check ck_bapp_amount: `([amount]>(0))`
 - index ix_bapp_bill (bill_id)
@@ -283,7 +494,7 @@ Created in `V7_2__online_payments.sql`.
 | `bill_id` | bigint | no | FK → `bill.billing_statement.id` |  |
 | `gateway` | nvarchar(30) | no |  |  |
 | `amount` | decimal(19,4) | no |  |  |
-| `status` | nvarchar(12) | no |  | Allowed values: EXPIRED, FAILED, MISMATCH, PAID, PENDING, REFUNDED |
+| `status` | nvarchar(12) | no |  | Allowed values: EXPIRED, FAILED, MISMATCH, PAID, PENDING, REFUNDED, REVERSED, WRITTEN_OFF |
 | `provider_ref` | nvarchar(100) | yes |  |  |
 | `checkout_url` | nvarchar(1000) | yes |  |  |
 | `expires_at` | datetime2(3) | yes |  | When it expires. |
@@ -297,10 +508,16 @@ Created in `V7_2__online_payments.sql`.
 | `refunded_at` | datetime2(3) | yes |  | When it was refunded. |
 | `refund_reason` | nvarchar(500) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `settled_on` | date | yes |  |  |
+| `settled_fee` | decimal(19,4) | yes |  |  |
+| `settled_net` | decimal(19,4) | yes |  |  |
+| `settlement_job` | nvarchar(40) | yes |  |  |
+| `reversed_at` | datetime2(3) | yes |  | When it was reversed. |
+| `resolution` | nvarchar(12) | yes |  |  |
 
 - unique: uq_payment_intent_public (public_id)
 - check ck_intent_amount: `([amount]>(0))`
-- check ck_intent_status: `([status]='MISMATCH' OR [status]='REFUNDED' OR [status]='EXPIRED' OR [status]='FAILED' OR [status]='PAID' OR [status]='PENDING')`
+- check ck_intent_status: `([status]='WRITTEN_OFF' OR [status]='REVERSED' OR [status]='MISMATCH' OR [status]='REFUNDED' OR [status]='EXPIRED' OR [status]='FAILED' OR [status]='PAID' OR [status]='PENDING')`
 - index ix_intent_status (status, created_at)
 - index unique index: uq_intent_provider_ref (gateway, provider_ref) filtered
 
@@ -318,7 +535,7 @@ Created in `V5_4__billing_statements.sql`.
 | `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | Fund the row belongs to. |
 | `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
 | `particulars` | nvarchar(1000) | no |  |  |
-| `narrative` | nvarchar(4000) | yes |  |  |
+| `narrative` | nvarchar(max) | yes |  |  |
 | `lines_json` | nvarchar(max) | no |  |  |
 | `frequency` | nvarchar(12) | no |  | Allowed values: ANNUAL, MONTHLY, QUARTERLY, SEMI_ANNUAL |
 | `next_bill_date` | date | no |  |  |
@@ -330,12 +547,62 @@ Created in `V5_4__billing_statements.sql`.
 | `owner_id` | bigint | no | FK → `iam.fas_user.id` |  |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `collection_instructions` | nvarchar(4000) | yes |  |  |
+| `content_template_id` | bigint | yes | FK → `bill.content_template.id` |  |
+| `updated_by` | bigint | yes | FK → `iam.fas_user.id` | User who updated it. |
+| `updated_at` | datetime2(3) | yes |  | When the row was last changed. |
 
 - unique: uq_rbill_public (public_id)
 - check ck_rbill_due: `([due_days]>=(0) AND [due_days]<=(365))`
 - check ck_rbill_freq: `([frequency]='ANNUAL' OR [frequency]='SEMI_ANNUAL' OR [frequency]='QUARTERLY' OR [frequency]='MONTHLY')`
 - check ck_rbill_status: `([status]='ENDED' OR [status]='PAUSED' OR [status]='ACTIVE')`
 - index ix_rbill_due (status, next_bill_date)
+
+## bill.recurring_change
+
+TOR 16.1: changes to a recurring schedule (lines, text, dates, status), each with its reason and before/after.
+
+Created in `V11_4__billing_statement_gaps.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `recurring_id` | bigint | no | FK → `bill.recurring_bill.id` |  |
+| `changed_by` | bigint | no | FK → `iam.fas_user.id` | User who changed it. |
+| `changed_at` | datetime2(3) | no |  | When it was changed. |
+| `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
+| `before_json` | nvarchar(max) | no |  |  |
+| `after_json` | nvarchar(max) | no |  |  |
+
+- index ix_rchg_recurring (recurring_id, id)
+
+## bill.statement_mail
+
+2. Statements of account by e-mail --------------------------------------------------------------------------------
+
+Created in `V12_5__billing_resubmit_statement_mail.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `customer_id` | bigint | no | FK → `bill.customer.id` |  |
+| `period_from` | date | no |  |  |
+| `as_of` | date | no |  |  |
+| `consolidated` | bit | no |  |  |
+| `email` | nvarchar(254) | no |  |  |
+| `closing_balance` | decimal(19,2) | no |  | the balance the e-mail stated |
+| `overdue` | decimal(19,2) | no |  |  |
+| `status` | nvarchar(8) | no |  | Allowed values: FAILED, SENT |
+| `simulated` | bit | no |  | the mail simulator of tests and the local portal, not a real mail service |
+| `error` | nvarchar(1000) | yes |  |  |
+| `sent_by` | bigint | yes | FK → `iam.fas_user.id` | User who sent it. |
+| `sent_at` | datetime2(3) | no |  | Time of sent. |
+| `automatic` | bit | no |  | default `((0))` |
+
+- unique: uq_statement_mail_public (public_id)
+- check ck_stmail_status: `([status]='FAILED' OR [status]='SENT')`
+- index ix_stmail_customer (customer_id, sent_at)
 
 ## bill.template
 
@@ -351,15 +618,26 @@ Created in `V4_5__billing.sql`.
 | `name` | nvarchar(200) | no |  |  |
 | `layout` | nvarchar(max) | no |  | JSON: title, header and footer lines, optional fields shown |
 | `logo_attachment_id` | uniqueidentifier | yes |  |  |
-| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED, RETIRED |
+| `status` | nvarchar(10) | no |  | Allowed values: APPROVED, PENDING, REJECTED, RETIRED, SUPERSEDED |
 | `requested_by` | bigint | no | FK → `iam.fas_user.id` | User who requested it. |
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `version_no` | int | no |  |  |
+| `effective_from` | date | yes |  |  |
+| `change_note` | nvarchar(1000) | yes |  |  |
+| `restored_from_version` | int | yes |  |  |
+| `retired_by` | bigint | yes |  | User who retired it. |
+| `retired_at` | datetime2(3) | yes |  | When it was retired. |
+| `retire_reason` | nvarchar(500) | yes |  |  |
 
 - unique: uq_btpl_public (public_id)
+- check ck_btpl_dated: `(NOT ([status]='RETIRED' OR [status]='SUPERSEDED' OR [status]='APPROVED') OR [effective_from] IS NOT NULL)`
 - check ck_btpl_kind: `([kind]='E_RECEIPT' OR [kind]='E_INVOICE' OR [kind]='BILL')`
+- check ck_btpl_retired: `([status]<>'RETIRED' OR [retired_by] IS NOT NULL AND [retired_at] IS NOT NULL)`
 - check ck_btpl_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
-- check ck_btpl_status: `([status]='RETIRED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
+- check ck_btpl_status: `([status]='RETIRED' OR [status]='REJECTED' OR [status]='SUPERSEDED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index unique index: uq_btpl_version (kind, version_no)
 

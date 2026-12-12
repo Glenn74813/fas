@@ -30,8 +30,10 @@ import { api } from '../api/client'
 import type { Grant, Ref, Role, UnitNode, User } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { PrintButton } from '../app/PrintDocument'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { SystemClients } from './SystemClients'
+import { PickField } from '../app/PickField'
 
 export function AccessPage() {
   const { can } = useSession()
@@ -45,7 +47,10 @@ export function AccessPage() {
   return (
     <>
       <PageHeader title="Users and access"
-        actions={can('iam:grant:read') && <PrintButton type="ACCESS_REVIEW" docRef={today()} label="Print access review" title="User access review" />}
+        actions={can('iam:grant:read') && <>
+          <PrintButton type="USER_MASTER_LIST" docRef={today()} label="Print user master list" title="User master list" />
+          <PrintButton type="ACCESS_REVIEW" docRef={today()} label="Print access review" title="User access review" />
+        </>}
         subtitle="Access is granted per role, optionally limited to an org unit or fund, and becomes active only after someone other than the requester and the grantee approves it." />
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
         {tabs.map((t) => <Tab key={t.id} value={t.id} label={t.label} />)}
@@ -63,6 +68,7 @@ function useUsers() {
 }
 
 function PendingGrants() {
+  const fundName = useFundNames()
   const pending = useQuery({ queryKey: ['grants', 'pending'], queryFn: () => api<Grant[]>('/api/v1/iam/grants') })
   const users = useUsers()
   const nameOf = (id: string) => users.data?.find((u) => u.id === id)?.displayName ?? id.slice(0, 8)
@@ -85,7 +91,7 @@ function PendingGrants() {
             <TableRow key={g.id}>
               <TableCell>{nameOf(g.userId)}</TableCell>
               <TableCell><Chip size="small" label={g.roleCode} /></TableCell>
-              <TableCell>{g.orgUnitId ? `Org unit${g.includeDescendants ? ' + below' : ''}` : 'All units'}{g.fundCode ? ` · ${g.fundCode}` : ''}</TableCell>
+              <TableCell>{g.orgUnitId ? `Org unit${g.includeDescendants ? ' + below' : ''}` : 'All units'}{g.fundCode ? ` · ${fundName(g.fundCode)}` : ''}</TableCell>
               <TableCell>{formatDate(g.validFrom)} – {g.validTo ? formatDate(g.validTo) : 'open'}</TableCell>
               <TableCell>{g.requestReason}</TableCell>
             </TableRow>
@@ -120,23 +126,23 @@ function RequestAccess() {
         <ErrorAlert error={submit.error} />
         {done && <Typography color="success.main" sx={{ mb: 2 }}>Request submitted for approval.</Typography>}
         <Stack sx={{ gap: 2 }}>
-          <TextField select label="User" value={form.userId} onChange={set('userId')} required>
+          <PickField label="User" value={form.userId} onChange={set('userId')} required>
             {(users.data ?? []).filter((u) => u.status === 'ACTIVE').map((u) =>
               <MenuItem key={u.id} value={u.id}>{u.displayName ?? u.upn ?? u.entraOid}</MenuItem>)}
-          </TextField>
-          <TextField select label="Role" value={form.roleCode} onChange={set('roleCode')} required
+          </PickField>
+          <PickField label="Role" value={form.roleCode} onChange={set('roleCode')} required
             helperText={role ? `${role.description ?? ''} Permissions: ${role.permissions.join(', ')}` : undefined}>
             {(roles.data ?? []).filter((r) => r.active).map((r) => <MenuItem key={r.code} value={r.code}>{r.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <Stack sx={{ gap: 2 }} direction="row">
-            <TextField select label="Limit to org unit" value={form.orgUnitId} onChange={set('orgUnitId')}>
+            <PickField label="Limit to org unit" value={form.orgUnitId} onChange={set('orgUnitId')}>
               <MenuItem value="">All org units</MenuItem>
               {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} — {u.name}</MenuItem>)}
-            </TextField>
-            <TextField select label="Limit to fund" value={form.fundCode} onChange={set('fundCode')}>
+            </PickField>
+            <PickField label="Limit to fund" value={form.fundCode} onChange={set('fundCode')}>
               <MenuItem value="">All funds</MenuItem>
               {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-            </TextField>
+            </PickField>
           </Stack>
           <FormControlLabel disabled={!form.orgUnitId}
             control={<Checkbox checked={form.includeDescendants}
@@ -250,6 +256,7 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
 /** A user's role grants, with revoke for active ones (revoking ends the access at once; history is kept). */
 function RolesDialog({ user, onClose }: { user: User; onClose: () => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
   const grants = useQuery({ queryKey: ['grants', user.id], queryFn: () => api<Grant[]>(`/api/v1/iam/grants?userId=${user.id}`) })
   const [revoking, setRevoking] = useState<Grant | null>(null)
   const revoke = useAction((reason: string) => api(`/api/v1/iam/grants/${revoking!.id}/revoke`, { method: 'POST', body: { reason } }),
@@ -265,7 +272,7 @@ function RolesDialog({ user, onClose }: { user: User; onClose: () => void }) {
             {(grants.data ?? []).map((g) => (
               <TableRow key={g.id}>
                 <TableCell><Chip size="small" label={g.roleCode} /></TableCell>
-                <TableCell>{g.orgUnitId ? `Org unit${g.includeDescendants ? ' + below' : ''}` : 'All units'}{g.fundCode ? ` · ${g.fundCode}` : ''}</TableCell>
+                <TableCell>{g.orgUnitId ? `Org unit${g.includeDescendants ? ' + below' : ''}` : 'All units'}{g.fundCode ? ` · ${fundName(g.fundCode)}` : ''}</TableCell>
                 <TableCell>{formatDate(g.validFrom)} – {g.validTo ? formatDate(g.validTo) : 'open'}</TableCell>
                 <TableCell>{g.status.replace('_', ' ').toLowerCase()}</TableCell>
                 <TableCell align="right">

@@ -75,6 +75,16 @@ export interface ConfigKey {
   description: string
   valueType: string
   scopeType: string
+  /** Parts of the value that are account codes (TOR 1.10): field '' is the whole value; kind ACCOUNT, ACCOUNTS, SUMMARY_ACCOUNTS or PREFIXES. */
+  accountFields?: { field: string; kind: string }[]
+  /** A suggested value while PCSO has not decided; never in force by itself. */
+  placeholder?: string | null
+  /** What PCSO has to confirm about the placeholder. */
+  placeholderNote?: string | null
+  /** Whether any value has been approved for the setting. */
+  hasApproved?: boolean
+  /** Whether the placeholder applies now, because nothing is approved and its module puts its placeholders in force. */
+  placeholderInForce?: boolean
 }
 
 export interface ConfigVersion {
@@ -97,10 +107,15 @@ export interface NumberSeries {
   name: string
   documentType: string
   scopeDimensions: string[]
-  resetPolicy: 'NEVER' | 'YEARLY'
+  resetPolicy: 'NEVER' | 'YEARLY' | 'MONTHLY'
   active: boolean
   formatKey: string
   currentFormat: string | null
+}
+
+/** One scope of a series (e.g. a fund, book and month): numbers issued, voided and missing (gap report). */
+export interface NumberScopeSummary {
+  scopeKey: string; issued: number; voided: number; first: number; last: number; firstNumber: string | null; lastNumber: string | null; missing: number; lastDate: string | null
 }
 
 export interface ContinuityReport {
@@ -191,6 +206,20 @@ export interface StepSpec {
   fundCode: string | null
   slaHours: number | null
   escalationPermission: string | null
+  /** Share of the SLA after which the approvers are reminded (e.g. 75). */
+  reminderPercent?: number | null
+  tiers?: TierSpec[] | null
+}
+
+/** An escalation tier: after so many working hours, notify or reassign to a permission's holders or one person. */
+export interface TierSpec {
+  tierNo: number
+  afterHours: number
+  action: 'NOTIFY' | 'REASSIGN'
+  targetPermission: string | null
+  targetUserId: string | null
+  repeatHours: number | null
+  targetUserName?: string | null
 }
 
 export interface WorkflowVersion {
@@ -249,6 +278,11 @@ export interface ImportTypeInfo {
   requiredPermission: string
   columns: ImportColumn[]
   controlTotalColumn: string | null
+  /** A financial upload needs the declared control total as well as the row count (TOR 1.19). */
+  financial: boolean
+  /** The version of the type's required format (TOR 9.3) and the date column checked against a stated period. */
+  formatVersion?: number | null
+  periodColumn?: string | null
 }
 
 export interface ImportJob {
@@ -271,6 +305,28 @@ export interface ImportJob {
   decisionReason: string | null
   committedRows: number | null
   attachmentId: string
+  typeName?: string
+  declaredHash: number | null
+  hashTotal: number | null
+  /** The read-back after commit (TOR 1.19): MATCHED, MISMATCH or NOT_AVAILABLE. */
+  reconciliation: 'MATCHED' | 'MISMATCH' | 'NOT_AVAILABLE' | null
+  reconciledRows: number | null
+  reconciledTotal: number | null
+  reconciliationNote: string | null
+  reconciledAt: string | null
+  reconResolvedBy: string | null
+  reconResolvedAt: string | null
+  reconResolution: string | null
+  /** TOR 9.3: the details stated with the upload, and the format version it was checked against. */
+  reference?: string | null
+  period?: string | null
+  fundCode?: string | null
+  officeCode?: string | null
+  remarks?: string | null
+  formatVersion?: number | null
+  /** FILE (uploaded) or API (a system's batch). */
+  channel?: 'FILE' | 'API'
+  fileSha256?: string | null
 }
 
 export interface ImportRowView {
@@ -278,6 +334,11 @@ export interface ImportRowView {
   status: 'VALID' | 'INVALID' | 'DUPLICATE'
   values: Record<string, string>
   errors: string[]
+  /** NEW or UPDATE for uploads that change master data; the values before an update. */
+  change: 'NEW' | 'UPDATE' | null
+  before: Record<string, string> | null
+  /** Names beside the codes (account, office) by column, for the preview (TOR 2.1.10). */
+  names?: Record<string, string>
 }
 
 // --- accounting (Phase 2) ---
@@ -320,7 +381,7 @@ export interface AccountVersion {
 export interface AccountChange {
   id: string
   accountCode: string
-  kind: 'CREATE' | 'CHANGE'
+  kind: 'CREATE' | 'CHANGE' | 'DELETE'
   status: string
   reason: string
   requestedAt: string
@@ -338,6 +399,10 @@ export interface Period {
   endDate: string
   status: PeriodStatus
   reopenPending: boolean
+  /** What an adjustment period is for, e.g. COA audit adjustments (TOR 5.1). */
+  purpose?: string | null
+  /** Names of the modules closed for the period while the ledger stays open (TOR 5.2). */
+  closedModules?: string[]
 }
 
 export interface FiscalYear {
@@ -347,6 +412,66 @@ export interface FiscalYear {
   endDate: string
   closedAt: string | null
   periods: Period[]
+  /** OPEN, CLOSING_ENTRIES_POSTED (adjustment periods still take late adjustments) or HARD_CLOSED. */
+  stage?: 'OPEN' | 'CLOSING_ENTRIES_POSTED' | 'HARD_CLOSED'
+}
+
+/** One item of a period's closing checklist (TOR 5.2). */
+export interface ClosingChecklistItem {
+  code: string
+  name: string
+  status: 'PASS' | 'FAIL' | 'NOT_APPLICABLE'
+  detail: string | null
+  required: boolean
+  overridable: boolean
+}
+
+export interface ClosingChecklist {
+  periodId: string
+  periodName: string
+  action: PeriodStatus
+  items: ClosingChecklistItem[]
+  ready: boolean
+  canOverride: boolean
+}
+
+export interface ClosingHistoryEvent {
+  at: string
+  periodName: string
+  event: string
+  by: string | null
+  reason: string | null
+  detail: string | null
+}
+
+export interface ClosingModule {
+  code: string
+  name: string
+}
+
+/** The year-end worksheet: before adjustments, each adjustment period, after adjustments, closing, after closing (TOR 5.1). */
+export interface AdjustedTrialBalance {
+  yearNo: number
+  fundCode: string | null
+  columns: { periodNo: number; name: string; purpose: string | null; status: PeriodStatus }[]
+  rows: {
+    accountCode: string | null
+    accountName: string | null
+    accountType: string
+    unadjusted: number
+    adjustments: number[]
+    adjusted: number
+    closing: number
+    postClosing: number
+  }[]
+  unadjustedDebit: number
+  unadjustedCredit: number
+  adjustedDebit: number
+  adjustedCredit: number
+  postClosingDebit: number
+  postClosingCredit: number
+  balanced: boolean
+  closingEntriesPosted: boolean
 }
 
 export interface JournalLineView {
@@ -366,6 +491,8 @@ export interface JournalLineView {
   foreignDebit: number | null
   foreignCredit: number | null
   rate: number | null
+  /** Administrator-defined segment values (TOR 3.1, 3.6): segment code to value code. */
+  segments?: Record<string, string>
 }
 
 export interface JournalView {
@@ -397,6 +524,42 @@ export interface JournalView {
   lines: JournalLineView[]
   sources: { sourceType: string; sourceRef: string; event: string }[]
   problems: Violation[]
+  approvedAt?: string | null
+  /** For a journal posted from a module: who prepared and who approved the source document, and when (TOR 1.7). */
+  sourcePreparedBy?: string | null
+  sourcePreparedAt?: string | null
+  sourceApprovedBy?: string | null
+  sourceApprovedAt?: string | null
+  /** TOR 2.1.1: REGULAR, ADJUSTING or CLOSING, and the PAS 8 / audit tag. */
+  entryKind?: string | null
+  tag?: string | null
+}
+
+/** A journal's draft reference, copy links and auto-reversal runs (TOR 4.1, 4.5, 4.7). */
+export interface JournalDetails {
+  id: string
+  /** The JEV number once posted; until then REF- and the first eight characters of the ID. */
+  reference: string
+  numbered: boolean
+  autoReverseMode: 'AUTO_POST' | 'FOR_APPROVAL' | null
+  copiedFrom: { lineNo: number | null; journalId: string; journalNo: string | null; journalRef: string; sourceLineNo: number | null; copiedBy: string | null; copiedAt: string }[]
+  copiedInto: { journalId: string; journalNo: string | null; journalRef: string; status: string; lineNo: number | null; sourceLineNo: number | null; copiedAt: string }[]
+  autoReversalRuns: { dueOn: string; runAt: string; outcome: string; reversalId: string | null; reversalNo: string | null; message: string | null }[]
+}
+
+/** A posted accrual waiting for its automatic reversal (TOR 4.7). */
+export interface PendingAutoReversal {
+  id: string
+  journalNo: string
+  description: string
+  postingDate: string
+  autoReverseOn: string
+  mode: 'AUTO_POST' | 'FOR_APPROVAL'
+  amount: number
+  state: 'SCHEDULED' | 'DUE' | 'AWAITING_APPROVAL' | 'FAILED'
+  reversalId: string | null
+  lastMessage: string | null
+  lastRunAt: string | null
 }
 
 export interface JournalSummary {
@@ -409,6 +572,15 @@ export interface JournalSummary {
   description: string
   totalDebit: number
   preparedAt: string
+  /** The trail (TOR 2.1.7, 2.1.8): document date, preparer and approver (the source document's for module journals), approval and posting times. */
+  documentDate?: string | null
+  preparedBy?: string | null
+  approvedBy?: string | null
+  approvedAt?: string | null
+  postedAt?: string | null
+  /** TOR 2.1.1: REGULAR, ADJUSTING or CLOSING, and the PAS 8 / audit tag. */
+  entryKind?: string | null
+  tag?: string | null
 }
 
 export interface TrialBalanceRow {
@@ -426,6 +598,8 @@ export interface TrialBalanceRow {
 }
 
 export interface TrialBalance {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   periodName: string
   startDate: string
   endDate: string
@@ -448,9 +622,22 @@ export interface LedgerLine {
   debit: number
   credit: number
   balance: number
+  /** The date of the source document (TOR 1.8), beside the posting date. */
+  documentDate?: string | null
+  orgUnitName?: string | null
+  /** The trail (TOR 2.1.7): source, preparer and approver and when, and when posted. */
+  sourceModule?: string | null
+  sourceRef?: string | null
+  preparedBy?: string | null
+  preparedAt?: string | null
+  approvedBy?: string | null
+  approvedAt?: string | null
+  postedAt?: string | null
 }
 
 export interface GeneralLedger {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   accountCode: string
   accountName: string
   accountType: string
@@ -548,6 +735,23 @@ export interface Supplier extends SupplierDetails {
   statusReason: string | null
   bankAccounts: { id: string; bankName: string; branch: string | null; accountName: string; accountNumberMasked: string; active: boolean }[]
   changePending: boolean
+  /** TOR 12.4: the account group's name, SUPPLIER or CLAIMANT, and whether its records are confidential. */
+  accountGroupName?: string
+  partyKind?: string
+  confidential?: boolean
+  /** TOR 12.9: the record's own control account, else its group's. */
+  controlAccount?: string | null
+  controlAccountFromGroup?: boolean
+  /** TOR 12.8: changes approved for a later date. */
+  scheduled?: { effectiveFrom: string; what: string }[]
+  notices?: string[]
+}
+
+export interface SupplierFieldChange {
+  field: string
+  label: string
+  before: string | null
+  after: string | null
 }
 
 export interface SupplierChange {
@@ -557,6 +761,125 @@ export interface SupplierChange {
   status: string
   reason: string
   requestedAt: string
+  effectiveFrom?: string | null
+  correction?: boolean
+  fields?: SupplierFieldChange[]
+  requestedBy?: string | null
+  decidedBy?: string | null
+  decidedAt?: string | null
+  decisionReason?: string | null
+  warnings?: string[]
+  payload?: { bank?: { bankName: string | null; accountNumber: string | null; verification: string | null; deactivateId: string | null } | null } | null
+}
+
+export interface SupplierVersion {
+  versionNo: number
+  effectiveFrom: string
+  name: string
+  tin: string | null
+  address: string | null
+  vatStatus: string
+  taxCategory: string | null
+  accountGroup: string
+  reconciliationAccount: string | null
+  paymentTermsDays: number | null
+  correction: boolean
+  inForce: boolean
+  scheduled: boolean
+  recordedAt: string
+  approvedBy: string | null
+}
+
+export interface SupplierStatusEntry {
+  fromStatus: string | null
+  toStatus: string
+  reason: string
+  effectiveFrom: string | null
+  applied: boolean
+  changedAt: string
+  changedBy: string | null
+}
+
+export interface SupplierGroup {
+  code: string
+  name: string
+  kind: string
+  oneTime: boolean
+  series: string | null
+  reconciliationAccount: string | null
+  reconciliationAccountName: string | null
+  requiredFields: string[]
+  requiredFieldLabels: string[]
+  maxVouchers: number | null
+  confidential: boolean
+  manualCode: boolean
+  active: boolean
+  records: number
+}
+
+export interface SupplierGroupList {
+  configured: boolean
+  settingKey: string
+  groups: SupplierGroup[]
+  fields: Record<string, string>
+}
+
+export interface SimilarSupplier {
+  code: string
+  name: string
+  tin: string | null
+  status: string
+  why: string
+}
+
+export interface SupplierScheduleMonth {
+  month: number
+  purchases: number
+  invoices: number
+  vouchers: number
+  withholding: number
+  payments: number
+}
+
+export interface SupplierSchedule {
+  code: string
+  name: string
+  tin: string | null
+  address: string | null
+  accountGroup: string
+  status: string
+  year: number
+  asOf: string
+  months: SupplierScheduleMonth[]
+  yearToDate: SupplierScheduleMonth
+  payableBalance: number
+  unvoucheredInvoices: number
+  balance: number
+  aging: Record<string, number>
+  openItems: { kind: string; number: string; date: string; dueDate: string; daysPastDue: number; bucket: string; amount: number; path: string }[]
+  purchases: { kind: string; number: string; date: string; status: string; amount: number | null; reference: string | null; path: string }[]
+  payments: { dvNo: string; dvDate: string; gross: number; withholding: number; net: number; status: string; method: string | null; reference: string | null; paidOn: string | null; path: string }[]
+  payablesShown: boolean
+}
+
+export interface SupplierReconLine {
+  supplierCode: string | null
+  supplierName: string
+  accountCode: string
+  accountName: string
+  records: number
+  ledger: number
+  difference: number
+}
+
+export interface SupplierReconciliation {
+  asOf: string
+  lines: SupplierReconLine[]
+  unassigned: SupplierReconLine[]
+  records: number
+  ledger: number
+  difference: number
+  agrees: boolean
 }
 
 export type StatementLineKind = 'HEADER' | 'ACCOUNTS' | 'TOTAL'
@@ -589,6 +912,8 @@ export interface StatementDefinition {
 }
 
 export interface StatementReport {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   code: string
   name: string
   basis: string
@@ -658,6 +983,8 @@ export interface BankAccount {
   orgUnitCode: string | null
   glAccountCode: string
   status: string
+  /** PHP, or the currency of a foreign-currency account (TOR 1.14). */
+  currency?: string
 }
 
 export interface OrderOfPayment {
@@ -668,6 +995,7 @@ export interface OrderOfPayment {
   payorName: string
   payorAddress: string | null
   payorTin: string | null
+  payorEmail: string | null
   opDate: string
   reference: string | null
   totalAmount: number
@@ -677,6 +1005,10 @@ export interface OrderOfPayment {
 }
 
 export interface Receipt {
+  /** TOR 1.8: when it was issued, and the journal that posted it. */
+  issuedAt?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   receiptNo: string
   opNo: string
@@ -687,11 +1019,39 @@ export interface Receipt {
   totalAmount: number
   cash: number
   check: number
+  /** increment 102: paid by card or bank transfer */
+  card?: number
+  bankTransfer?: number
+  payments?: ReceiptPayment[]
   status: string
   depositNo: string | null
   journalId: string | null
   cancelReason: string | null
+  payorTin?: string | null
+  payorEmail?: string | null
+  /** the receipt as an e-invoice: its online copy and where the BIR has it */
+  online?: ReceiptOnline | null
 }
+
+/** A payment on a receipt: cash, check, card (last 4 digits only) or bank transfer. */
+export interface ReceiptPayment {
+  method: 'CASH' | 'CHECK' | 'CARD' | 'BANK_TRANSFER'; amount: number; checkNo: string | null; checkBank: string | null; checkDate: string | null
+  cardBrand: string | null; cardLast4: string | null; terminalId: string | null; approvalCode: string | null
+  transferBank: string | null; transferRef: string | null; transferDate: string | null; creditedAccountId: string | null; creditedAccountCode: string | null; settlementRef: string | null
+}
+
+/** A card payment taken at the counter, and the acquiring bank's settlement of it. */
+export interface CardPayment {
+  receiptId: string; receiptNo: string; receiptDate: string; fundCode: string; payorName: string; receiptStatus: string; cardBrand: string; cardLast4: string
+  terminalId: string; approvalCode: string; amount: number; settlementRef: string | null; settledOn: string | null; bankAccountCode: string | null
+}
+
+export interface CardSettlement {
+  id: string; acquirerRef: string; settlementDate: string; bankAccountCode: string; bankName: string; fundCode: string; grossAmount: number; feeAmount: number
+  netAmount: number; payments: number; journalNo: string | null; recordedBy: string
+}
+
+export interface ReceiptOnline { url: string; email: string | null; emailStatus: string; emailError: string | null; sentAt: string | null; viewCount: number; birStatus: string | null; birMessage: string | null; eisUniqueIds: string | null }
 
 export interface CashDeposit {
   id: string
@@ -706,6 +1066,8 @@ export interface CashDeposit {
 }
 
 export interface CashRegister {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   from: string
   to: string
   receipts: Receipt[]
@@ -714,6 +1076,9 @@ export interface CashRegister {
 }
 
 export interface FundTransfer {
+  decidedAt?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   fromAccount: string
   fromFund: string
@@ -736,7 +1101,28 @@ export interface VoucherBilling {
   description: string | null
 }
 
+/** A document's foreign currency (TOR 1.14): amounts in the currency, booked in pesos at {@link rate}. */
+export interface ForeignView {
+  currency: string
+  rate: number
+  rateDate: string
+  rateReason: string | null
+  gross?: number
+  net?: number
+  total?: number
+  paid?: number
+  balance?: number
+  billingAmounts?: number[]
+  lineAmounts?: number[]
+  lineUnitPrices?: number[]
+  lineTotals?: number[]
+}
+
 export interface Voucher {
+  /** Null for a peso voucher. */
+  foreign?: ForeignView | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   dvNo: string | null
   fundCode: string
@@ -863,6 +1249,11 @@ export interface AgingRow {
 }
 
 export interface Check {
+  preparedAt?: string | null
+  /** When the last signatory signed. */
+  signedAt?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   checkNo: string
   bankAccountCode: string
@@ -875,9 +1266,19 @@ export interface Check {
   preparedByMe: boolean
   signed1: boolean
   signed2: boolean
+  /** Third signature, above the amount band PCSO sets (check-signing routing). */
+  signed3?: boolean
+  /** The signature level the check needs next (1, 2 or 3); none once signed or refused. */
+  nextSignature?: number | null
+  signaturesRequired?: number
   releasedAt: string | null
   releasedTo: string | null
   statusReason: string | null
+  /** For a voucher in a foreign currency: the amount in it, the rate on the check date and the realized gain (+) or loss (-). */
+  currency?: string | null
+  foreignAmount?: number | null
+  fxRate?: number | null
+  realizedFx?: number | null
 }
 
 export interface CheckBooklet {
@@ -912,6 +1313,12 @@ export interface StatementLine {
   matchKind: string | null
   matchRef: string | null
   matchNote: string | null
+  /** The adjusting journal prepared here for a bank-side item not yet in the books (charge, interest, error). */
+  adjustingKind?: string | null
+  adjustingAccount?: string | null
+  adjustingJournalId?: string | null
+  adjustingJournalStatus?: string | null
+  adjustingJournalNo?: string | null
 }
 
 export interface Reconciliation {
@@ -945,9 +1352,23 @@ export interface PettyCashFund {
   unreplenished: number
   balance: number
   status: string
+  advancesOut: number
+  overdueAdvances: number
+  replenishmentDue: boolean
 }
 
 export interface PettyCashVoucher {
+  kind: string
+  liquidatedOn: string | null
+  expenseTotal: number | null
+  refundAmount: number | null
+  additionalAmount: number | null
+  replenishedOn: string | null
+  cancelledOn: string | null
+  issuedAt?: string | null
+  replenishmentDvNo?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   pcvNo: string
   pcvDate: string
@@ -958,6 +1379,123 @@ export interface PettyCashVoucher {
   status: string
   replenishmentDv: string | null
   cancelReason: string | null
+}
+
+/** A receipt matched to a petty cash voucher (TOR 17.1). */
+export interface PettyCashReceipt {
+  lineNo: number
+  expenseDate: string
+  receiptType: string
+  receiptNo: string | null
+  supplierName: string
+  supplierTin: string | null
+  particulars: string
+  accountCode: string
+  amount: number
+}
+
+export interface PettyCashReplenishment {
+  id: string
+  dvId: string
+  dvNo: string | null
+  dvStatus: string | null
+  requestedOn: string
+  imprest: number
+  balanceBefore: number
+  amount: number
+  balanceAfter: number
+  advancesOut: number
+  voucherCount: number
+  cashCounted: number | null
+  countVariance: number | null
+  countNote: string | null
+  status: string
+  releasedOn: string | null
+  balanceReleased: number | null
+}
+
+/** The fund's cash on hand per books on a date (TOR 17.2). */
+export interface PettyCashBalance {
+  fundCode: string
+  asOf: string
+  imprest: number
+  unreplenished: number
+  balance: number
+  advancesOut: number
+  awaitingReplenishment: number
+  inReplenishment: number
+  vouchersOut: number
+  overdueAdvances: number
+  replenishAt: number | null
+  replenishmentDue: boolean
+  lastReplenishment: PettyCashReplenishment | null
+  established: string | null
+}
+
+export interface PettyCashPreviewVoucher {
+  pcvNo: string
+  pcvDate: string
+  kind: string
+  payee: string
+  amount: number
+}
+
+export interface PettyCashReplenishmentPreview {
+  fundCode: string
+  asOf: string
+  imprest: number
+  balanceBefore: number
+  vouchers: PettyCashPreviewVoucher[]
+  byAccount: Record<string, number>
+  amount: number
+  advancesNotLiquidated: PettyCashPreviewVoucher[]
+  advancesOut: number
+  balanceAfter: number
+  countTolerance: number
+  replenishmentDue: boolean
+}
+
+export interface PettyCashMatch {
+  id: string
+  pcvNo: string
+  fundCode: string
+  fundName: string
+  kind: string
+  pcvDate: string
+  payee: string
+  purpose: string
+  accountCode: string
+  amount: number
+  status: string
+  receipts: PettyCashReceipt[]
+  receiptsTotal: number
+  expenseTotal: number | null
+  refundAmount: number | null
+  additionalAmount: number | null
+  liquidatedOn: string | null
+  match: string
+  mismatch: string | null
+  replenishmentDvNo: string | null
+  replenishedAmount: number | null
+  replenishedOn: string | null
+  documents: number
+  daysOpen: number
+}
+
+export interface PettyCashMatchingReport {
+  fundCode: string
+  fundName: string
+  from: string
+  to: string
+  vouchers: PettyCashMatch[]
+  paidOut: number
+  receipts: number
+  refunds: number
+  additional: number
+  openAdvances: number
+  overdueAdvances: number
+  mismatches: number
+  liquidateWithinDays: number | null
 }
 
 // --- revenue allocation (TOR 19, 20) ---
@@ -977,6 +1515,63 @@ export interface Game {
   rounding: string | null
   deductionsBorneBy: string | null
   shares: GameShare[]
+  /** the authority for the game's ratios */
+  basis?: string | null
+  /** the ratios in force are the entry for every game without its own (TOR 19.4) */
+  defaultRatios?: boolean
+}
+
+/** One span of dates a game's ratios were in force (TOR 19.10, 19.13). */
+export interface RatioSpan {
+  effectiveFrom: string
+  effectiveTo: string | null
+  defaultRatios: boolean
+  rounding: string
+  deductionsBorneBy: string
+  shares: GameShare[]
+  basis: string | null
+  proposedBy: string
+  approvedBy: string | null
+  approvedAt: string | null
+  reason: string | null
+  versionId: string
+}
+
+export interface RatioHistory {
+  gameCode: string
+  gameName: string
+  spans: RatioSpan[]
+}
+
+/** Further distribution of each fund (TOR 19.9). */
+export interface FundDistributionReport {
+  from: string
+  to: string
+  level: string
+  period: string
+  rows: { period: string | null; areaCode: string | null; regionCode: string | null; branchCode: string | null; fundCode: string; partCode: string | null; partName: string | null; rate: number | null; amount: number; basis: string | null }[]
+  funds: { fundCode: string; allocated: number; distributed: number; notDistributed: number }[]
+  balanced: boolean
+}
+
+export interface ForfeitureBooking {
+  asOf: string
+  prizes: number
+  amount: number
+  fromFund: string
+  toFund: string
+  journalId: string
+}
+
+/** The agents' master file by area, region and branch (TOR 19.6). */
+export interface AgentMasterfileSummary {
+  level: string
+  groups: { areaCode: string | null; areaName: string | null; regionCode: string | null; regionName: string | null; branchCode: string | null; branchName: string | null; agents: number; active: number; inactive: number; bondAmount: number; bondsExpired: number; agreementsExpired: number }[]
+  agents: number
+  active: number
+  bondAmount: number
+  bondsExpired: number
+  agreementsExpired: number
 }
 
 export interface AllocationRow {
@@ -990,12 +1585,17 @@ export interface AllocationRow {
   gross: number
   deductions: number
   net: number
+  /** the day (yyyy-mm-dd) or month (yyyy-mm) when broken down by period */
+  period?: string | null
 }
 
 export interface AllocationReport {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   from: string
   to: string
   level: string
+  period?: string
   rows: AllocationRow[]
   grossByFund: Record<string, number>
   reconciliation: { sourceGross: number; allocatedGross: number; sourceNet: number; allocatedNet: number; lines: number; linesNotPosted: number; balanced: boolean }
@@ -1270,6 +1870,8 @@ export interface EmployeeDebtor {
   name: string
   orgUnitCode: string
   position: string | null
+  /** PLANTILLA, CONTRACT_OF_SERVICE or JOB_ORDER */
+  employmentType: string
   email: string | null
   payeeCode: string | null
   status: string
@@ -1279,6 +1881,11 @@ export interface EmployeeDebtor {
 }
 
 export interface CashAdvance {
+  /** The disbursement voucher that granted the advance: its number, approval and posting. */
+  dvNo?: string | null
+  approvedAt?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   caNo: string
   employeeNo: string
@@ -1314,11 +1921,12 @@ export interface EmployeeLedger {
 
 export interface ForfeitureReport {
   asOf: string
-  forfeited: { prizeRef: string; gameCode: string; drawDate: string; tier: string | null; amount: number; forfeitedOn: string; branchCode: string | null }[]
+  forfeited: { prizeRef: string; gameCode: string; drawDate: string; tier: string | null; amount: number; forfeitedOn: string; branchCode: string | null; bookedOn: string | null }[]
   forfeitedByGame: Record<string, number>
   totalForfeited: number
   stillClaimable: number
   stillClaimableCount: number
+  notYetBooked: number
 }
 
 // --- procurement (TOR 24) ---
@@ -1517,6 +2125,9 @@ export interface Iar {
 }
 
 export interface Ris {
+  approvedAt?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   risNo: string | null
   orgUnitCode: string
@@ -1543,12 +2154,15 @@ export interface StockCard {
 }
 
 export interface InvSummary {
+  coverage?: string
   asOf: string
   rows: { itemCode: string; itemName: string; categoryCode: string; unit: string; warehouseCode: string; fundCode: string; quantity: number; averageCost: number; totalCost: number; lastSupplier: string | null; lastSiNo: string | null; lastDrNo: string | null }[]
   totalCost: number
 }
 
 export interface Rsmi {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   from: string
   to: string
   rows: { date: string; risNo: string; office: string | null; itemCode: string; itemName: string; unit: string; quantity: number; unitCost: number; amount: number; fundCode: string; warehouseCode: string }[]
@@ -1611,18 +2225,20 @@ export interface AssetClass {
   id: string
   code: string
   name: string
-  kind: 'PPE' | 'SEMI_EXPENDABLE'
+  kind: 'PPE' | 'SEMI_EXPENDABLE' | 'INTANGIBLE' | 'INVESTMENT_PROP'
   usefulLifeMonths: number | null
   residualPercent: number | null
   status: string
   decisionReason: string | null
+  /** COST or REVALUATION (PAS 16 ¶29) */
+  measurement?: string
 }
 
 export interface Asset {
   id: string
   propertyNo: string | null
   classCode: string
-  kind: 'PPE' | 'SEMI_EXPENDABLE'
+  kind: 'PPE' | 'SEMI_EXPENDABLE' | 'INTANGIBLE' | 'INVESTMENT_PROP'
   description: string
   model: string | null
   serialNo: string | null
@@ -1658,11 +2274,11 @@ export interface Asset {
   itemCode: string | null
 }
 
-export interface AssetMasterList { rows: Asset[]; cost: number; accumulated: number; bookValue: number }
+export interface AssetMasterList { coverage?: string; rows: Asset[]; cost: number; accumulated: number; bookValue: number }
 
 export interface PropertyCard {
   asset: Asset
-  lines: { date: string; event: string; docType: string | null; docNo: string | null; custodian: string | null; orgUnitCode: string | null; amount: number | null; accumulated: number | null; status: string | null; remarks: string | null }[]
+  lines: { date: string; event: string; docType: string | null; docNo: string | null; custodian: string | null; orgUnitCode: string | null; amount: number | null; accumulated: number | null; status: string | null; remarks: string | null; recordedAt?: string | null }[]
 }
 
 export interface Registrable {
@@ -1682,7 +2298,40 @@ export interface Registrable {
   accountCode: string | null
 }
 
-export interface PropertyEmployee { id: string; employeeNo: string; name: string; orgUnitCode: string | null }
+export interface PropertyEmployee { id: string; employeeNo: string; name: string; orgUnitCode: string | null; employmentType: string }
+
+/** Property taken out of the premises on a gate pass. */
+export interface GatePass {
+  id: string
+  passNo: string
+  assetId: string
+  propertyNo: string
+  description: string
+  custodian: string | null
+  releasedOn: string
+  carriedBy: string
+  purpose: string
+  expectedBack: string | null
+  returnedOn: string | null
+  remarks: string | null
+  status: 'RELEASED' | 'RETURNED'
+  overdue: boolean
+}
+
+/** A Certificate of Non-Availability of Stock received from PS-DBM. */
+export interface Cnas {
+  id: string
+  cnasNo: string
+  issuedOn: string
+  aprNo: string
+  aprDate: string
+  prId: string
+  prNo: string | null
+  endUser: string | null
+  certifiedBy: string | null
+  remarks: string | null
+  lines: { lineNo: number; prLineId: string; itemCode: string | null; description: string; unit: string; quantity: number; remarks: string }[]
+}
 
 export interface Accountability {
   id: string
@@ -1737,6 +2386,8 @@ export interface DepreciationRun {
 }
 
 export interface Lapsing {
+  /** The offices covered when run by a reporting dimension (empty for all). */
+  coverage?: string
   rows: { propertyNo: string; description: string; classCode: string; orgUnitCode: string | null; location: string | null; custodian: string | null; supplier: string | null; acquisitionDate: string; cost: number; residualValue: number; usefulLifeMonths: number | null; monthly: number | null; accumulated: number; accumulatedImpairment: number; depreciatedThrough: string | null; bookValue: number; remainingMonths: number | null; status: string }[]
   cost: number
   accumulated: number
@@ -1771,7 +2422,7 @@ export interface EmployeeAccountability {
   heldCost: number
 }
 
-export interface BillingCustomer { id: string; customerNo: string; name: string; tin: string | null; address: string | null; email: string | null; phone: string | null; customerType: string; status: string }
+export interface BillingCustomer { id: string; customerNo: string; name: string; tin: string | null; address: string | null; email: string | null; phone: string | null; customerType: string; status: string; collectionInstructions?: string | null }
 
 export interface BillingTemplate {
   id: string
@@ -1782,11 +2433,33 @@ export interface BillingTemplate {
   status: string
   mine: boolean
   decisionReason: string | null
+  versionNo: number
+  effectiveFrom: string | null
+  changeNote: string | null
+  restoredFromVersion: number | null
+  requestedBy: string | null
+  requestedAt: string
+  decidedBy: string | null
+  decidedAt: string | null
+  retiredBy: string | null
+  retiredAt: string | null
+  retireReason: string | null
 }
 
 export interface BillLine { lineNo: number; kind: string; component: string; revenueCode: string; description: string; quantity: number; unitPrice: number; discount: number; taxCode: string | null; taxRate: number | null; netAmount: number; taxAmount: number; total: number; paid: number }
 
 export interface BillingStatement {
+  /** Increment 94 (TOR 16.1, 16.4, 16.5); optional until the billing builder settles the shape. */
+  revisionNo?: number | null
+  chargeAdjustmentStatus?: string | null
+  collectionInstructions?: string | null
+  collectionInstructionsSource?: string | null
+  contentTemplateName?: string | null
+  /** Null for a bill in pesos (TOR 1.14). */
+  foreign?: ForeignView | null
+  finalizedAt?: string | null
+  journalNo?: string | null
+  postedAt?: string | null
   id: string
   billNo: string | null
   customerId: string | null
@@ -1823,6 +2496,11 @@ export interface BillingStatement {
 export interface BillApplication { billNo: string | null; lineNo: number; description: string; component: string | null; amount: number }
 
 export interface BillPayment {
+  /** For a payment received in a foreign currency: the amount in it, the rate and the realized gain (+) or loss (-). */
+  currency?: string | null
+  foreignAmount?: number | null
+  fxRate?: number | null
+  realizedFx?: number | null
   id: string
   customerNo: string
   customerName: string
@@ -1842,6 +2520,8 @@ export interface BillPayment {
 }
 
 export interface EDocument {
+  /** The foreign amount and rate of a payment in another currency; amounts are in pesos (BIR). */
+  foreignNote?: string | null
   id: string
   kind: 'E_INVOICE' | 'E_RECEIPT'
   docNo: string
@@ -1865,7 +2545,10 @@ export interface BillingOptions { revenueCodes: string[]; taxes: { code: string;
 
 export interface BillingAging { asOf: string; rows: { billNo: string; customerNo: string; customerName: string; billDate: string; dueDate: string; daysPastDue: number; bucket: string; balance: number; fundCode: string }[]; totals: Record<string, number> }
 
-export interface EisSubmission { id: string; docType: string; docNo: string; event: string; status: string; attempts: number; nextAttemptAt: string | null; lastError: string | null; ackRef: string | null; createdAt: string; updatedAt: string; payload: string }
+export interface EisSubmission { id: string; docType: string; docNo: string; event: string; status: string; attempts: number; nextAttemptAt: string | null; lastError: string | null; ackRef: string | null; createdAt: string; updatedAt: string; payload: string; birJson: string | null; eisUniqueIds: string | null; submitId: string | null }
+
+/** A document made available to its buyer (RMC 98-2026): its private link and the e-mail that carried it. */
+export interface EDelivery { id: string; docType: string; docId: string; docNo: string; recipientName: string; email: string | null; status: string; simulated: boolean; lastError: string | null; sentAt: string | null; viewCount: number; lastViewedAt: string | null; cancelled: boolean; url: string; createdAt: string }
 
 export interface BillingLedger { customer: BillingCustomer; bills: BillingStatement[]; payments: BillPayment[]; documents: EDocument[]; balance: number; advances: number }
 
@@ -1896,22 +2579,22 @@ export interface RepairReport { from: string; to: string; rows: Repair[]; actual
 export interface InactiveRow { asset: Asset; lastMovement: string }
 
 export interface GeneralJournalReport {
-  from: string; to: string; fundCode: string | null; totalDebit: number; totalCredit: number; truncated: boolean
+  from: string; to: string; fundCode: string | null; totalDebit: number; totalCredit: number; truncated: boolean; coverage?: string
   entries: { journalId: string; journalNo: string; postingDate: string; documentDate: string; journalType: string; sourceModule: string; sourceRef: string | null; description: string; status: string; totalDebit: number; totalCredit: number
-    lines: { lineNo: number; accountCode: string; accountName: string | null; fundCode: string; orgUnitCode: string | null; description: string | null; debit: number; credit: number; subledgerType: string | null; subledgerRef: string | null }[] }[]
+    lines: { lineNo: number; accountCode: string; accountName: string | null; fundCode: string; orgUnitCode: string | null; description: string | null; debit: number; credit: number; subledgerType: string | null; subledgerRef: string | null; orgUnitName?: string | null }[] }[]
 }
 
-export interface SubledgerSummary { subledgerType: string; accountCode: string | null; from: string; to: string; fundCode: string | null; rows: { subledgerRef: string; opening: number; debit: number; credit: number; closing: number }[]; opening: number; debit: number; credit: number; closing: number }
+export interface SubledgerSummary { subledgerType: string; accountCode: string | null; from: string; to: string; fundCode: string | null; rows: { subledgerRef: string; opening: number; debit: number; credit: number; closing: number }[]; opening: number; debit: number; credit: number; closing: number; coverage?: string; accountName?: string | null }
 
-export interface SubledgerDetail { subledgerType: string; subledgerRef: string; opening: number; closing: number; truncated: boolean; lines: { journalId: string; journalNo: string; postingDate: string; accountCode: string; description: string; fundCode: string; debit: number; credit: number; balance: number }[] }
+export interface SubledgerDetail { subledgerType: string; subledgerRef: string; opening: number; closing: number; truncated: boolean; lines: { journalId: string; journalNo: string; postingDate: string; accountCode: string; description: string; fundCode: string; debit: number; credit: number; balance: number; accountName?: string | null; orgUnitCode?: string | null; orgUnitName?: string | null; documentDate?: string | null }[]; coverage?: string }
 
-export interface PostClosingTrialBalance { yearNo: number; asOf: string; fundCode: string | null; rows: { accountCode: string; accountName: string | null; accountType: string; debit: number; credit: number }[]; totalDebit: number; totalCredit: number; balanced: boolean; nominalAccountsClosed: boolean }
+export interface PostClosingTrialBalance { yearNo: number; asOf: string; fundCode: string | null; rows: { accountCode: string; accountName: string | null; accountType: string; debit: number; credit: number }[]; totalDebit: number; totalCredit: number; balanced: boolean; nominalAccountsClosed: boolean; coverage?: string }
 
-export interface AccountTrend { yearNo: number; fundCode: string | null; accountCode: string | null; periods: string[]; rows: { accountCode: string; accountName: string | null; accountType: string; opening: number; activity: number[]; closing: number[] }[] }
+export interface AccountTrend { yearNo: number; fundCode: string | null; accountCode: string | null; periods: string[]; rows: { accountCode: string; accountName: string | null; accountType: string; opening: number; activity: number[]; closing: number[] }[]; coverage?: string }
 
-export interface CheckDisbursementRecord { bankAccountCode: string; bankName: string; fundCode: string; from: string; to: string; total: number; cancelled: number; rows: { checkId: string; checkDate: string; checkNo: string; dvNo: string; payee: string; particulars: string; amount: number; status: string; runningTotal: number }[] }
+export interface CheckDisbursementRecord { coverage?: string; bankAccountCode: string; bankName: string; fundCode: string; from: string; to: string; total: number; cancelled: number; rows: { checkId: string; checkDate: string; checkNo: string; dvNo: string; payee: string; particulars: string; amount: number; status: string; runningTotal: number; signatories?: string | null }[] }
 
-export interface ChecksDisbursed { from: string; to: string; fundCode: string | null; gross: number; tax: number; net: number; rows: { checkId: string; releasedOn: string; bankAccountCode: string; checkNo: string; checkDate: string; dvNo: string; dvDate: string; payee: string; particulars: string; fundCode: string; gross: number; tax: number; net: number; releasedTo: string }[] }
+export interface ChecksDisbursed { coverage?: string; from: string; to: string; fundCode: string | null; gross: number; tax: number; net: number; rows: { checkId: string; releasedOn: string; bankAccountCode: string; checkNo: string; checkDate: string; dvNo: string; dvDate: string; payee: string; particulars: string; fundCode: string; gross: number; tax: number; net: number; releasedTo: string }[] }
 
 export interface PendingCheck { checkId: string; bankAccountCode: string; checkNo: string; checkDate: string; dvNo: string; payee: string; amount: number; waitingFor: string; daysSincePrepared: number; preparedBy: string }
 
@@ -1919,7 +2602,7 @@ export interface PreparationTimes { from: string; to: string; rows: { preparedBy
 
 export interface StaleCheckRow { checkId: string; bankAccountCode: string; checkNo: string; checkDate: string; payee: string; amount: number; status: string; daysOutstanding: number }
 
-export interface StaleMonitor { asOf: string; staleAfterDays: number | null; due: StaleCheckRow[]; tagged: StaleCheckRow[] }
+export interface StaleMonitor { coverage?: string; asOf: string; staleAfterDays: number | null; due: StaleCheckRow[]; tagged: StaleCheckRow[] }
 
 export interface ChecksByFund { fundCode: string; prepared: number; preparedAmount: number; released: number; releasedAmount: number; cancelled: number; cancelledAmount: number; stale: number; staleAmount: number; outstanding: number; outstandingAmount: number }
 
@@ -1940,9 +2623,9 @@ export interface Bir2307Certificate { year: number; quarter: number; periodFrom:
   payor: { tin: string | null; name: string; registeredAddress: string | null; zip: string | null; foreignAddress: string | null }
   expanded: Bir2307Row[]; expandedTotal: Bir2307Row; business: Bir2307Row[]; businessTotal: Bir2307Row; signatoryName: string | null; signatoryTin: string | null; signatoryTitle: string | null; notes: string[] }
 
-export interface CashDisbursementRecord { from: string; to: string; fundCode: string | null; total: number; rows: { id: string; date: string; reference: string; source: 'PETTY_CASH' | 'VOUCHER'; book: string; fundCode: string; payee: string; purpose: string; accountCode: string; amount: number; status: string; runningTotal: number }[] }
+export interface CashDisbursementRecord { coverage?: string; from: string; to: string; fundCode: string | null; total: number; rows: { id: string; date: string; reference: string; source: 'PETTY_CASH' | 'VOUCHER'; book: string; fundCode: string; payee: string; purpose: string; accountCode: string; amount: number; status: string; runningTotal: number; officeCode?: string; dvId?: string | null }[] }
 
-export interface CashDisbursed { from: string; to: string; fundCode: string | null; total: number; rows: { source: 'PETTY_CASH' | 'VOUCHER'; book: string; fundCode: string; accountCode: string; vouchers: number; amount: number }[] }
+export interface CashDisbursed { coverage?: string; from: string; to: string; fundCode: string | null; total: number; rows: { source: 'PETTY_CASH' | 'VOUCHER'; book: string; fundCode: string; accountCode: string; vouchers: number; amount: number }[] }
 
 export interface OpsErrorRow { id: string; occurredAt: string; severity: string; code: string; type: string | null; message: string; source: string; resource: string | null; correlationId: string | null; userId: number | null; userName: string | null; clientIp: string | null; actionTaken: string; status: string; handledByName: string | null; handledAt: string | null; resolution: string | null }
 
@@ -1963,9 +2646,13 @@ export interface PenaltyAssessment {
 
 export interface RfpLine { accountCode: string; description: string | null; computation: string | null; amount: number }
 
-export interface RfpBilling { invoiceNo: string; invoiceDate: string; amount: number; description: string | null }
+export interface RfpBilling { invoiceNo: string; invoiceDate: string; amount: number; description: string | null; receivedDate?: string | null }
 
 export interface PaymentRequest {
+  decidedAt?: string | null
+  /** The posted journal of the voucher the request became. */
+  journalNo?: string | null
+  postedAt?: string | null
   id: string; rfpNo: string | null; fundCode: string; orgUnitId: string | null; orgUnitCode: string | null; supplierId: string; supplierCode: string; payeeName: string
   requestDate: string; purpose: string; poId: string | null; poNo: string | null; totalAmount: number; status: string; mine: boolean; requestedByName: string
   decisionReason: string | null; dvId: string | null; dvNo: string | null; dvStatus: string | null; lines: RfpLine[]; billings: RfpBilling[]
@@ -2010,6 +2697,7 @@ export interface VarianceReport {
   rows: VarianceRow[]
   totals: { accountType: string; current: number; comparison: number; variance: number; percent: number | null }[]
   flaggedCount: number
+  coverage?: string
 }
 
 export interface AdHocField { key: string; label: string; kind: 'TEXT' | 'DATE' | 'AMOUNT'; choices: string[]; operators: string[] }
@@ -2050,6 +2738,8 @@ export interface ValidationCondition {
   field: string
   op: string
   values: string[] | null
+  /** The field compared with, for the *_FIELD conditions (TOR 2.1.12). */
+  otherField?: string | null
 }
 
 export interface ValidationRule {
@@ -2062,6 +2752,8 @@ export interface ValidationRule {
   values: string[] | null
   when: ValidationCondition | null
   message: string | null
+  /** The field compared with, for the *_FIELD checks (TOR 2.1.12). */
+  otherField?: string | null
 }
 
 export interface ValidationVersion {
@@ -2195,9 +2887,47 @@ export interface DashboardFigureView {
 
 export interface IntegrityResult { code: string; area: string; description: string; remedy: string; passed: boolean; problems: number; examples: string[]; error: string | null }
 export interface IntegrityRun { at: string; results: IntegrityResult[]; failed: number }
-export interface RetentionYear { year: number; records: number; keepThrough: number; eligible: boolean; held: boolean }
-export interface RetentionFamily { family: string; name: string; records: number; years: RetentionYear[]; holds: number }
-export interface RetentionSchedule { retentionYears: number | null; retentionSet: boolean; effectiveYears: number; families: RetentionFamily[] }
+export interface RetentionYear { year: number; records: number; keepThrough: number | null; eligible: boolean; held: boolean }
+export interface RetentionRule {
+  scheduled: boolean; seriesTitle: string | null; grdsItem: string | null; retentionYears: number | null; permanent: boolean; activeYears: number
+  postAuditRequired: boolean; legalBasis: string; trigger: string; effectiveFrom: string | null
+}
+export interface RetentionFamily {
+  family: string; name: string; module: string; records: number; years: RetentionYear[]; holds: number; rule: RetentionRule; clockRule: string
+  settledRule: string; itemised: boolean; archived: number; disposed: number
+}
+export interface RetentionSchedule { retentionYears: number | null; retentionSet: boolean; effectiveYears: number; scheduledSeries: number; families: RetentionFamily[] }
+
+// --- records retention: schedule versions, archive and disposal (TOR 1.13; NAP GRDS) ---
+
+export interface RetentionSeries {
+  id: string; family: string; familyName: string; seriesTitle: string; grdsItem: string; retentionYears: number | null; permanent: boolean; activeYears: number
+  postAuditRequired: boolean; legalBasis: string; trigger: string; effectiveFrom: string; effectiveTo: string | null
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'; proposedBy: string; proposedAt: string; proposalReason: string
+  decidedBy: string | null; decidedAt: string | null; decisionReason: string | null
+}
+export interface PostAuditedYear { year: number; aarReference: string; aarDate: string; remarks: string | null; recordedBy: string; recordedAt: string }
+export interface ArchiveBatch { id: string; batchNo: string; family: string; familyName: string; cutoff: string; records: number; checksum: string; createdBy: string; createdAt: string }
+export interface ArchiveBatchCheck { id: string; batchNo: string; intact: boolean; records: number; storedChecksum: string; computedChecksum: string; altered: string[] }
+export interface ArchivedRecord {
+  id: string; batchNo: string; family: string; familyName: string; ref: string; number: string | null; date: string | null; clockDate: string
+  amount: number | null; party: string | null; checksum: string; status: 'ARCHIVED' | 'RESTORED' | 'DISPOSED'; archivedAt: string; disposedAt: string | null
+}
+export interface ArchivedRecordDetail {
+  record: ArchivedRecord; content: string | null; copyIntact: boolean; liveMatches: boolean | null; restoredBy: string | null; restoredAt: string | null
+  restoreReason: string | null; disposalRequestNo: string | null; napAuthority: string | null
+}
+export interface DisposalCandidate {
+  archiveId: string; ref: string; number: string | null; date: string | null; clockDate: string; amount: number | null; party: string | null; checksum: string
+  keepUntil: string | null; eligible: boolean; keptBecause: string | null
+}
+export interface DisposalRequest {
+  id: string; requestNo: string; family: string; familyName: string; napAuthorityNo: string; napAuthorityDate: string; method: 'SHREDDING' | 'PULPING' | 'ERASURE'
+  records: number; totalAmount: number | null; status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'; reason: string; requestedBy: string
+  requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionReason: string | null; coaNotifiedAt: string | null
+}
+export interface DisposalItem { archiveId: string; ref: string; number: string | null; date: string | null; amount: number | null; party: string | null; checksum: string; disposedAt: string | null }
+export interface DisposalRequestDetail { request: DisposalRequest; items: DisposalItem[] }
 export interface LegalHold {
   id: string; family: string; recordRef: string | null; reason: string; authority: string; placedBy: string; placedAt: string
   releasedBy: string | null; releasedAt: string | null; releaseReason: string | null
@@ -2216,9 +2946,14 @@ export interface FrameworkAgreement {
 // --- online payments (MP 14) ---
 
 export interface PaymentLink {
-  id: string; billNo: string; gateway: string; amount: number; status: 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'REFUNDED' | 'MISMATCH'
+  id: string; billNo: string; gateway: string; amount: number
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'REFUNDED' | 'MISMATCH' | 'REVERSED' | 'WRITTEN_OFF'
   providerRef: string | null; checkoutUrl: string | null; expiresAt: string | null; createdAt: string; paidAt: string | null; paidAmount: number | null
   paymentId: string | null; failureReason: string | null; refundedAt: string | null
+  /** From the gateway's settlement report (TOR 1.21). */
+  settledOn?: string | null; settledFee?: number | null; settledNet?: number | null; reversedAt?: string | null; resolution?: string | null
+  /** A refund or resolution waiting for another person's approval. */
+  pendingAction?: string | null; pendingReason?: string | null; pendingBy?: string | null; pendingAt?: string | null
 }
 
 // --- payment request from a purchase order (TOR 13.1) ---
@@ -2234,4 +2969,364 @@ export interface BillAdjustmentNote {
   id: string; kind: 'CREDIT' | 'DEBIT'; noteNo: string | null; billNo: string; billId: string; customerNo: string; customerName: string; customerTin: string | null
   customerAddress: string | null; noteDate: string; reason: string; netAmount: number; taxAmount: number; total: number; status: string; mine: boolean
   debitBillNo: string | null; journalId: string | null; decisionReason: string | null
+  /** Who approved or declined the note, and when (TOR 1.8). */
+  approvedBy?: string | null; decidedAt?: string | null
+}
+
+/** Increment 83 (TOR 8.1): the user's notification settings. */
+export interface ChannelChoice {
+  enabled: boolean
+  mandatory: boolean
+  available: boolean
+}
+
+export interface KindChoice {
+  category: string
+  label: string
+  description: string
+  approval: boolean
+  email: ChannelChoice
+  sms: ChannelChoice
+}
+
+export interface MyNotificationSettings {
+  email: string | null
+  mobile: string | null
+  mobileVerified: boolean
+  verificationPending: boolean
+  emailChannel: boolean
+  smsChannel: boolean
+  smsChannelSimulated: boolean
+  quietStart: string | null
+  quietEnd: string | null
+  digest: boolean
+  kinds: KindChoice[]
+}
+
+/** Increment 83 (TOR 8.1, 8.2): one e-mail or SMS in the delivery log. */
+export interface DeliveryRow {
+  id: string
+  createdAt: string
+  recipient: string
+  channel: 'EMAIL' | 'SMS'
+  kind: string
+  subject: string
+  address: string | null
+  status: 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELLED'
+  attempts: number
+  lastError: string | null
+  nextAttemptAt: string | null
+  sentAt: string | null
+  provider: string | null
+  segments: number | null
+  cost: number | null
+  deliveryStatus: 'DELIVERED' | 'UNDELIVERED' | 'EXPIRED' | 'REJECTED' | 'UNKNOWN' | null
+  deliveryDetail: string | null
+  deliveredAt: string | null
+  office: string | null
+  cancelReason: string | null
+}
+
+export interface DeliverySummary {
+  waiting: number
+  retrying: number
+  sentToday: number
+  failed: number
+  undelivered: number
+  cancelledToday: number
+  emailChannel: string
+  smsChannel: string
+}
+
+export interface SmsUsage {
+  year: number
+  providerName: string | null
+  gateway: string
+  simulated: boolean
+  costPerSegment: number | null
+  monthlyQuota: number | null
+  alertPercent: number
+  stopAtQuota: boolean
+  months: { month: string; messages: number; segments: number; failed: number; cost: number; quota: number | null; percentOfQuota: number | null; budget: number | null; percentOfBudget: number | null }[]
+  rows: { month: string; provider: string; office: string; messages: number; segments: number; delivered: number; notDelivered: number; cost: number | null }[]
+  yearMessages: number
+  yearSegments: number
+  yearCost: number
+  projectedAnnualCost: number
+  alerts: string[]
+  /** Increment 100: the approved SMS budget per month in pesos, and the year's total of the months shown. */
+  monthlyBudget: number | null
+  annualBudget: number
+}
+
+// --- data integration (TOR 9.1-9.3, increment 84) ---
+
+export interface CodeRef { code: string; name: string }
+
+export interface UploadFormatColumn { name: string; required: boolean; dataType: string; maxLength: number; description: string; codeList: string | null }
+
+export interface UploadFormat {
+  code: string
+  name: string
+  version: number
+  effectiveAt: string
+  columns: UploadFormatColumn[]
+  financial: boolean
+  controlTotalColumn: string | null
+  periodColumn: string | null
+  details: { field: string; label: string; effect: string }[]
+  sampleRows: Record<string, string>[]
+  codeLists: { name: string; columns: string[]; codes: CodeRef[]; truncated: boolean }[]
+  versions: { version: number; effectiveAt: string; columns: string[]; changes: string[] }[]
+  funds: CodeRef[]
+  offices: CodeRef[]
+}
+
+export interface UploadHistoryPage { items: ImportJob[]; total: number; truncated: boolean }
+
+export interface UploadedRecord { kind: string; reference: string; description: string | null; amount: number | null; path: string }
+
+export interface UploadRecords { job: ImportJob; records: UploadedRecord[]; truncated: boolean; note: string | null }
+
+export interface StoredFile { id: string; attachedTo: string; ownerRef: string; fileName: string; contentType: string; sizeBytes: number; sha256: string; uploadedBy: string | null; uploadedAt: string }
+
+export interface IntegrationFlow {
+  code: string; from: string; to: string; mechanism: string; data: string; screen: string; lastRun: string | null; lastRef: string | null
+  runs: number; errors: number; lastError: string | null
+  consistency: 'AGREES' | 'DIFFERS' | 'NOT_CHECKED'; difference: number | null; consistencyNote: string | null
+  status: 'OK' | 'ATTENTION' | 'IDLE'
+}
+
+export interface ExternalSystem {
+  code: string; system: string; direction: string; method: string; data: string
+  state: 'IN_USE' | 'SIMULATED' | 'AWAITING_PCSO'; stateNote: string; lastActivity: string | null; runs: number; errors: number; lastError: string | null
+  pending: number; screen: string
+}
+
+export interface IntegrationMap { asOf: string; consistencyAsOf: string; windowDays: number; flows: IntegrationFlow[]; external: ExternalSystem[]; attention: number }
+
+// --- collections and deposits (increment 86, TOR 10.2) ---
+
+export interface DenominationCount { denomination: number; pieces: number; amount: number }
+
+export interface CashierSessionReceipt {
+  id: string; receiptNo: string; receiptDate: string; payorName: string; cash: number; check: number
+  cashTendered: number | null; changeGiven: number | null; status: string; depositNo: string | null
+}
+
+/** A cashier's session at the counter (TOR 10.2.4). cashOnHand: change fund plus undeposited cash (kept as expectedCash at closing). */
+export interface CashierSession {
+  id: string; cashierName: string; sessionDate: string; openingFloat: number; openedHow: 'MANUAL' | 'AUTO'; openedAt: string; status: 'OPEN' | 'CLOSED'
+  closedAt: string | null; receiptCount: number; cashCollected: number; checkCollected: number; cashDeposited: number; cashOnHand: number
+  checksOnHand: number; checksOnHandCount: number; expectedCash: number | null; countedCash: number | null; variance: number | null
+  explanation: string | null; counts: DenominationCount[]; receipts: CashierSessionReceipt[]
+  /** How a shortage or overage is accounted for: posted on the supervisor's approval (TOR 10.2.4). */
+  varianceStatus: 'PENDING_APPROVAL' | 'POSTED' | 'REJECTED' | 'MANUAL' | null; varianceFundCode: string | null; varianceJournalNo: string | null
+}
+
+export interface CurrentCashierSession { session: CashierSession | null; denominations: number[] }
+
+/** A cash receipt with the bank account its collection is assigned to (TOR 10.2.2). */
+export interface ReceiptRow {
+  id: string; receiptNo: string; receiptDate: string; opNo: string; payorName: string; fundCode: string; orgUnitCode: string | null
+  cash: number; check: number; totalAmount: number; status: string; cashierName: string; bankAccountId: string | null; bankAccountCode: string | null
+  bankName: string | null; depositNo: string | null; depositDate: string | null; cashTendered: number | null; changeGiven: number | null; assignments: number
+  card?: number; bankTransfer?: number
+}
+
+export interface ReceiptBankAssignment { fromBankAccountCode: string | null; toBankAccountCode: string; reason: string | null; assignedBy: string; assignedAt: string }
+
+export interface DepositRow {
+  id: string; depositNo: string; depositDate: string; bankAccountId: string; bankAccountCode: string; bankName: string; accountName: string; fundCode: string
+  totalCash: number; totalCheck: number; totalAmount: number; receipts: number; depositedBy: string; validationRef: string | null
+  validatedOn: string | null; clearedOn: string | null; inTransit: boolean
+}
+
+export interface CollectionFundSummary {
+  fundCode: string | null; receipts: number; cash: number; check: number; collected: number; depositedCash: number; depositedCheck: number
+  deposited: number; undepositedAtEnd: number
+  card?: number; bankTransfer?: number; cardUnsettledAtEnd?: number
+}
+
+/** Collections and deposits per fund, by nature and by type (TOR 10.2.9). */
+export interface CollectionSummary {
+  from: string; to: string; coverage?: string; funds: CollectionFundSummary[]; total: CollectionFundSummary
+  natures: { fundCode: string; nature: string; receipts: number; amount: number }[]
+  types: { fundCode: string; type: string; payments: number; amount: number }[]
+  banks: { fundCode: string; bankAccountCode: string; bankName: string; deposits: number; amount: number; inTransit: number }[]
+}
+
+// Cash and check reports (increment 85, TOR 10.1.6, 10.1.14, 10.1.15)
+export interface CheckSignature { level: number; role: string; signedBy: string; signedAt: string }
+export interface CheckStatusTotal { category: string; label: string; checks: number; amount: number }
+export interface CheckStatusReport {
+  from: string; to: string; totals: CheckStatusTotal[]; checks: number; amount: number; coverage?: string
+  rows: { checkId: string; category: string; bankAccountCode: string; fundCode: string; office: string | null; checkNo: string; checkDate: string; dvNo: string; payee: string; amount: number; releasedAt: string | null; releasedTo: string | null; clearedOn: string | null; daysOutstanding: number; note: string | null }[]
+}
+export interface CheckCancelReport {
+  from: string; to: string; totals: CheckStatusTotal[]; coverage?: string
+  rows: { checkId: string; kind: string; bankAccountCode: string; fundCode: string; office: string | null; checkNo: string; checkDate: string; dvNo: string; payee: string; amount: number; reason: string | null; requestedBy: string | null; requestedAt: string | null; approvedBy: string | null; approvedAt: string | null; status: string }[]
+}
+export interface CheckReleaseReport {
+  asOf: string; checks: number; amount: number; coverage?: string
+  rows: { checkId: string; bankAccountCode: string; fundCode: string; office: string | null; checkNo: string; checkDate: string; dvNo: string; payee: string; amount: number; preparedBy: string; preparedAt: string; signatures: CheckSignature[]; reason: string | null; since: string | null; daysWaiting: number }[]
+}
+export interface CheckUserTimes { preparedBy: string; checks: number; amount: number; avgHoursToPrepare: number | null; avgHoursToSign: number | null; avgHoursToRelease: number | null; avgTotalHours: number | null; notYetReleased: number; overTarget: number; percentWithinTarget: number | null }
+export interface CheckTimeMonitor {
+  from: string; to: string; targetHours: number | null; users: CheckUserTimes[]; overall: CheckUserTimes; coverage?: string
+  /** WORKING_HOURS: the target counts office hours on working days; ELAPSED_HOURS: every hour */
+  targetBasis?: string
+  checks: { checkId: string; preparedBy: string; bankAccountCode: string; checkNo: string; dvNo: string; payee: string; amount: number; voucherApprovedAt: string | null; preparedAt: string; signatures: CheckSignature[]; availableAt: string | null; releasedAt: string | null; hoursToPrepare: number | null; hoursToSign: number | null; hoursToRelease: number | null; totalHours: number | null; released: boolean; withinTarget: boolean | null; workingHours?: number | null }[]
+}
+export interface CheckAdaRecord {
+  bankAccountCode: string; bankName: string; fundCode: string; glAccountCode: string; from: string; to: string; opening: number; deposits: number; checks: number; adas: number; closing: number; closingPerBooks: number
+  rows: { date: string; dvNo: string | null; dvDate: string | null; checkNo: string | null; checkDate: string | null; releasedOn: string | null; payee: string | null; nature: string | null; deposit: number | null; check: number | null; ada: number | null; balance: number; status: string; signatories: string | null; checkId: string | null }[]
+}
+export interface CashReceiptsRecord {
+  from: string; to: string; fundCode: string | null; opening: number; collected: number; deposited: number; closing: number; coverage?: string
+  officers: { accountableOfficer: string; opening: number; collected: number; deposited: number; closing: number
+    rows: { date: string; kind: string; reference: string; payor: string | null; nature: string | null; accountCodes: string | null; fundCode: string; collection: number | null; deposit: number | null; undeposited: number; status: string; id: string }[] }[]
+}
+export interface CashRecordBook { kind: string; code: string; fundCode: string; name: string }
+export interface PettyCashFundRecord {
+  fundCode: string; fundName: string; fundCluster: string; custodian: string; imprest: number; from: string; to: string; opening: number; received: number; paid: number; closing: number
+  rows: { date: string; kind: string; reference: string; payee: string | null; nature: string | null; accountCode: string | null; received: number | null; paid: number | null; balance: number; status: string; id: string | null }[]
+  byAccount: { accountCode: string; vouchers: number; amount: number }[]
+}
+export interface CashOnHandBook {
+  book: string; fundCode: string; from: string; to: string; opening: number; received: number; paid: number; closing: number
+  rows: { date: string; reference: string; payee: string | null; accountCode: string | null; nature: string | null; received: number | null; paid: number | null; balance: number; id: string | null }[]
+}
+export interface CollectionTransferLine { sourceAccount: string; sourceOffice: string | null; kind: string; fundCode: string; legalShare: number | null; legalAmount: number | null; collected: number; transferred: number; pending: number; remaining: number; destinationAccounts: string | null; suggestedAccount: string | null }
+export interface CollectionTransferBreakdown {
+  from: string; to: string; basis: string; legalShares: Record<string, number>; salesCollected: number; otherCollected: number; transferred: number; pending: number; remaining: number; salesIncluded: boolean; coverage?: string
+  /** the approved split of each game's sales among the funds (revenue allocation rules) */
+  gameRatios?: { game: string; gameName: string; productLine: string | null; fundShares: Record<string, number>; basis: string | null }[]
+  sources: { account: string; bankName: string; fundCode: string; office: string | null; salesCollected: number; otherCollected: number; transferred: number; pending: number; remaining: number; lines: CollectionTransferLine[] }[]
+  transfers: { id: string; kind: string; date: string; reference: string; sourceAccount: string; destinationAccount: string; fundCode: string; amount: number; status: string; journalNo: string | null }[]
+}
+
+// Increment 87: accounts payable tax compliance (TOR 11.2-11.10)
+export interface BirAtcRow { atc: string; description: string; rate: number | null; base: number; tax: number; taxByMonth: Record<string, number> }
+export interface BirReturn {
+  form: string; title: string; period: string; from: string; to: string; dueDate: string; rows: BirAtcRow[]; totalBase: number; totalTax: number
+  remitted: number; stillDue: number; withholdingAgent: string | null; tin: string | null; rdo: string | null; notes: string[]
+}
+export interface BirAlphalistRow { seq: number; tin: string; branch: string; payee: string; individual: boolean; atc: string; rate: number | null; base: number; tax: number }
+export interface BirAlphalist { form: string; period: string; rows: BirAlphalistRow[]; totalBase: number; totalTax: number; tinsMasked: boolean }
+export interface BirFiling { form: string; period: string; dueDate: string; tax: number | null; kind: string; year: number; quarter: number | null; month: number | null }
+export interface TaxComputationLine {
+  lineNo: number; gameCode: string; gameName: string | null; lguId: string | null; lguName: string | null; lguType: string | null; province: string | null
+  role: string | null; receipts: number; base: number; rate: number; ticketPrice: number | null; amount: number; dvNo: string | null; voucherId: string | null
+}
+export interface TaxComputation {
+  id: string | null; kind: 'DST' | 'LGU'; month: string; status: string | null; basis: string; legalDefault: boolean; receipts: number; amount: number
+  dueDate: string | null; lines: TaxComputationLine[]; notes: string[]; preparedBy: string | null; preparedAt: string | null; decidedBy: string | null
+  decidedAt: string | null; decisionReason: string | null; preparedByMe: boolean
+}
+export interface TaxComputationSummary { id: string; kind: string; month: string; status: string; receipts: number; amount: number; dueDate: string | null; preparedBy: string; preparedAt: string; vouchers: number }
+export interface Form2000 { month: string; tin: string | null; taxpayer: string | null; address: string | null; rdo: string | null; legalBasis: string; lines: TaxComputationLine[]; taxableBase: number; taxDue: number; dueDate: string; status: string; dvNo: string | null }
+export interface Lgu { id: string; code: string; name: string; type: 'PROVINCE' | 'CITY' | 'MUNICIPALITY'; provinceId: string | null; province: string | null; region: string | null; supplierId: string | null; payee: string | null; active: boolean; agents: string[] }
+export interface TaxExemption {
+  id: string; supplierId: string; supplierCode: string; supplierName: string; certificateNo: string; issuedBy: string; legalBasis: string; taxCodes: string[]
+  validFrom: string; validTo: string | null; status: string; recordedBy: string; recordedAt: string; decidedBy: string | null; decidedAt: string | null
+  decisionReason: string | null; recordedByMe: boolean
+}
+export interface RemittanceAgency { code: string; name: string; accounts: string[]; columns: string[]; dueDay: number | null; basis: string; legalDefault: boolean; settingBasis: string }
+export interface RemittanceReport {
+  agency: string; agencyName: string; month: string; columns: string[]; rows: { values: Record<string, string>; amount: number }[]; withheld: number; remitted: number
+  openingBalance: number; closingBalance: number; dueDate: string | null; basis: string; masked: boolean; notes: string[]
+}
+export interface ApFundReport {
+  asOf: string; from: string; to: string
+  funds: { fundCode: string; unpaidCount: number; unpaid: number; days0to30: number; days31to60: number; days61to90: number; over90: number; approvedInPeriod: number; paidInPeriod: number; withheldInPeriod: number }[]
+  series: { fundCode: string; scope: string; issued: number; voided: number; first: number; last: number; missing: number }[]
+}
+export interface ApScanMatch { kind: 'VOUCHER' | 'INVOICE' | 'PAYMENT_REQUEST' | 'PURCHASE_ORDER' | 'RECEIPT' | 'CHECK'; id: string; number: string; label: string; supplierId: string | null; supplier: string; date: string; amount: number | null; status: string; link: string }
+export interface TaxSetting { key: string; title: string; legalDefault: boolean; effectiveFrom: string | null; basis: string; value: string; defaultValue: string }
+
+/** Increment 100: a connector to one of PCSO's own systems (CSIS, HRIS, lottery sales platform). */
+export interface PcsoFeed {
+  code: string
+  name: string
+  systemName: string
+  sourceKind: 'SIMULATOR' | 'HTTP'
+  endpointUrl: string | null
+  messageFormat: 'JSON' | 'CSV'
+  enabled: boolean
+  pullTime: string
+  lookbackDays: number
+  runAsUserId: string | null
+  runAsName: string | null
+  lastBusinessDate: string | null
+  lastRunAt: string | null
+  openRejected: number
+  openRejectedAmount: number
+  lastRunStatus: string | null
+  lastReconciliation: string | null
+  runs30: number
+  posted30: number
+  frequency: string
+  postsTo: string
+  simulatorAvailable: boolean
+  missingPermissions: string[]
+}
+
+export interface PcsoFeedRun {
+  id: string
+  feedCode: string
+  trigger: 'SCHEDULED' | 'ON_DEMAND' | 'RETRY'
+  businessDate: string | null
+  messageId: string | null
+  startedAt: string
+  finishedAt: string | null
+  status: 'RUNNING' | 'COMPLETED' | 'REJECTIONS' | 'FAILED'
+  declaredCount: number | null
+  declaredTotal: number | null
+  receivedCount: number
+  receivedTotal: number
+  postedCount: number
+  postedTotal: number
+  rejectedCount: number
+  rejectedTotal: number
+  duplicateCount: number
+  reconciliation: 'AGREES' | 'DIFFERS' | null
+  reconciliationNote: string | null
+  errorMessage: string | null
+  triggeredBy: string | null
+  runAs: string | null
+}
+
+export interface PcsoFeedRecord {
+  id: string
+  feedCode: string
+  recordType: string
+  recordTypeName: string
+  sourceKey: string
+  businessDate: string | null
+  amount: number | null
+  summary: string | null
+  status: 'POSTED' | 'RECORDED' | 'REJECTED' | 'RESOLVED'
+  errors: string | null
+  targetKind: 'UPLOAD' | 'VOUCHER' | null
+  targetRef: string | null
+  targetState: string | null
+  targetPath: string | null
+  targetRefused: boolean
+  attempts: number
+  receivedAt: string
+  updatedAt: string
+  resolvedBy: string | null
+  resolution: string | null
+  payload: Record<string, string>
+}
+
+export interface PcsoFeedFormat {
+  feed: string
+  system: string
+  direction: string
+  frequency: string
+  postsTo: string
+  records: { type: string; name: string; description: string; amountField: string | null; summaryField: string | null
+    fields: { name: string; kind: 'TEXT' | 'CODE' | 'DATE' | 'AMOUNT'; required: boolean; maxLength: number; description: string }[] }[]
 }

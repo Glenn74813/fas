@@ -1,5 +1,6 @@
 import {
   Alert,
+  Box,
   Button,
   Checkbox,
   FormControlLabel,
@@ -24,18 +25,23 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError, api } from '../api/client'
+import { DocumentHistory, manilaTime } from '../app/DocumentHistory'
 import type {
   Accountability, Asset, AssetClass, AssetMasterList, DepreciationRun, DisposalMode, EmployeeAccountability, Lapsing, PropertyCard, PropertyDisposal,
   PropertyEmployee, PropertyTransfer, Ref, Registrable, UnitNode,
 } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { CoaReports, PrintButton } from '../app/PrintDocument'
+import { useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 import { AssetPhotos } from './AssetPhotos'
 import { PropertyActivity } from './PropertyActivity'
 import { FormsTab } from './PropertyForms'
-import { AccountabilitySummary, CountsTab, ImpairmentDialog, ImpairmentTab, InactiveReport, RepairsTab, ScanTab, SendForRepairDialog, TagDialog } from './PropertyOps'
+import { AccountabilitySummary, CountsTab, GatePassDialog, GatePassesTab, ImpairmentDialog, ImpairmentTab, InactiveReport, RepairsTab, ScanTab, SendForRepairDialog, TagDialog } from './PropertyOps'
+import { PickField } from '../app/PickField'
+import { CoverageNote, useReportBy } from '../app/ReportBy'
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
   DRAFT: 'info', PENDING: 'warning', ACTIVE: 'success', APPROVED: 'success', POSTED: 'success', ISSUED: 'success', ACKNOWLEDGED: 'success', CLOSED: 'default',
@@ -48,7 +54,10 @@ const STATUS_LABEL: Record<string, string> = { IN_STORAGE: 'in storage', FOR_REP
 export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s.replace(/_/g, ' ').toLowerCase()
 
 /** The accountability document a kind of property goes on (TOR 22.5). */
-export const accountabilityFor = (kind: string) => (kind === 'PPE' ? 'PAR' : 'ICS')
+export const accountabilityFor = (kind: string) => (kind === 'PPE' || kind === 'INVESTMENT_PROP' ? 'PAR' : 'ICS')
+/** Property carried and depreciated on the books: PPE and investment property (PAS 40). */
+const carried = (kind: string) => kind === 'PPE' || kind === 'INVESTMENT_PROP'
+const kindName = (kind: string) => (kind === 'PPE' ? 'PPE' : kind === 'INVESTMENT_PROP' ? 'investment property' : kind === 'INTANGIBLE' ? 'intangible' : 'semi-expendable')
 
 /** Selected assets can share one PAR/ICS only if they are of one kind and one fund. */
 export function canGroup(assets: Pick<Asset, 'kind' | 'fundCode'>[]): boolean {
@@ -72,6 +81,7 @@ export function PropertyPage() {
     { id: 'counts', label: 'Physical counts' },
     { id: 'impairment', label: 'Impairment' },
     { id: 'repairs', label: 'Repairs' },
+    { id: 'gate-passes', label: 'Gate passes' },
     { id: 'reports', label: 'Reports' },
     { id: 'forms', label: 'Forms' },
     { id: 'classes', label: 'Classes' },
@@ -95,6 +105,7 @@ export function PropertyPage() {
       {tab === 'counts' && <CountsTab />}
       {tab === 'impairment' && <ImpairmentTab />}
       {tab === 'repairs' && <RepairsTab />}
+      {tab === 'gate-passes' && <GatePassesTab />}
       {tab === 'reports' && <Reports />}
       {tab === 'forms' && <FormsTab />}
       {tab === 'classes' && <Classes />}
@@ -107,16 +118,21 @@ export function PropertyPage() {
 
 function Register() {
   const { can } = useSession()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   const [status, setStatus] = useState('')
+  const [kindFilter, setKindFilter] = useState('')
   const [q, setQ] = useState('')
-  const list = useQuery({ queryKey: ['fa-assets', status, q], queryFn: () => api<AssetMasterList>(`/api/v1/property/assets?status=${status}&q=${encodeURIComponent(q)}`) })
+  // TOR 1.2, 1.4: the register of the offices under a sector, region, branch …
+  const by = useReportBy()
+  const list = useQuery({ queryKey: ['fa-assets', status, q, by.param], queryFn: () => api<AssetMasterList>(`/api/v1/property/assets?status=${status}&q=${encodeURIComponent(q)}${by.param}`) })
   const registrable = useQuery({ queryKey: ['fa-registrable'], queryFn: () => api<Registrable[]>('/api/v1/property/registrable') })
   const [registering, setRegistering] = useState<Registrable | null>(null)
   const [opening, setOpening] = useState(false)
   const [card, setCard] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [assigning, setAssigning] = useState(false)
-  const rows = list.data?.rows ?? []
+  const rows = (list.data?.rows ?? []).filter((a) => !kindFilter || a.kind === kindFilter)
   const chosen = rows.filter((a) => selected.includes(a.id))
   return (
     <>
@@ -131,7 +147,7 @@ function Register() {
                 <TableRow key={r.iarLineId}>
                   <TableCell sx={{ fontFamily: 'monospace' }}>{r.iarNo}</TableCell><TableCell>{r.poNo} / {r.drNo}</TableCell><TableCell>{r.supplierName}</TableCell>
                   <TableCell>{r.description}</TableCell><TableCell align="right">{r.quantity} {r.unit}</TableCell><TableCell align="right">{r.registered}</TableCell>
-                  <TableCell align="right">{peso(r.unitCost)}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{r.accountCode}</TableCell>
+                  <TableCell align="right">{peso(r.unitCost)}</TableCell><TableCell><span style={{ fontFamily: 'monospace' }}>{r.accountCode}</span> {accountNames.get(r.accountCode ?? '') ?? ''}</TableCell>
                   <TableCell>{can('fa:asset:manage') && <Button size="small" onClick={() => setRegistering(r)}>Register…</Button>}</TableCell>
                 </TableRow>
               ))}
@@ -141,14 +157,20 @@ function Register() {
       )}
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
         <TextField size="small" label="Search number, description, serial" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 310 }} />
-        <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
           <MenuItem value="">Not disposed</MenuItem>
           {['IN_STORAGE', 'ISSUED', 'FOR_REPAIR', 'UNSERVICEABLE', 'LOST', 'STOLEN', 'DAMAGED', 'DESTROYED', 'DISPOSED'].map((s) => <MenuItem key={s} value={s}>{statusLabel(s)}</MenuItem>)}
-        </TextField>
+        </PickField>
+        <PickField size="small" label="Kind" value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} sx={{ minWidth: 190 }}>
+          <MenuItem value="">All kinds</MenuItem><MenuItem value="PPE">PPE</MenuItem><MenuItem value="INVESTMENT_PROP">Investment property</MenuItem>
+          <MenuItem value="INTANGIBLE">Intangible assets</MenuItem><MenuItem value="SEMI_EXPENDABLE">Semi-expendable</MenuItem>
+        </PickField>
+        {by.field}
         {can('fa:asset:manage') && <Button variant="contained" disabled={!canGroup(chosen) || chosen.some((a) => a.status !== 'IN_STORAGE')} onClick={() => setAssigning(true)}>
           Assign on {chosen.length > 0 && canGroup(chosen) ? accountabilityFor(chosen[0]!.kind) : 'PAR/ICS'}…</Button>}
         {can('fa:asset:manage') && <Button onClick={() => setOpening(true)}>Register opening property…</Button>}
       </Stack>
+      <CoverageNote coverage={list.data?.coverage} />
       <Table size="small" aria-label="Asset master list">
         <TableHead><TableRow><TableCell padding="checkbox" /><TableCell>Property no.</TableCell><TableCell>Description</TableCell><TableCell>Class</TableCell><TableCell>Office</TableCell><TableCell>Custodian</TableCell><TableCell align="right">Cost</TableCell><TableCell align="right">Book value</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
         <TableBody>
@@ -157,9 +179,9 @@ function Register() {
               <TableCell padding="checkbox"><Checkbox checked={selected.includes(a.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, a.id] : selected.filter((x) => x !== a.id))}
                 slotProps={{ input: { 'aria-label': `Select ${a.propertyNo}` } }} /></TableCell>
               <TableCell sx={{ fontFamily: 'monospace', cursor: 'pointer' }} onClick={() => setCard(a.id)}>{a.propertyNo}</TableCell>
-              <TableCell>{a.description}{a.serialNo ? ` · SN ${a.serialNo}` : ''}</TableCell><TableCell>{a.classCode}</TableCell><TableCell>{a.orgUnitCode}</TableCell>
+              <TableCell>{a.description}{a.serialNo ? ` · SN ${a.serialNo}` : ''}</TableCell><TableCell>{a.classCode}</TableCell><TableCell>{officeName(a.orgUnitCode)}</TableCell>
               <TableCell>{a.custodianName ?? ''}</TableCell><TableCell align="right">{peso(a.acquisitionCost)}</TableCell>
-              <TableCell align="right">{a.kind === 'PPE' ? peso(a.bookValue) : a.expensed ? 'expensed' : ''}</TableCell><TableCell><StatusChip status={a.status} /></TableCell>
+              <TableCell align="right">{carried(a.kind) || a.kind === 'INTANGIBLE' ? peso(a.bookValue) : a.expensed ? 'expensed' : ''}</TableCell><TableCell><StatusChip status={a.status} /></TableCell>
             </TableRow>
           ))}
           {rows.length === 0 && <TableRow><TableCell colSpan={9}>No property.</TableCell></TableRow>}
@@ -184,6 +206,7 @@ export function useUnits() {
 }
 
 function RegisterDialog({ r, onClose }: { r: Registrable; onClose: () => void }) {
+  const accountNames = useAccountNames()
   const classes = useActiveClasses()
   const units = useUnits()
   const left = r.quantity - r.registered
@@ -198,15 +221,15 @@ function RegisterDialog({ r, onClose }: { r: Registrable; onClose: () => void })
       <DialogTitle>Register {left} {r.unit} from {r.iarNo}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{r.description} · {peso(r.unitCost)} each · charged to {r.accountCode}. Choose the class kept in that account.</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{r.description} · {peso(r.unitCost)} each · charged to {r.accountCode} {accountNames.get(r.accountCode ?? '') ?? ''}. Choose the class kept in that account.</Typography>
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Class" value={h.classCode} onChange={(e) => setH({ ...h, classCode: e.target.value })} sx={{ minWidth: 240 }} required>
-            {classes.map((c) => <MenuItem key={c.id} value={c.code}>{c.code} · {c.name} ({c.kind === 'PPE' ? 'PPE' : 'semi-expendable'})</MenuItem>)}
-          </TextField>
-          <TextField select label="Office accountable" value={h.orgUnitId} onChange={(e) => setH({ ...h, orgUnitId: e.target.value })} sx={{ minWidth: 220 }} helperText="blank: the PO's office">
+          <PickField label="Class" value={h.classCode} onChange={(e) => setH({ ...h, classCode: e.target.value })} sx={{ minWidth: 240 }} required>
+            {classes.map((c) => <MenuItem key={c.id} value={c.code}>{c.code} · {c.name} ({kindName(c.kind)})</MenuItem>)}
+          </PickField>
+          <PickField label="Office accountable" value={h.orgUnitId} onChange={(e) => setH({ ...h, orgUnitId: e.target.value })} sx={{ minWidth: 220 }} helperText="blank: the PO's office">
             <MenuItem value="">The PO's office</MenuItem>
             {units.map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Warranty until" value={h.warrantyUntil} onChange={(e) => setH({ ...h, warrantyUntil: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <TextField label="Description" value={h.description} onChange={(e) => setH({ ...h, description: e.target.value })} fullWidth sx={{ my: 1 }} />
@@ -253,23 +276,23 @@ function OpeningDialog({ onClose }: { onClose: () => void }) {
       <DialogTitle>Register property not received on an IAR</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
-        <TextField select label="How it was acquired" value={h.source} onChange={set('source')} sx={{ minWidth: 300, mt: 1 }}>
+        <PickField label="How it was acquired" value={h.source} onChange={set('source')} sx={{ minWidth: 300, mt: 1 }}>
           <MenuItem value="OPENING">Held before the system</MenuItem>
           <MenuItem value="DONATION">Donated</MenuItem>
           <MenuItem value="TRANSFER_IN">Transferred in from another agency</MenuItem>
           <MenuItem value="CONSTRUCTION">Construction completed</MenuItem>
-        </TextField>
+        </PickField>
         <Alert severity="info" sx={{ my: 1 }}>{SOURCES[h.source]}</Alert>
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Class" value={h.classCode} onChange={set('classCode')} sx={{ minWidth: 220 }} required>
+          <PickField label="Class" value={h.classCode} onChange={set('classCode')} sx={{ minWidth: 220 }} required>
             {classes.map((c) => <MenuItem key={c.id} value={c.code}>{c.code} · {c.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={h.fundCode} onChange={set('fundCode')} sx={{ minWidth: 150 }} required>
+          </PickField>
+          <PickField label="Fund" value={h.fundCode} onChange={set('fundCode')} sx={{ minWidth: 150 }} required>
             {funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Office" value={h.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 200 }} required>
+          </PickField>
+          <PickField label="Office" value={h.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 200 }} required>
             {units.map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-          </TextField>
+          </PickField>
         </Stack>
         <TextField label="Description" value={h.description} onChange={set('description')} fullWidth required sx={{ my: 1 }} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
@@ -327,7 +350,7 @@ function ImprovementDialog({ asset, onClose }: { asset: Asset; onClose: () => vo
 
 /** Reclassification to another PPE class, moving its cost, depreciation and impairment; approved by the chief accountant. */
 function ReclassifyDialog({ asset, onClose }: { asset: Asset; onClose: () => void }) {
-  const classes = useActiveClasses().filter((c) => c.kind === 'PPE' && c.code !== asset.classCode)
+  const classes = useActiveClasses().filter((c) => carried(c.kind) && c.code !== asset.classCode)
   const [f, setF] = useState({ date: today(), toClassCode: '', reason: '' })
   const save = useAction(() => api('/api/v1/property/adjustments/reclassifications', { method: 'POST', body: { assetId: asset.id, ...f } }),
     [['fa-adjustments', asset.id], ['tasks']])
@@ -339,9 +362,9 @@ function ReclassifyDialog({ asset, onClose }: { asset: Asset; onClose: () => voi
         <Stack sx={{ gap: 2, mt: 1 }}>
           <Alert severity="info">Now in {asset.classCode}. The cost, accumulated depreciation and any impairment move to the new class's accounts.</Alert>
           <TextField type="date" label="Date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField select label="New class" value={f.toClassCode} onChange={(e) => setF({ ...f, toClassCode: e.target.value })}>
+          <PickField label="New class" value={f.toClassCode} onChange={(e) => setF({ ...f, toClassCode: e.target.value })}>
             {classes.map((c) => <MenuItem key={c.id} value={c.code}>{c.code} · {c.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="Reason and authority" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} required multiline minRows={2} />
         </Stack>
       </DialogContent>
@@ -382,43 +405,47 @@ function EstimateDialog({ asset, onClose }: { asset: Asset; onClose: () => void 
 
 function CardDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const card = useQuery({ queryKey: ['fa-card', id], queryFn: () => api<PropertyCard>(`/api/v1/property/assets/${id}`) })
   const [reporting, setReporting] = useState('')
-  const [extra, setExtra] = useState<'' | 'tag' | 'repair' | 'impair' | 'improve' | 'reclassify' | 'estimate'>('')
+  const [extra, setExtra] = useState<'' | 'tag' | 'repair' | 'impair' | 'improve' | 'reclassify' | 'estimate' | 'gate'>('')
   const adjustments = useQuery({ queryKey: ['fa-adjustments', id], queryFn: () => api<Adjustment[]>(`/api/v1/property/adjustments?assetId=${id}`) })
   const status = useAction((p: { status: string; reason: string }) => api(`/api/v1/property/assets/${id}/status`, { method: 'POST', body: p }), [['fa-card', id], ['fa-assets']])
   const a = card.data?.asset
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="lg">
-      <DialogTitle>{a ? `${a.kind === 'PPE' ? 'Property card' : 'Semi-expendable property card'} · ${a.propertyNo}` : 'Property card'} {a && <StatusChip status={a.status} />}</DialogTitle>
+      <DialogTitle>{a ? `${carried(a.kind) ? 'Property card' : 'Semi-expendable property card'} · ${a.propertyNo}` : 'Property card'} {a && <StatusChip status={a.status} />}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={card.error ?? status.error} />
         {a && (
           <>
             <Typography sx={{ mb: 1 }}>{a.description}{a.model ? ` · ${a.model}` : ''}{a.serialNo ? ` · SN ${a.serialNo}` : ''}</Typography>
             <Stack direction="row" sx={{ gap: 1, mb: 2, flexWrap: 'wrap' }}>
-              <Chip label={`${a.classCode} · ${a.kind === 'PPE' ? 'PPE' : 'semi-expendable'}`} /><Chip label={a.fundCode} /><Chip label={`Office ${a.orgUnitCode}`} />
+              <Chip label={`${a.classCode} · ${kindName(a.kind)}`} /><Chip label={fundName(a.fundCode)} /><Chip label={officeName(a.orgUnitCode)} />
               {a.location && <Chip label={a.location} />}{a.custodianName && <Chip label={`Custodian ${a.custodianName}`} />}
               <Chip label={`Cost ${peso(a.acquisitionCost)} · ${formatDate(a.acquisitionDate)}`} />
-              {a.kind === 'PPE' && <Chip label={`${a.usefulLifeMonths} months · residual ${peso(a.residualValue)} · book value ${peso(a.bookValue)}`} />}
+              {carried(a.kind) && <Chip label={`${a.usefulLifeMonths} months · residual ${peso(a.residualValue)} · book value ${peso(a.bookValue)}`} />}
               {a.accumulatedImpairment > 0 && <Chip color="warning" label={`Impaired ${peso(a.accumulatedImpairment)}`} />}
               {a.iarNo && <Chip label={`${a.iarNo} · PO ${a.poNo} · DR ${a.drNo}`} />}{a.supplierName && <Chip label={a.supplierName} />}
               {a.warrantyUntil && <Chip label={`Warranty until ${formatDate(a.warrantyUntil)}`} />}
               {a.itemCode && <Chip label={`Item ${a.itemCode}`} />}
             </Stack>
             <Table size="small" aria-label="Property card">
-              <TableHead><TableRow><TableCell>Date</TableCell><TableCell>Event</TableCell><TableCell>Document</TableCell><TableCell>Custodian</TableCell><TableCell>Office</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Accumulated</TableCell><TableCell>Status</TableCell><TableCell>Remarks</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell>Date</TableCell><TableCell>Event</TableCell><TableCell>Document</TableCell><TableCell>Custodian</TableCell><TableCell>Office</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Accumulated</TableCell><TableCell>Status</TableCell><TableCell>Remarks</TableCell><TableCell>Recorded on</TableCell></TableRow></TableHead>
               <TableBody>
                 {card.data!.lines.map((l, i) => (
                   <TableRow key={i}>
                     <TableCell>{formatDate(l.date)}</TableCell><TableCell>{l.event.toLowerCase()}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{[l.docType, l.docNo].filter(Boolean).join(' ')}</TableCell>
-                    <TableCell>{l.custodian}</TableCell><TableCell>{l.orgUnitCode}</TableCell><TableCell align="right">{l.amount === null ? '' : peso(l.amount)}</TableCell>
+                    <TableCell>{l.custodian}</TableCell><TableCell>{officeName(l.orgUnitCode)}</TableCell><TableCell align="right">{l.amount === null ? '' : peso(l.amount)}</TableCell>
                     <TableCell align="right">{l.accumulated === null ? '' : peso(l.accumulated)}</TableCell><TableCell>{l.status ? statusLabel(l.status) : ''}</TableCell><TableCell>{l.remarks}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{l.recordedAt ? manilaTime(l.recordedAt) : ''}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
             <AssetPhotos assetId={a.id} propertyNo={a.propertyNo} />
+            <DocumentHistory types={['FA_ASSET', 'FA_REGISTER', 'FA_ADJUSTMENT', 'FA_IMPAIRMENT']} refs={[a.id, a.propertyNo]} />
             {(adjustments.data ?? []).length > 0 && (
               <>
                 <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Improvements and reclassifications</Typography>
@@ -442,27 +469,29 @@ function CardDialog({ id, onClose }: { id: string; onClose: () => void }) {
         )}
       </DialogContent>
       <DialogActions>
-        {a && can('fa:asset:manage') && a.kind === 'PPE' && !a.expensed && !['DISPOSED', 'PENDING', 'REJECTED'].includes(a.status) && <>
+        {a && can('fa:asset:manage') && carried(a.kind) && !a.expensed && !['DISPOSED', 'PENDING', 'REJECTED'].includes(a.status) && <>
           <Button onClick={() => setExtra('improve')}>Improvement</Button>
           <Button onClick={() => setExtra('reclassify')}>Reclassify</Button>
           {a.usefulLifeMonths != null && <Button onClick={() => setExtra('estimate')}>Revise estimate</Button>}
         </>}
         {a && can('fa:asset:manage') && ['IN_STORAGE', 'ISSUED', 'FOR_REPAIR'].includes(a.status) && (
-          <TextField select size="small" label="Report…" value="" onChange={(e) => setReporting(e.target.value)} sx={{ minWidth: 200 }}>
+          <PickField size="small" label="Report…" value="" onChange={(e) => setReporting(e.target.value)} sx={{ minWidth: 200 }}>
             {(a.status === 'FOR_REPAIR' ? ['IN_SERVICE'] : ['FOR_REPAIR', 'UNSERVICEABLE', 'LOST', 'STOLEN', 'DAMAGED', 'DESTROYED']).map((s) => <MenuItem key={s} value={s}>{s === 'IN_SERVICE' ? 'back in service' : statusLabel(s)}</MenuItem>)}
-          </TextField>
+          </PickField>
         )}
         {a && a.propertyNo && a.status !== 'DISPOSED' && <Button onClick={() => setExtra('tag')}>Tag</Button>}
         {a && can('fa:asset:manage') && ['IN_STORAGE', 'ISSUED'].includes(a.status) && <Button onClick={() => setExtra('repair')}>Send for repair</Button>}
+        {a && can('fa:asset:manage') && ['IN_STORAGE', 'ISSUED'].includes(a.status) && <Button onClick={() => setExtra('gate')}>Gate pass</Button>}
         {a && can('fa:impairment:prepare') && !a.expensed && !['DISPOSED', 'PENDING', 'REJECTED', 'LIFE_ENDED'].includes(a.status) && (
           <Button onClick={() => setExtra('impair')}>Impair</Button>
         )}
         {a && a.propertyNo && <PrintButton type="PROPERTY_CARD" docRef={a.id} label="Property card" title={`Property Card ${a.propertyNo}`} />}
-        {a && a.propertyNo && a.kind === 'PPE' && <PrintButton type="PPE_LEDGER_CARD" docRef={a.id} label="PPE ledger card" title={`PPE Ledger Card ${a.propertyNo}`} />}
+        {a && a.propertyNo && carried(a.kind) && <PrintButton type="PPE_LEDGER_CARD" docRef={a.id} label="PPE ledger card" title={`PPE Ledger Card ${a.propertyNo}`} />}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
       {a && extra === 'tag' && <TagDialog asset={a} onClose={() => setExtra('')} />}
       {a && extra === 'repair' && <SendForRepairDialog asset={a} onClose={() => setExtra('')} />}
+      {a && extra === 'gate' && <GatePassDialog asset={a} onClose={() => setExtra('')} />}
       {a && extra === 'impair' && <ImpairmentDialog asset={a} onClose={() => setExtra('')} />}
       {a && extra === 'improve' && <ImprovementDialog asset={a} onClose={() => setExtra('')} />}
       {a && extra === 'reclassify' && <ReclassifyDialog asset={a} onClose={() => setExtra('')} />}
@@ -481,6 +510,7 @@ export function useEmployees() {
 }
 
 function AssignDialog({ assets, onClose }: { assets: Asset[]; onClose: () => void }) {
+  const officeName = useOfficeNames()
   const employees = useEmployees()
   const [h, setH] = useState({ employeeId: '', issueDate: today(), remarks: '', reissueJustification: '' })
   const keys = [['fa-assets'], ['fa-accountabilities']]
@@ -496,9 +526,9 @@ function AssignDialog({ assets, onClose }: { assets: Asset[]; onClose: () => voi
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Employee" value={h.employeeId} onChange={(e) => setH({ ...h, employeeId: e.target.value })} required>
-            {employees.map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name} ({e.orgUnitCode})</MenuItem>)}
-          </TextField>
+          <PickField label="Employee" value={h.employeeId} onChange={(e) => setH({ ...h, employeeId: e.target.value })} required>
+            {employees.map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name} ({officeName(e.orgUnitCode)})</MenuItem>)}
+          </PickField>
           <TextField type="date" label="Issue date" value={h.issueDate} onChange={(e) => setH({ ...h, issueDate: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label="Remarks" value={h.remarks} onChange={(e) => setH({ ...h, remarks: e.target.value })} />
           {(save.error instanceof ApiError && save.error.code === 'SAME_NATURE_HELD' || h.reissueJustification) && (
@@ -522,6 +552,8 @@ function AssignDialog({ assets, onClose }: { assets: Asset[]; onClose: () => voi
 
 function Accountabilities() {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const [type, setType] = useState('')
   const list = useQuery({ queryKey: ['fa-accountabilities', type], queryFn: () => api<Accountability[]>(`/api/v1/property/accountabilities${type ? `?type=${type}` : ''}`) })
   const [open, setOpen] = useState<Accountability | null>(null)
@@ -534,9 +566,9 @@ function Accountabilities() {
   return (
     <>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Select property in storage on the Register tab to issue a PAR (PPE) or ICS (semi-expendable). Voided documents stay listed.</Typography>
-      <TextField select size="small" label="Type" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 160, mb: 2 }}>
+      <PickField size="small" label="Type" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 160, mb: 2 }}>
         <MenuItem value="">PAR and ICS</MenuItem><MenuItem value="PAR">PAR</MenuItem><MenuItem value="ICS">ICS (RegSPI)</MenuItem>
-      </TextField>
+      </PickField>
       <ErrorAlert error={list.error ?? voidIt.error ?? ack.error} />
       <Table size="small" aria-label="PAR and ICS">
         <TableHead><TableRow><TableCell>Number</TableCell><TableCell>Date</TableCell><TableCell>Employee</TableCell><TableCell>Office</TableCell><TableCell align="right">Items</TableCell><TableCell align="right">Cost</TableCell><TableCell>Received by</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
@@ -544,7 +576,7 @@ function Accountabilities() {
           {(list.data ?? []).map((a) => (
             <TableRow key={a.id}>
               <TableCell sx={{ fontFamily: 'monospace' }}>{a.docNo ?? '—'}{a.valueClass && <Chip size="small" variant="outlined" sx={{ ml: 1 }} label={a.valueClass === 'LOW' ? 'Low-valued' : 'High-valued'} />}</TableCell><TableCell>{formatDate(a.issueDate)}</TableCell><TableCell>{a.employeeNo} · {a.employeeName}</TableCell>
-              <TableCell>{a.orgUnitCode}</TableCell><TableCell align="right">{a.lines.length}</TableCell><TableCell align="right">{peso(a.totalCost)}</TableCell>
+              <TableCell>{officeName(a.orgUnitCode)}</TableCell><TableCell align="right">{a.lines.length}</TableCell><TableCell align="right">{peso(a.totalCost)}</TableCell>
               <TableCell>{a.receivedByName ? `${a.receivedByName} · ${formatDate(a.receivedAt)}` : ''}</TableCell><TableCell><StatusChip status={a.status} /></TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                 {a.status === 'ISSUED' && can('fa:asset:manage') && <Button size="small" onClick={() => { setWho(a.employeeName); setAcknowledging(a) }}>Acknowledged…</Button>}
@@ -560,7 +592,7 @@ function Accountabilities() {
         <Dialog open onClose={() => setOpen(null)} fullWidth maxWidth="md">
           <DialogTitle>{open.type === 'PAR' ? 'Property Acknowledgement Receipt' : 'Inventory Custodian Slip'} {open.docNo}</DialogTitle>
           <DialogContent>
-            <Typography sx={{ mb: 1 }}>{open.employeeNo} · {open.employeeName}{open.position ? `, ${open.position}` : ''} · {open.orgUnitCode} · {open.fundCode} · issued {formatDate(open.issueDate)}</Typography>
+            <Typography sx={{ mb: 1 }}>{open.employeeNo} · {open.employeeName}{open.position ? `, ${open.position}` : ''} · {officeName(open.orgUnitCode)} · {fundName(open.fundCode)} · issued {formatDate(open.issueDate)}</Typography>
             {open.voidReason && <Alert severity="warning" sx={{ mb: 1 }}>{open.status === 'VOIDED' ? 'Voided' : 'Cancelled'}: {open.voidReason}</Alert>}
             <Table size="small">
               <TableHead><TableRow><TableCell>Property no.</TableCell><TableCell>Description</TableCell><TableCell>Serial</TableCell><TableCell align="right">Cost</TableCell><TableCell>Released</TableCell></TableRow></TableHead>
@@ -618,6 +650,7 @@ function Transfers() {
               <TableCell sx={{ whiteSpace: 'nowrap' }}>
                 {t.status !== 'DRAFT' && <PrintButton size="small" type="PROPERTY_TRANSFER_REPORT" docRef={t.id} label="Print PTR" title={`Property Transfer Report ${t.docNo ?? ''}`} />}
                 {t.status !== 'DRAFT' && <PrintButton size="small" type="INVENTORY_TRANSFER_REPORT" docRef={t.id} label="Print ITR (semi-expendables)" title={`Inventory Transfer Report ${t.docNo ?? ''}`} />}
+                {t.status !== 'DRAFT' && t.type === 'RETURN' && <PrintButton size="small" type="RRSP" docRef={t.id} label="Print RRSP (semi-expendables)" title={`Receipt of Returned Semi-expendable Property ${t.docNo ?? ''}`} />}
                 {t.status === 'DRAFT' && t.mine && <Button size="small" disabled={submit.isPending} onClick={() => submit.mutate(t.id)}>Submit</Button>}
                 {t.status === 'DRAFT' && t.mine && <Button size="small" color="error" onClick={() => setCancelling(t)}>Cancel draft…</Button>}
               </TableCell>
@@ -635,6 +668,7 @@ function Transfers() {
 }
 
 function TransferDialog({ onClose }: { onClose: () => void }) {
+  const officeName = useOfficeNames()
   const employees = useEmployees()
   const units = useUnits()
   const [h, setH] = useState({ type: 'TRANSFER', fromEmployeeId: '', toEmployeeId: '', toOrgUnitId: '', date: today(), reason: '' })
@@ -652,22 +686,22 @@ function TransferDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Type" value={h.type} onChange={(e) => setH({ ...h, type: e.target.value })} sx={{ minWidth: 200 }}>
+          <PickField label="Type" value={h.type} onChange={(e) => setH({ ...h, type: e.target.value })} sx={{ minWidth: 200 }}>
             <MenuItem value="TRANSFER">Transfer to an employee (PTR/ITR)</MenuItem><MenuItem value="RETURN">Return to storage (RRP/RRSP)</MenuItem>
-          </TextField>
-          <TextField select label="From (holder)" value={h.fromEmployeeId} onChange={(e) => { setH({ ...h, fromEmployeeId: e.target.value }); setChosen({}) }} sx={{ minWidth: 240 }} required>
+          </PickField>
+          <PickField label="From (holder)" value={h.fromEmployeeId} onChange={(e) => { setH({ ...h, fromEmployeeId: e.target.value }); setChosen({}) }} sx={{ minWidth: 240 }} required>
             {employees.map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           {h.type === 'TRANSFER' && (
-            <TextField select label="To" value={h.toEmployeeId} onChange={(e) => setH({ ...h, toEmployeeId: e.target.value })} sx={{ minWidth: 240 }} required>
-              {employees.filter((e) => e.id !== h.fromEmployeeId).map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name} ({e.orgUnitCode})</MenuItem>)}
-            </TextField>
+            <PickField label="To" value={h.toEmployeeId} onChange={(e) => setH({ ...h, toEmployeeId: e.target.value })} sx={{ minWidth: 240 }} required>
+              {employees.filter((e) => e.id !== h.fromEmployeeId).map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name} ({officeName(e.orgUnitCode)})</MenuItem>)}
+            </PickField>
           )}
           {h.type === 'TRANSFER' && (
-            <TextField select label="Receiving office" value={h.toOrgUnitId} onChange={(e) => setH({ ...h, toOrgUnitId: e.target.value })} sx={{ minWidth: 200 }} helperText="blank: the employee's office">
+            <PickField label="Receiving office" value={h.toOrgUnitId} onChange={(e) => setH({ ...h, toOrgUnitId: e.target.value })} sx={{ minWidth: 200 }} helperText="blank: the employee's office">
               <MenuItem value="">The employee's office</MenuItem>
               {units.map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-            </TextField>
+            </PickField>
           )}
           <TextField type="date" label="Date" value={h.date} onChange={(e) => setH({ ...h, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
@@ -701,6 +735,7 @@ function TransferDialog({ onClose }: { onClose: () => void }) {
 
 function Depreciation() {
   const { can } = useSession()
+  const officeName = useOfficeNames()
   const runs = useQuery({ queryKey: ['fa-runs'], queryFn: () => api<DepreciationRun[]>('/api/v1/property/depreciation') })
   const [month, setMonth] = useState(today().slice(0, 7))
   const keys = [['fa-runs'], ['fa-assets']]
@@ -740,7 +775,7 @@ function Depreciation() {
           <DialogContent>
             <Table size="small">
               <TableHead><TableRow><TableCell>Property no.</TableCell><TableCell>Description</TableCell><TableCell>Class</TableCell><TableCell>Office</TableCell><TableCell align="right">Months</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Accumulated after</TableCell></TableRow></TableHead>
-              <TableBody>{open.lines.map((l) => <TableRow key={l.propertyNo}><TableCell sx={{ fontFamily: 'monospace' }}>{l.propertyNo}</TableCell><TableCell>{l.description}</TableCell><TableCell>{l.classCode}</TableCell><TableCell>{l.orgUnitCode}</TableCell><TableCell align="right">{l.months}</TableCell><TableCell align="right">{peso(l.amount)}</TableCell><TableCell align="right">{peso(l.accumulatedAfter)}</TableCell></TableRow>)}</TableBody>
+              <TableBody>{open.lines.map((l) => <TableRow key={l.propertyNo}><TableCell sx={{ fontFamily: 'monospace' }}>{l.propertyNo}</TableCell><TableCell>{l.description}</TableCell><TableCell>{l.classCode}</TableCell><TableCell>{officeName(l.orgUnitCode)}</TableCell><TableCell align="right">{l.months}</TableCell><TableCell align="right">{peso(l.amount)}</TableCell><TableCell align="right">{peso(l.accumulatedAfter)}</TableCell></TableRow>)}</TableBody>
             </Table>
           </DialogContent>
           <DialogActions><Button onClick={() => setOpen(null)}>Close</Button></DialogActions>
@@ -804,9 +839,9 @@ function DisposalDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={modes.error ?? save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Mode of disposal" value={h.mode} onChange={(e) => setH({ ...h, mode: e.target.value })} sx={{ minWidth: 240 }} required>
+          <PickField label="Mode of disposal" value={h.mode} onChange={(e) => setH({ ...h, mode: e.target.value })} sx={{ minWidth: 240 }} required>
             {(modes.data ?? []).map((m) => <MenuItem key={m.code} value={m.code}>{m.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Date" value={h.date} onChange={(e) => setH({ ...h, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <TextField label="Basis (IIRUP, committee resolution, RLSDDP)" value={h.reason} onChange={(e) => setH({ ...h, reason: e.target.value })} fullWidth required sx={{ my: 1 }} />
@@ -838,21 +873,27 @@ function DisposalDialog({ onClose }: { onClose: () => void }) {
 // --- reports ---
 
 function Reports() {
+  const officeName = useOfficeNames()
   const employees = useEmployees()
   const classes = useActiveClasses()
   const [classCode, setClassCode] = useState('')
   const [employeeId, setEmployeeId] = useState('')
   const [asOf, setAsOf] = useState(today())
-  const lapsing = useQuery({ queryKey: ['fa-lapsing', classCode], queryFn: () => api<Lapsing>(`/api/v1/property/reports/lapsing${classCode ? `?classCode=${classCode}` : ''}`) })
+  const by = useReportBy(asOf)
+  const lapsing = useQuery({ queryKey: ['fa-lapsing', classCode, asOf, by.param],
+    queryFn: () => api<Lapsing>(`/api/v1/property/reports/lapsing?asOf=${asOf}${classCode ? `&classCode=${classCode}` : ''}${by.param}`) })
   const emp = useQuery({ queryKey: ['fa-employee', employeeId, asOf], enabled: !!employeeId, queryFn: () => api<EmployeeAccountability>(`/api/v1/property/reports/employee/${employeeId}?asOf=${asOf}`) })
   const warranty = useQuery({ queryKey: ['fa-warranty', asOf], queryFn: () => api<Asset[]>(`/api/v1/property/reports/warranty?asOf=${asOf}`) })
   return (
     <>
       <CoaReports reports={[
-        { type: 'LAPSING_SCHEDULE', label: 'Lapsing schedule (schedule of depreciation)', dates: 'asOf' },
-        { type: 'ASSET_MASTER_LIST', label: 'Asset master list', dates: 'asOf' },
+        { type: 'LAPSING_SCHEDULE', label: 'Lapsing schedule (schedule of depreciation)', dates: 'asOf', byDimension: true },
+        { type: 'ASSET_MASTER_LIST', label: 'Asset master list', dates: 'asOf', byDimension: true },
         { type: 'PROPERTY_INVENTORY_FORM', label: 'Property inventory form (per accountable officer)', dates: 'asOf',
           choose: { label: 'Accountable officer', options: employees.map((e) => ({ value: e.id, label: `${e.employeeNo} · ${e.name}` })) } },
+        { type: 'COS_UNDERTAKING', label: 'Letter of undertaking (contract of service / job order)', dates: 'asOf',
+          choose: { label: 'Worker', options: employees.filter((e) => e.employmentType && e.employmentType !== 'PLANTILLA')
+            .map((e) => ({ value: e.id, label: `${e.employeeNo} · ${e.name}` })) } },
         { type: 'PAR_REGISTER', label: 'PARs issued', dates: 'period' },
         { type: 'ICS_REGISTER', label: 'ICSs issued', dates: 'period' },
         { type: 'PROPERTY_TRANSACTIONS', label: 'Property card transactions', dates: 'period' },
@@ -862,16 +903,18 @@ function Reports() {
         { type: 'PROPERTY_COUNTS', label: 'Physical counts of property', dates: 'period' },
       ]} />
       <Typography variant="subtitle1">Lapsing schedule</Typography>
-      <TextField select size="small" label="Class" value={classCode} onChange={(e) => setClassCode(e.target.value)} sx={{ minWidth: 200, my: 1 }}>
+      <PickField size="small" label="Class" value={classCode} onChange={(e) => setClassCode(e.target.value)} sx={{ minWidth: 200, my: 1 }}>
         <MenuItem value="">All PPE</MenuItem>{classes.filter((c) => c.kind === 'PPE').map((c) => <MenuItem key={c.id} value={c.code}>{c.code} · {c.name}</MenuItem>)}
-      </TextField>
+      </PickField>
+      <Box sx={{ mb: 1 }}>{by.field}</Box>
       <ErrorAlert error={lapsing.error ?? emp.error ?? warranty.error} />
+      <CoverageNote coverage={lapsing.data?.coverage} />
       <Table size="small" aria-label="Lapsing schedule" sx={{ mb: 3 }}>
         <TableHead><TableRow><TableCell>Property no.</TableCell><TableCell>Description</TableCell><TableCell>Office</TableCell><TableCell>Acquired</TableCell><TableCell align="right">Cost</TableCell><TableCell align="right">Monthly</TableCell><TableCell align="right">Accumulated</TableCell><TableCell align="right">Book value</TableCell><TableCell align="right">Months left</TableCell></TableRow></TableHead>
         <TableBody>
           {(lapsing.data?.rows ?? []).map((r) => (
             <TableRow key={r.propertyNo}>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{r.propertyNo}</TableCell><TableCell>{r.description}</TableCell><TableCell>{r.orgUnitCode}</TableCell><TableCell>{formatDate(r.acquisitionDate)}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{r.propertyNo}</TableCell><TableCell>{r.description}</TableCell><TableCell>{officeName(r.orgUnitCode)}</TableCell><TableCell>{formatDate(r.acquisitionDate)}</TableCell>
               <TableCell align="right">{peso(r.cost)}</TableCell><TableCell align="right">{r.monthly === null ? '' : peso(r.monthly)}</TableCell><TableCell align="right">{peso(r.accumulated)}</TableCell>
               <TableCell align="right">{peso(r.bookValue)}</TableCell><TableCell align="right">{r.remainingMonths ?? ''}</TableCell>
             </TableRow>
@@ -881,9 +924,9 @@ function Reports() {
       {lapsing.data && <Typography sx={{ mb: 3 }}>Cost {peso(lapsing.data.cost)} · accumulated {peso(lapsing.data.accumulated)} · book value {peso(lapsing.data.bookValue)}</Typography>}
       <Typography variant="subtitle1">Employee accountability</Typography>
       <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Employee" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} sx={{ minWidth: 280 }}>
+        <PickField size="small" label="Employee" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} sx={{ minWidth: 280 }}>
           {employees.map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         <TextField type="date" size="small" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
       {emp.data && (
@@ -927,13 +970,13 @@ function Classes() {
         <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
           <TextField size="small" label="Code" value={h.code} onChange={(e) => setH({ ...h, code: e.target.value.toUpperCase() })} />
           <TextField size="small" label="Name" value={h.name} onChange={(e) => setH({ ...h, name: e.target.value })} sx={{ minWidth: 240 }} />
-          <TextField select size="small" label="Kind" value={h.kind} onChange={(e) => setH({ ...h, kind: e.target.value })} sx={{ minWidth: 180 }}>
-            <MenuItem value="PPE">PPE</MenuItem><MenuItem value="SEMI_EXPENDABLE">Semi-expendable</MenuItem><MenuItem value="INTANGIBLE">Intangible asset (amortized)</MenuItem>
-          </TextField>
-          {h.kind === 'PPE' && <FormControlLabel control={<Checkbox checked={!h.depreciable} onChange={(_, c) => setH({ ...h, depreciable: !c })} />} label="Not depreciated (land, construction in progress)" />}
-          {h.depreciable && <TextField size="small" label={h.kind === 'PPE' ? 'Useful life (months)' : 'Estimated useful life (months)'} required value={h.usefulLifeMonths}
+          <PickField size="small" label="Kind" value={h.kind} onChange={(e) => setH({ ...h, kind: e.target.value })} sx={{ minWidth: 180 }}>
+            <MenuItem value="PPE">PPE</MenuItem><MenuItem value="SEMI_EXPENDABLE">Semi-expendable</MenuItem><MenuItem value="INTANGIBLE">Intangible asset (amortized)</MenuItem><MenuItem value="INVESTMENT_PROP">Investment property (PAS 40, cost model)</MenuItem>
+          </PickField>
+          {carried(h.kind) && <FormControlLabel control={<Checkbox checked={!h.depreciable} onChange={(_, c) => setH({ ...h, depreciable: !c })} />} label="Not depreciated (land, construction in progress)" />}
+          {h.depreciable && <TextField size="small" label={carried(h.kind) ? 'Useful life (months)' : 'Estimated useful life (months)'} required value={h.usefulLifeMonths}
             onChange={(e) => setH({ ...h, usefulLifeMonths: e.target.value })} sx={{ width: 200 }} />}
-          {h.kind === 'PPE' && h.depreciable && <TextField size="small" label="Residual value (%)" value={h.residualPercent} onChange={(e) => setH({ ...h, residualPercent: e.target.value })} sx={{ width: 150 }} />}
+          {carried(h.kind) && h.depreciable && <TextField size="small" label="Residual value (%)" value={h.residualPercent} onChange={(e) => setH({ ...h, residualPercent: e.target.value })} sx={{ width: 150 }} />}
           <Button variant="contained" disabled={save.isPending || !h.code || !h.name || (h.depreciable && !h.usefulLifeMonths)} onClick={() => save.mutate(undefined, { onSuccess: () => setH({ code: '', name: '', kind: 'PPE', usefulLifeMonths: '', residualPercent: '', depreciable: true }) })}>Request class</Button>
         </Stack>
       )}
@@ -943,7 +986,7 @@ function Classes() {
         <TableBody>
           {(list.data ?? []).map((c) => (
             <TableRow key={c.id}>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{c.code}</TableCell><TableCell>{c.name}</TableCell><TableCell>{c.kind === 'PPE' ? 'PPE' : 'semi-expendable'}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{c.code}</TableCell><TableCell>{c.name}</TableCell><TableCell>{kindName(c.kind)}{c.measurement === 'REVALUATION' ? ' · revaluation model' : ''}</TableCell>
               <TableCell align="right">{c.usefulLifeMonths ? `${c.usefulLifeMonths} months` : ''}</TableCell><TableCell align="right">{c.residualPercent === null ? '' : `${c.residualPercent}%`}</TableCell>
               <TableCell><StatusChip status={c.status} /></TableCell>
             </TableRow>

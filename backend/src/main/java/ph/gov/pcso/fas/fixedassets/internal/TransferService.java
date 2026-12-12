@@ -171,7 +171,7 @@ class TransferService {
         var t = transfers.lockByPublicId(UUID.fromString(e.documentRef())).orElseThrow();
         switch (e.outcome()) {
             case APPROVED -> {
-                apply(t);
+                apply(t, e);
                 t.decided(PropertyTransfer.Status.APPROVED, e.actorUserId(), Instant.from(clock.now()), e.reason());
             }
             case REJECTED -> {
@@ -183,7 +183,7 @@ class TransferService {
         audit.record(AuditEntry.of(Fa.MODULE, "transfers", "TRANSFER_" + e.outcome().name()).object("PropertyTransfer", t.getDocNo()).reason(e.reason()).build());
     }
 
-    private void apply(PropertyTransfer t) {
+    private void apply(PropertyTransfer t, WorkflowEvents.InstanceCompleted e) {
         var list = assets.lockByIds(t.getLines().stream().map(TransferLine::getAssetId).toList());
         var date = t.getTransferDate();
         var transfer = t.getType() == PropertyTransfer.Type.TRANSFER;
@@ -233,7 +233,8 @@ class TransferService {
         UUID journal = null;
         if (!lines.isEmpty()) {
             journal = posting.post(new PostingApi.PostingRequest(Fa.MODULE, "PROPERTY_TRANSFER", t.getDocNo(), "TRANSFERRED", "ptr:" + t.getPublicId(), date,
-                    clock.today(), false, text, lines)).journalId();
+                    clock.today(), false, text, lines)
+                .approvedBy(t.getPreparedBy(), t.getCreatedAt(), e.actorUserId(), clock.now())).journalId();
         }
         t.applied(newAcc, journal);
     }

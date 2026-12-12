@@ -296,7 +296,8 @@ class ReallocationService {
         UUID journal = null;
         if (!out.isEmpty()) {
             journal = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "REV_REALLOCATION", id.toString(), "POSTED", "realloc:" + id,
-                    day, postingDate, false, text, out)).journalId();
+                    day, postingDate, false, text, out)
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now())).journalId();
         }
         decide(rid, "POSTED", journal, e);
         audit.record(AuditEntry.of(GameService.MODULE, "reallocation", "REALLOCATION_POSTED").object("RevenueReallocation", id)

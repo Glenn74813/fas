@@ -1,0 +1,10 @@
+req_id,note
+MP-2.3-06,"Inc-140 (TOR 19.2): every ratio carries its authority (basis); placeholder rev.allocation-rules for every game from RA 1169 Sec. 6 as amended by BP 42 (55% prize, 30% charity, 15% operating), offered on the Settings screen until PCSO approves its own (RevenueAllocationGapsIT)"
+MP-8.1-01,"Inc-140 (TOR 19.3, 19.7): allocation by area, region or branch per day or month (period TOTAL, DAY, MONTH) and as CSV (audited); demo has the TOR's areas (Luzon, Visayas, Mindanao) and regions (NCR, STBR, NCL, Visayas, Mindanao) with branches (RevenueAllocationGapsIT)"
+MP-8.1-03,"Inc-140 (TOR 19.3, 19.5): daily and monthly allocation from the drawn sales of each day (RevenueAllocationGapsIT)"
+MP-8.1-04,"Inc-140 (TOR 19.4, 19.8): the entry for every game (""*"") allocates any game without ratios of its own, so a game added later is allocated at once (FundDistributionRulesTest)"
+MP-8.1-05,"Inc-140 (TOR 19.10, 19.13): ratio history per game: spans of dates with the same ratios, authority, proposer, approver and reason (ConfigLookup.approvedHistory; RevenueAllocationGapsIT)"
+MP-8.1-08,"Inc-140 (TOR 19.11): forfeited prizes booked once each to the receiving fund by the approved rev.forfeiture-treatment (placeholder PRIZE to CHARITY, RA 1169 Sec. 6) with posting rules PRIZE_FORFEITURE PRIZE/DUE_TO/DUE_FROM/FORFEITED; report shows booked or not (RevenueAllocationGapsIT)"
+TOR-19.3,"Inc-140 (TOR 19.3): period DAY or MONTH on the allocation report and its CSV download (RevenueAllocationGapsIT)"
+TOR-19.6,"Inc-140 (TOR 19.6): agents by area, region or branch: agents, active, bonds, expired bonds and agreements; master file CSV with every detail (audited) (RevenueAllocationGapsIT)"
+TOR-19.9,"Inc-140 (TOR 19.9): further distribution of each fund by the approved rev.fund-distribution (fund to parts with rates adding to 1), report and CSV by period and office; FAS placeholder distribution offered on the Settings screen (RevenueAllocationGapsIT, FundDistributionRulesTest)"

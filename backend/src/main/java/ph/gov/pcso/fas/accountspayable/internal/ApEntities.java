@@ -67,6 +67,9 @@ class DisbursementVoucher extends BaseEntity {
     private Status status = Status.DRAFT;
     @Column(name = "budget_acknowledgement", length = 1000)
     private String budgetAcknowledgement;
+    /** The approved tax exemption the withholding was computed under (TOR 11.3), if any. */
+    @Column(name = "tax_exemption_id")
+    private Long taxExemptionId;
     @Column(name = "prepared_by", nullable = false, updatable = false)
     private long preparedBy;
     @Column(name = "prepared_at", nullable = false, updatable = false)
@@ -95,6 +98,18 @@ class DisbursementVoucher extends BaseEntity {
     private BigDecimal penaltyAmount = BigDecimal.ZERO;
     @Column(name = "penalty_account", length = 50)
     private String penaltyAccount;
+    @Column(name = "currency_code", length = 3)
+    private String currencyCode;
+    @Column(name = "fx_rate", precision = 19, scale = 8)
+    private BigDecimal fxRate;
+    @Column(name = "fx_rate_date")
+    private LocalDate fxRateDate;
+    @Column(name = "fx_rate_reason", length = 500)
+    private String fxRateReason;
+    @Column(name = "fc_gross", precision = 19, scale = 4)
+    private BigDecimal fcGross;
+    @Column(name = "fc_net", precision = 19, scale = 4)
+    private BigDecimal fcNet;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @JoinColumn(name = "dv_id", nullable = false, updatable = false)
@@ -175,6 +190,46 @@ class DisbursementVoucher extends BaseEntity {
         this.netAmount = grossAmount;
     }
 
+    /** The voucher's foreign currency (TOR 1.14): null for pesos; the PHP amounts were translated at {@code rate}. */
+    void foreign(String currency, BigDecimal rate, LocalDate rateDate, String reason, BigDecimal gross) {
+        require(Status.DRAFT);
+        currencyCode = currency;
+        fxRate = currency == null ? null : rate;
+        fxRateDate = currency == null ? null : rateDate;
+        fxRateReason = currency == null ? null : reason;
+        fcGross = currency == null ? null : gross;
+        fcNet = fcGross;
+    }
+
+    /** The foreign amount payable to the supplier: gross less the pesos withheld, translated back at the voucher's rate. */
+    void foreignNet(BigDecimal net) {
+        fcNet = net;
+    }
+
+    String getCurrencyCode() {
+        return currencyCode == null ? null : currencyCode.trim();
+    }
+
+    BigDecimal getFxRate() {
+        return fxRate;
+    }
+
+    LocalDate getFxRateDate() {
+        return fxRateDate;
+    }
+
+    String getFxRateReason() {
+        return fxRateReason;
+    }
+
+    BigDecimal getFcGross() {
+        return fcGross;
+    }
+
+    BigDecimal getFcNet() {
+        return fcNet;
+    }
+
     void clearChildren() {
         require(Status.DRAFT);
         billings.clear();
@@ -250,6 +305,8 @@ class DisbursementVoucher extends BaseEntity {
     private String paymentMethod;
     @Column(name = "payment_ref", length = 60)
     private String paymentRef;
+    @Column(name = "payment_reopened", nullable = false)
+    private int paymentReopened;
 
     /** The voucher is being paid by check or in cash; it cannot be paid another way meanwhile. */
     void claimPayment(String method, String ref) {
@@ -282,6 +339,26 @@ class DisbursementVoucher extends BaseEntity {
         require(Status.APPROVED);
         status = Status.PAID;
         paidAt = now;
+    }
+
+    /**
+     * Increment 110 (TOR 15.10): the released check that paid it was voided, returned uncashed; the voucher awaits payment
+     * again and can be paid anew.
+     */
+    void paymentVoided(String ref) {
+        require(Status.PAID);
+        if (paymentRef != null && ref != null && !paymentRef.equals(ref)) {
+            throw new Errors.Conflict("DV_PAYMENT_REF", "Voucher " + dvNo + " was paid by " + paymentRef + ", not " + ref);
+        }
+        status = Status.APPROVED;
+        paidAt = null;
+        paymentMethod = null;
+        paymentRef = null;
+        paymentReopened++;
+    }
+
+    int getPaymentReopened() {
+        return paymentReopened;
     }
 
     private void require(Status s) {
@@ -346,6 +423,14 @@ class DisbursementVoucher extends BaseEntity {
         return budgetAcknowledgement;
     }
 
+    Long getTaxExemptionId() {
+        return taxExemptionId;
+    }
+
+    void setTaxExemptionId(Long taxExemptionId) {
+        this.taxExemptionId = taxExemptionId;
+    }
+
     long getPreparedBy() {
         return preparedBy;
     }
@@ -405,8 +490,19 @@ class DvBilling {
     private BigDecimal amount;
     @Column(name = "description", length = 500)
     private String description;
+    @Column(name = "fc_amount", precision = 19, scale = 4)
+    private BigDecimal fcAmount;
 
     protected DvBilling() {
+    }
+
+    DvBilling foreign(BigDecimal amount) {
+        fcAmount = amount;
+        return this;
+    }
+
+    BigDecimal getFcAmount() {
+        return fcAmount;
     }
 
     DvBilling(String invoiceNo, LocalDate invoiceDate, BigDecimal amount, String description) {
@@ -451,8 +547,19 @@ class DvLine {
     private UUID budgetLineId;
     @Column(name = "pre_charged", nullable = false)
     private boolean preCharged;
+    @Column(name = "fc_amount", precision = 19, scale = 4)
+    private BigDecimal fcAmount;
 
     protected DvLine() {
+    }
+
+    DvLine foreign(BigDecimal amount) {
+        fcAmount = amount;
+        return this;
+    }
+
+    BigDecimal getFcAmount() {
+        return fcAmount;
     }
 
     /** A line whose budget moved to actual when the goods were accepted (IAR); the voucher does not charge it again. */

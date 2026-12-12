@@ -14,6 +14,12 @@ erDiagram
         bigint requested_by FK
         bigint decided_by FK
     }
+    acct_account_deleted {
+        bigint id PK
+        bigint change_id FK
+        bigint requested_by FK
+        bigint approved_by FK
+    }
     acct_account_version {
         bigint id PK
         uniqueidentifier public_id UK
@@ -25,31 +31,113 @@ erDiagram
         uniqueidentifier public_id UK
         bigint fiscal_year_id FK
     }
+    acct_allocation_criterion {
+        bigint rule_id PK,FK
+        int line_no PK
+        bigint statistic_id FK
+    }
+    acct_allocation_pool_account {
+        bigint rule_id PK,FK
+        int line_no PK
+    }
     acct_allocation_rule {
         bigint id PK
         uniqueidentifier public_id UK
         nvarchar_30 fund_code FK
         bigint source_unit_id FK
         bigint replaces_id FK
+        bigint statistic_id FK
+        bigint spread_statistic_id FK
     }
     acct_allocation_run {
         bigint id PK
         uniqueidentifier public_id UK
         bigint rule_id FK
         bigint journal_id FK
+        bigint reversal_journal_id FK
+    }
+    acct_allocation_run_carry {
+        bigint run_id PK,FK
+        bigint from_run_id PK,FK
     }
     acct_allocation_run_line {
         bigint run_id PK,FK
         int line_no PK
         bigint org_unit_id FK
+        bigint dimension_unit_id FK
+    }
+    acct_allocation_run_source {
+        bigint run_id PK,FK
+        int line_no PK
+    }
+    acct_allocation_stat_batch {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint statistic_id FK
+    }
+    acct_allocation_stat_value {
+        bigint id PK
+        bigint batch_id FK
+        bigint statistic_id FK
+        bigint org_unit_id FK
+    }
+    acct_allocation_statistic {
+        bigint id PK
+        uniqueidentifier public_id UK
     }
     acct_allocation_target {
         bigint rule_id PK,FK
         int line_no PK
         bigint org_unit_id FK
+        bigint dimension_unit_id FK
+        nvarchar_30 fund_code FK
+    }
+    acct_auto_reversal_run {
+        bigint id PK
+        bigint journal_id FK
+        bigint reversal_id FK
+    }
+    acct_coa_segment {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint created_by FK
+        bigint approved_by FK
+    }
+    acct_coa_segment_change {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint requested_by FK
+        bigint decided_by FK
+    }
+    acct_coa_segment_rule {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint account_id FK
+        nvarchar_30 segment_code FK
+        bigint created_by FK
+        bigint approved_by FK
+    }
+    acct_coa_segment_rule_value {
+        bigint rule_id PK,FK
+        nvarchar_30 segment_code FK
+        nvarchar_30 value_code PK,FK
+    }
+    acct_coa_segment_value {
+        bigint id PK
+        uniqueidentifier public_id UK
+        nvarchar_30 segment_code FK
+        nvarchar_30 parent_code FK
+        bigint created_by FK
+        bigint approved_by FK
     }
     acct_currency {
         nchar_3 code PK
+    }
+    acct_currency_change {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint requested_by FK
+        bigint decided_by FK
     }
     acct_exchange_rate {
         bigint id PK
@@ -61,6 +149,13 @@ erDiagram
         bigint id PK
         uniqueidentifier public_id UK
         bigint closing_journal_id FK
+    }
+    acct_fx_revaluation_run {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint prepared_by FK
+        bigint decided_by FK
+        bigint journal_id FK
     }
     acct_gl_balance {
         bigint account_id PK,FK
@@ -76,6 +171,14 @@ erDiagram
         bigint approved_by FK
         bigint reversal_of_id FK
         bigint reversed_by_id FK
+        bigint source_prepared_by FK
+        bigint source_approved_by FK
+    }
+    acct_journal_copy_source {
+        bigint id PK
+        bigint journal_id FK
+        bigint source_journal_id FK
+        bigint copied_by FK
     }
     acct_journal_line {
         bigint id PK
@@ -85,10 +188,26 @@ erDiagram
         bigint org_unit_id FK
         nchar_3 fc_currency FK
     }
+    acct_journal_line_segment {
+        bigint journal_line_id PK,FK
+        nvarchar_30 segment_code PK,FK
+        nvarchar_30 value_code FK
+    }
     acct_journal_tag {
         bigint id PK
         bigint journal_id FK
         bigint tagged_by FK
+    }
+    acct_period_close_check {
+        bigint id PK
+        bigint period_id FK
+        bigint checked_by FK
+    }
+    acct_period_module_close {
+        bigint id PK
+        bigint period_id FK
+        bigint closed_by FK
+        bigint reopened_by FK
     }
     acct_period_reopen_request {
         bigint id PK
@@ -98,6 +217,16 @@ erDiagram
     acct_period_status_history {
         bigint id PK
         bigint period_id FK
+    }
+    acct_posting_date_shift {
+        bigint id PK
+        bigint journal_id FK
+    }
+    acct_posting_exception {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint user_id FK
+        bigint resolved_by FK
     }
     acct_posting_link {
         bigint id PK
@@ -131,21 +260,61 @@ erDiagram
     }
     iam_fas_user |o--o{ acct_account_change : "decided_by"
     iam_fas_user ||--o{ acct_account_change : "requested_by"
+    iam_fas_user ||--o{ acct_account_deleted : "approved_by"
+    iam_fas_user ||--o{ acct_account_deleted : "requested_by"
+    acct_account_change ||--o{ acct_account_deleted : "change_id"
     acct_account ||--o{ acct_account_version : "account_id"
     acct_account |o--o{ acct_account_version : "parent_account_id"
     acct_fiscal_year ||--o{ acct_accounting_period : "fiscal_year_id"
+    acct_allocation_rule ||--o{ acct_allocation_criterion : "rule_id"
+    acct_allocation_statistic |o--o{ acct_allocation_criterion : "statistic_id"
+    acct_allocation_rule ||--o{ acct_allocation_pool_account : "rule_id"
     org_fund ||--o{ acct_allocation_rule : "fund_code"
     acct_allocation_rule |o--o{ acct_allocation_rule : "replaces_id"
     org_org_unit ||--o{ acct_allocation_rule : "source_unit_id"
+    acct_allocation_statistic |o--o{ acct_allocation_rule : "spread_statistic_id"
+    acct_allocation_statistic |o--o{ acct_allocation_rule : "statistic_id"
     acct_journal |o--o{ acct_allocation_run : "journal_id"
+    acct_journal |o--o{ acct_allocation_run : "reversal_journal_id"
     acct_allocation_rule ||--o{ acct_allocation_run : "rule_id"
+    acct_allocation_run ||--o{ acct_allocation_run_carry : "from_run_id"
+    acct_allocation_run ||--o{ acct_allocation_run_carry : "run_id"
+    org_org_unit |o--o{ acct_allocation_run_line : "dimension_unit_id"
     acct_allocation_run ||--o{ acct_allocation_run_line : "run_id"
     org_org_unit ||--o{ acct_allocation_run_line : "org_unit_id"
+    acct_allocation_run ||--o{ acct_allocation_run_source : "run_id"
+    acct_allocation_statistic ||--o{ acct_allocation_stat_batch : "statistic_id"
+    acct_allocation_stat_batch ||--o{ acct_allocation_stat_value : "batch_id"
+    acct_allocation_statistic ||--o{ acct_allocation_stat_value : "statistic_id"
+    org_org_unit ||--o{ acct_allocation_stat_value : "org_unit_id"
+    org_org_unit |o--o{ acct_allocation_target : "dimension_unit_id"
+    org_fund |o--o{ acct_allocation_target : "fund_code"
     acct_allocation_rule ||--o{ acct_allocation_target : "rule_id"
-    org_org_unit ||--o{ acct_allocation_target : "org_unit_id"
+    org_org_unit |o--o{ acct_allocation_target : "org_unit_id"
+    acct_journal ||--o{ acct_auto_reversal_run : "journal_id"
+    acct_journal |o--o{ acct_auto_reversal_run : "reversal_id"
+    iam_fas_user ||--o{ acct_coa_segment : "approved_by"
+    iam_fas_user ||--o{ acct_coa_segment : "created_by"
+    iam_fas_user ||--o{ acct_coa_segment_change : "requested_by"
+    iam_fas_user |o--o{ acct_coa_segment_change : "decided_by"
+    acct_account ||--o{ acct_coa_segment_rule : "account_id"
+    iam_fas_user ||--o{ acct_coa_segment_rule : "approved_by"
+    iam_fas_user ||--o{ acct_coa_segment_rule : "created_by"
+    acct_coa_segment ||--o{ acct_coa_segment_rule : "segment_code"
+    acct_coa_segment_rule ||--o{ acct_coa_segment_rule_value : "rule_id"
+    acct_coa_segment_value ||--o{ acct_coa_segment_rule_value : "segment_code, value_code"
+    iam_fas_user ||--o{ acct_coa_segment_value : "approved_by"
+    iam_fas_user ||--o{ acct_coa_segment_value : "created_by"
+    acct_coa_segment_value ||--o{ acct_coa_segment_value : "segment_code, parent_code"
+    acct_coa_segment ||--o{ acct_coa_segment_value : "segment_code"
+    iam_fas_user |o--o{ acct_currency_change : "decided_by"
+    iam_fas_user ||--o{ acct_currency_change : "requested_by"
     acct_currency ||--o{ acct_exchange_rate : "currency_code"
     acct_exchange_rate |o--o{ acct_exchange_rate : "replaces_id"
     acct_journal |o--o{ acct_fiscal_year : "closing_journal_id"
+    iam_fas_user |o--o{ acct_fx_revaluation_run : "decided_by"
+    acct_journal |o--o{ acct_fx_revaluation_run : "journal_id"
+    iam_fas_user |o--o{ acct_fx_revaluation_run : "prepared_by"
     acct_account ||--o{ acct_gl_balance : "account_id"
     acct_accounting_period ||--o{ acct_gl_balance : "period_id"
     iam_fas_user |o--o{ acct_journal : "approved_by"
@@ -153,15 +322,30 @@ erDiagram
     iam_fas_user |o--o{ acct_journal : "prepared_by"
     acct_journal |o--o{ acct_journal : "reversal_of_id"
     acct_journal |o--o{ acct_journal : "reversed_by_id"
+    iam_fas_user |o--o{ acct_journal : "source_approved_by"
+    iam_fas_user |o--o{ acct_journal : "source_prepared_by"
+    acct_journal ||--o{ acct_journal_copy_source : "journal_id"
+    acct_journal ||--o{ acct_journal_copy_source : "source_journal_id"
+    iam_fas_user ||--o{ acct_journal_copy_source : "copied_by"
     acct_account ||--o{ acct_journal_line : "account_id"
     acct_currency |o--o{ acct_journal_line : "fc_currency"
     org_fund ||--o{ acct_journal_line : "fund_code"
     acct_journal ||--o{ acct_journal_line : "journal_id"
     org_org_unit ||--o{ acct_journal_line : "org_unit_id"
+    acct_journal_line ||--o{ acct_journal_line_segment : "journal_line_id"
+    acct_coa_segment_value ||--o{ acct_journal_line_segment : "segment_code, value_code"
     acct_journal ||--o{ acct_journal_tag : "journal_id"
     iam_fas_user ||--o{ acct_journal_tag : "tagged_by"
+    acct_accounting_period ||--o{ acct_period_close_check : "period_id"
+    iam_fas_user ||--o{ acct_period_close_check : "checked_by"
+    iam_fas_user ||--o{ acct_period_module_close : "closed_by"
+    acct_accounting_period ||--o{ acct_period_module_close : "period_id"
+    iam_fas_user |o--o{ acct_period_module_close : "reopened_by"
     acct_accounting_period ||--o{ acct_period_reopen_request : "period_id"
     acct_accounting_period ||--o{ acct_period_status_history : "period_id"
+    acct_journal ||--o{ acct_posting_date_shift : "journal_id"
+    iam_fas_user |o--o{ acct_posting_exception : "resolved_by"
+    iam_fas_user |o--o{ acct_posting_exception : "user_id"
     acct_journal ||--o{ acct_posting_link : "journal_id"
     org_fund |o--o{ acct_posting_rule : "fund_code"
     iam_fas_user ||--o{ acct_posting_rule : "requested_by"

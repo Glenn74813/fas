@@ -44,11 +44,13 @@ class PropertyDocuments extends ReportDocuments {
     private final AccessGuard access;
     private final BusinessClock clock;
     private final PpeRollForward rollForward;
+    private final GatePassService gatePasses;
 
     PropertyDocuments(AccountabilityService accountabilities, TransferService transfers, RegisterService register, FaReports reports, PropertyForms forms,
             PropertyCountService counts, DepreciationService depreciation, DisposalService disposals, OrgDirectory org, EmployeeDirectory employees, JdbcClient jdbc, AccessGuard access,
-            BusinessClock clock, PpeRollForward rollForward) {
+            BusinessClock clock, PpeRollForward rollForward, GatePassService gatePasses) {
         this.rollForward = rollForward;
+        this.gatePasses = gatePasses;
         this.accountabilities = accountabilities;
         this.transfers = transfers;
         this.register = register;
@@ -68,6 +70,13 @@ class PropertyDocuments extends ReportDocuments {
     private static final String AS_OF = "an as-of date (e.g. 2026-11-10)";
     private static final List<String> REGISTER = List.of("periodLabel", "count", "copyLabel", "printedBy", "printedAt");
 
+    /** Readers of the property screens see the history of these documents (TOR 1.8); pseudo-types without a workflow show the audit trail. */
+    @Override
+    public Map<String, String> timelinePermissions() {
+        return java.util.stream.Stream.of("FA_ADJUSTMENT", "FA_LEASE", "FA_CLASS", "FA_REGISTER", "FA_TRANSFER", "FA_DEPRECIATION", "FA_DISPOSAL", "FA_COUNT",
+                "FA_IMPAIRMENT", "FA_ASSET").collect(java.util.stream.Collectors.toMap(t -> t, t -> Fa.READ));
+    }
+
     @Override
     protected LocalDate today() {
         return clock.today();
@@ -77,11 +86,11 @@ class PropertyDocuments extends ReportDocuments {
     protected List<Report> reports() {
         return List.of(
                 new Report("PROPERTY_ACKNOWLEDGMENT_RECEIPT", "Property Acknowledgment Receipt (PAR)", "the PAR's ID",
-                        List.of("parNo", "date", "fundCluster", "receivedBy", "position", "office", "status", "total",
+                        List.of("parNo", "date", "fundCluster", "receivedBy", "position", "office", "positionOffice", "status", "total",
                                 "lines[quantity, unit, description, propertyNo, dateAcquired, amount]", "copyLabel", "printedBy", "printedAt"),
                         r -> accountability(r, "PAR")),
                 new Report("INVENTORY_CUSTODIAN_SLIP", "Inventory Custodian Slip (ICS)", "the ICS's ID",
-                        List.of("icsNo", "date", "fundCluster", "receivedBy", "position", "office", "status", "total",
+                        List.of("icsNo", "date", "fundCluster", "receivedBy", "position", "office", "positionOffice", "status", "total",
                                 "lines[quantity, unit, unitCost, totalCost, description, itemNo, usefulLife]", "copyLabel", "printedBy", "printedAt"),
                         r -> accountability(r, "ICS")),
                 new Report("PROPERTY_TRANSFER_REPORT", "Property Transfer Report (PTR)", "the transfer's ID",
@@ -93,6 +102,10 @@ class PropertyDocuments extends ReportDocuments {
                                 "reason", "status", "total", "lines[dateAcquired, propertyNo, icsNo, description, amount, condition]", "copyLabel", "printedBy",
                                 "printedAt"),
                         this::transfer),
+                new Report("RRSP", "Receipt of Returned Semi-expendable Property (RRSP)", "the return's ID",
+                        List.of("rrspNo", "date", "returnedBy", "reason", "status", "lines[description, quantity, icsNo, endUser, remarks]", "copyLabel", "printedBy",
+                                "printedAt"),
+                        this::returned),
                 new Report("PROPERTY_CARD", "Property Card", "the asset's ID",
                         List.of("propertyNo", "article", "description", "fundCluster", "usefulLife", "custodian", "condition", "accumulated", "bookValue",
                                 "lines[date, reference, receiptQty, unitCost, totalCost, issueQty, officer, balanceQty, amount, remarks]", "copyLabel", "printedBy",
@@ -109,8 +122,9 @@ class PropertyDocuments extends ReportDocuments {
                                 "rows[article, description, propertyNo, unit, unitValue, perCard, perCount, shortageQty, shortageValue, remarks]", "copyLabel", "printedBy",
                                 "printedAt"),
                         r -> count(r, "PPE")),
-                new Report("RPCSP", "Report on the Physical Count of Semi-expendable Property (RPCSP)", "the semi-expendable count's ID",
-                        List.of("countNo", "asOf", "fundCluster", "office", "committee", "status",
+                new Report("RPCSP", "Report on the Physical Count of Semi-expendable Property (RPCSP)",
+                        "the semi-expendable count's ID; accountable=, designation=, assumed= the accountable officer, position and date of assumption",
+                        List.of("countNo", "asOf", "fundCluster", "office", "committee", "status", "propertyType", "accountableOfficer", "designation", "assumedOn",
                                 "rows[article, description, propertyNo, unit, unitValue, perCard, perCount, shortageQty, shortageValue, remarks]", "copyLabel", "printedBy",
                                 "printedAt"),
                         r -> count(r, "SEMI_EXPENDABLE")),
@@ -151,8 +165,9 @@ class PropertyDocuments extends ReportDocuments {
                                 "lines[date, reference, receiptQty, unitCost, receiptAmount, itemNo, issueQty, officer, issueAmount, balanceQty, balanceAmount, remarks]",
                                 "openingQty", "openingAmount", "copyLabel", "printedBy", "printedAt"),
                         this::semiCard),
-                new Report("LAPSING_SCHEDULE", "Schedule of Depreciation (Lapsing Schedule)", AS_OF + "; classCode= to limit to a class",
-                        List.of("asOf", "groups[className, rows[propertyNo, description, acquired, cost, residual, lifeYears, monthly, annual, thisYear, accumulated, bookValue], subtotal.cost, subtotal.residual, subtotal.monthly, subtotal.annual, subtotal.thisYear, subtotal.accumulated, subtotal.bookValue]",
+                new Report("LAPSING_SCHEDULE", "Schedule of Depreciation (Lapsing Schedule)",
+                        AS_OF + "; classCode= to limit to a class; dimensionUnitId= (and dimensionAsOf=REPORT_DATE or CURRENT) for the offices under a sector, region, branch …",
+                        List.of("asOf", "coverage", "groups[className, rows[propertyNo, description, acquired, cost, residual, lifeYears, monthly, annual, thisYear, accumulated, bookValue], subtotal.cost, subtotal.residual, subtotal.monthly, subtotal.annual, subtotal.thisYear, subtotal.accumulated, subtotal.bookValue]",
                                 "total.cost", "total.accumulated", "total.bookValue", "copyLabel", "printedBy", "printedAt"),
                         this::lapsing),
                 new Report("PPE_ROLL_FORWARD", "Property, plant and equipment: movements for the year (roll-forward)", AS_OF,
@@ -163,8 +178,9 @@ class PropertyDocuments extends ReportDocuments {
                         List.of("officer", "employeeNo", "position", "asOf", "rows[propertyNo, description, docNo, acquired, cost, location, status]", "count", "total",
                                 "copyLabel", "printedBy", "printedAt"),
                         this::inventoryForm),
-                new Report("ASSET_MASTER_LIST", "Asset Master List", AS_OF + "; classCode=, kind=, status=",
-                        List.of("asOf", "rows[propertyNo, description, article, kind, serialNo, model, acquired, cost, bookValue, lifeYears, custodian, office, location, docNo, status]",
+                new Report("ASSET_MASTER_LIST", "Asset Master List",
+                        AS_OF + "; classCode=, kind=, status=; dimensionUnitId= (and dimensionAsOf=REPORT_DATE or CURRENT) for the offices under a sector, region, branch …",
+                        List.of("asOf", "coverage", "rows[propertyNo, description, article, kind, serialNo, model, acquired, cost, bookValue, lifeYears, custodian, office, location, docNo, status]",
                                 "count", "total.cost", "total.bookValue", "copyLabel", "printedBy", "printedAt"),
                         this::masterList),
                 new Report("PAR_REGISTER", "Property Acknowledgment Receipts (PAR) Issued", PERIOD,
@@ -181,7 +197,13 @@ class PropertyDocuments extends ReportDocuments {
                 new Report("RLSDDP_REGISTER", "Lost, Stolen, Damaged or Destroyed Property (RLSDDP register)", PERIOD,
                         with(REGISTER, "rows[date, propertyNo, description, custodian, office, reportedAs, cost, carryingAmount]", "total"), this::lossRegister),
                 new Report("PROPERTY_COUNTS", "Physical Counts of Property", PERIOD,
-                        with(REGISTER, "rows[countNo, date, report, office, status, expected, found, missing, missingValue, committee]"), this::countRegister));
+                        with(REGISTER, "rows[countNo, date, report, office, status, expected, found, missing, missingValue, committee]"), this::countRegister),
+                new Report("GATE_PASS_REGISTER", "Gate Passes Issued", PERIOD + "; status= RELEASED or RETURNED",
+                        with(REGISTER, "rows[passNo, released, propertyNo, description, carriedBy, purpose, expectedBack, returned, status]"), this::gatePassRegister),
+                new Report("COS_UNDERTAKING", "Letter of Undertaking (Contract of Service Personnel)", "the employee's ID; asOf=",
+                        List.of("date", "worker", "office", "position", "employmentLabel", "rows[no, docNo, description, quantity, amount, issued]", "count",
+                                "total", "copyLabel", "printedBy", "printedAt"),
+                        this::cosUndertaking));
     }
 
     private static List<String> with(List<String> base, String... more) {
@@ -211,6 +233,7 @@ class PropertyDocuments extends ReportDocuments {
         m.put("receivedBy", text(a.employeeName()));
         m.put("position", text(a.position()));
         m.put("office", officeName(a.orgUnitCode()));
+        m.put("positionOffice", String.join(", ", java.util.stream.Stream.of(text(a.position()), officeName(a.orgUnitCode())).filter(x -> x != null && !x.isBlank()).toList()));
         m.put("status", words(a.status()));
         m.put("total", amount(a.totalCost()));
         m.put("lines", padded(lines, 15));
@@ -241,6 +264,28 @@ class PropertyDocuments extends ReportDocuments {
         m.put("status", words(t.status()));
         m.put("total", amount(sum(t.lines().stream().map(TransferService.LineView::cost).toList())));
         m.put("lines", padded(lines, 15));
+        return trail(m, List.of(Fa.TRANSFER_WORKFLOW), t.id(), t.docNo());
+    }
+
+    /** The receipt of semi-expendable property an end user returned to the property office (COA Circular 2022-004, Annex A.6). */
+    private Map<String, Object> returned(Request r) {
+        var t = transfers.get(r.id("Transfer"));
+        if (!"RETURN".equals(t.type())) {
+            throw new Errors.RuleViolation("NOT_A_RETURN", "A receipt of returned property is printed for a return to storage, not for a transfer");
+        }
+        var lines = new ArrayList<Map<String, Object>>();
+        for (var l : t.lines()) {
+            var note = String.join("; ", java.util.stream.Stream.of(words(l.condition()), text(t.reason())).filter(x -> x != null && !x.isBlank()).toList());
+            lines.add(row("description", l.description() + " (" + l.propertyNo() + ")", "quantity", "1", "icsNo", icsOf(l.assetId()), "endUser",
+                    text(t.fromEmployee()), "remarks", note));
+        }
+        var m = new HashMap<String, Object>();
+        m.put("rrspNo", t.docNo() == null ? "(not yet numbered)" : t.docNo());
+        m.put("date", date(t.date()));
+        m.put("returnedBy", text(t.fromEmployee()));
+        m.put("reason", text(t.reason()));
+        m.put("status", words(t.status()));
+        m.put("lines", padded(lines, 9));
         return trail(m, List.of(Fa.TRANSFER_WORKFLOW), t.id(), t.docNo());
     }
 
@@ -370,7 +415,7 @@ class PropertyDocuments extends ReportDocuments {
         m.put("status", words(c.status()));
         // the type of PPE counted is its classes; the accountable officer and assumption date are not held, so they come with the print request
         m.put("propertyType", rows.stream().map(x -> String.valueOf(x.get("article"))).filter(t -> !t.isBlank()).distinct().reduce((a, b) -> a + ", " + b)
-                .orElse("Property, Plant and Equipment"));
+                .orElse("PPE".equals(kind) ? "Property, Plant and Equipment" : "Semi-expendable Property"));
         m.put("accountableOfficer", r.param("accountable") == null ? "______________________" : r.param("accountable"));
         m.put("designation", r.param("designation") == null ? "______________________" : r.param("designation"));
         m.put("assumedOn", r.param("assumed") == null ? "______________" : r.param("assumed"));
@@ -417,7 +462,10 @@ class PropertyDocuments extends ReportDocuments {
         var m = new HashMap<String, Object>();
         m.put("periodLabel", periodLabel(p));
         m.put("date", longDate(p[1]));
-        m.put("rows", padded(rows, 10));
+        while (rows.size() < 10) { // the form numbers its ten lines
+            rows.add(row("itemNo", String.valueOf(i++), "quantity", "", "unit", "", "description", "", "orNo", "", "orDate", "", "amount", ""));
+        }
+        m.put("rows", rows);
         m.put("total", amountOrBlank(rep.totals().proceeds()));
         return m;
     }
@@ -515,7 +563,7 @@ class PropertyDocuments extends ReportDocuments {
 
     private Map<String, Object> lapsing(Request r) {
         var asOf = r.asOf();
-        var lap = depreciation.lapsing(r.param("classCode"), null, null, null, null);
+        var lap = depreciation.lapsing(r.param("classCode"), null, null, null, null, ph.gov.pcso.fas.organization.ReportingDimensions.By.of(r.param("dimensionUnitId"), r.param("dimensionAsOf")), asOf);
         var groups = new LinkedHashMap<String, List<DepreciationService.LapsingRow>>();
         lap.rows().forEach(x -> groups.computeIfAbsent(x.classCode(), k -> new ArrayList<>()).add(x));
         var yearStart = asOf.withDayOfYear(1);
@@ -555,7 +603,9 @@ class PropertyDocuments extends ReportDocuments {
             totalBook = totalBook.add(book);
         }
         var m = new HashMap<String, Object>();
-        m.put("asOf", date(asOf));
+        // the heading names the reporting dimension covered (TOR 1.2)
+        m.put("asOf", lap.coverage().isEmpty() ? date(asOf) : date(asOf) + " · " + lap.coverage());
+        m.put("coverage", lap.coverage());
         m.put("groups", out);
         m.put("total", Map.of("cost", amount(totalCost), "accumulated", amount(totalAcc), "bookValue", amount(totalBook)));
         return m;
@@ -582,7 +632,7 @@ class PropertyDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> masterList(Request r) {
-        var list = reports.masterList(r.param("status"), r.param("classCode"), r.param("kind"), null, null);
+        var list = reports.masterList(r.param("status"), r.param("classCode"), r.param("kind"), null, null, ph.gov.pcso.fas.organization.ReportingDimensions.By.of(r.param("dimensionUnitId"), r.param("dimensionAsOf")), r.asOf());
         var docs = new HashMap<UUID, String>();
         for (var a : accountabilities.list(null, null)) {
             if (a.status().equals("ISSUED") || a.status().equals("ACKNOWLEDGED")) {
@@ -594,7 +644,9 @@ class PropertyDocuments extends ReportDocuments {
                 "cost", amount(a.acquisitionCost()), "bookValue", amount(a.bookValue()), "lifeYears", life(a.usefulLifeMonths()), "custodian", a.custodianName(),
                 "office", a.orgUnitCode(), "location", a.location(), "docNo", docs.get(a.id()), "status", words(a.status()))).toList();
         var m = new HashMap<String, Object>();
-        m.put("asOf", date(r.asOf()));
+        // the heading names the reporting dimension covered (TOR 1.2)
+        m.put("asOf", list.coverage().isEmpty() ? date(r.asOf()) : date(r.asOf()) + " · " + list.coverage());
+        m.put("coverage", list.coverage());
         m.put("rows", rows);
         m.put("count", String.valueOf(rows.size()));
         m.put("total", Map.of("cost", amount(list.cost()), "bookValue", amount(list.bookValue())));
@@ -706,6 +758,48 @@ class PropertyDocuments extends ReportDocuments {
                         "missingValue", amount(c.missingValue()), "committee", c.committee()))
                 .toList();
         return registerOf(p, rows);
+    }
+
+    private Map<String, Object> gatePassRegister(Request r) {
+        var p = r.period();
+        var rows = gatePasses.list(p[0], p[1], r.param("status")).stream()
+                .map(g -> row("passNo", g.passNo(), "released", date(g.releasedOn()), "propertyNo", g.propertyNo(), "description", g.description(),
+                        "carriedBy", g.carriedBy(), "purpose", g.purpose(), "expectedBack", date(g.expectedBack()), "returned", date(g.returnedOn()),
+                        "status", g.overdue() ? "Overdue" : words(g.status())))
+                .toList();
+        return registerOf(p, rows);
+    }
+
+    /**
+     * The letter of undertaking of a contract-of-service or job-order worker for the property issued to them: they are not
+     * plantilla employees, so not regular accountable officers (COA Circular 2022-004).
+     */
+    private Map<String, Object> cosUndertaking(Request r) {
+        var asOf = r.param("asOf") == null ? today() : LocalDate.parse(r.param("asOf"));
+        var ref = employees.find(r.id("Employee")).orElseThrow(() -> new Errors.NotFound("Employee " + r.ref()));
+        if (!ref.contractual()) {
+            throw new Errors.RuleViolation("NOT_CONTRACTUAL", ref.name() + " is a plantilla employee; the letter of undertaking is for contract-of-service "
+                    + "and job-order workers (a plantilla employee signs the PAR or ICS as accountable officer)");
+        }
+        var e = reports.employee(ref.publicId(), asOf);
+        var rows = new ArrayList<Map<String, Object>>();
+        for (var i : e.held()) {
+            rows.add(row("no", String.valueOf(rows.size() + 1), "docNo", i.propertyNo() + " / " + text(i.docNo()), "description", i.description(),
+                    "quantity", "1", "amount", amount(i.cost()), "issued", date(i.issued())));
+        }
+        if (rows.isEmpty()) {
+            rows.add(row("description", "No property is currently issued to this person."));
+        }
+        var m = new HashMap<String, Object>();
+        m.put("date", date(asOf));
+        m.put("worker", ref.name());
+        m.put("office", org.unit(ref.orgUnitId()).map(OrgDirectory.UnitRef::name).orElse(""));
+        m.put("position", text(ref.position()));
+        m.put("employmentLabel", "JOB_ORDER".equals(ref.employmentType()) ? "Job Order" : "Contract of Service");
+        m.put("rows", rows);
+        m.put("count", String.valueOf(e.held().size()));
+        m.put("total", amount(e.heldCost()));
+        return m;
     }
 
     // --- helpers ---

@@ -62,9 +62,12 @@ class PurchaseRequestService {
     /** The standard item codes (TOR 22.3.2); null only where no module offers them. */
     private final ph.gov.pcso.fas.procurement.ItemCatalog catalog;
 
-    PurchaseRequestService(PurchaseRequestRepository prs, PurchaseOrderRepository pos, PrCategories categories, ProcAttachments attachments,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    PurchaseRequestService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, PurchaseRequestRepository prs, PurchaseOrderRepository pos, PrCategories categories, ProcAttachments attachments,
             BudgetApi budget, ChartApi chart, NumberingApi numbering, OrgDirectory org, WorkflowApi workflow, AccessGuard access,
             CurrentUser currentUser, BusinessClock clock, AuditTrail audit, java.util.List<ph.gov.pcso.fas.procurement.ItemCatalog> catalog) {
+        this.validation = validation;
         this.catalog = catalog.isEmpty() ? null : catalog.get(0);
         this.prs = prs;
         this.pos = pos;
@@ -220,6 +223,8 @@ class PurchaseRequestService {
     public PrView submit(UUID id, String budgetAcknowledgement) {
         access.require(CREATE);
         var pr = ownDraft(id);
+        // TOR 1.11, 1.12: the user-defined rules for purchase requests
+        validation.enforce(ProcValidationTargets.REQUEST, pr.getPrDate(), ProcValidationTargets.request(pr, org), "purchase request");
         var problems = new ArrayList<DomainException.Violation>();
         for (var c : checks(pr)) {
             if (c.problem() != null) {

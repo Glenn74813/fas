@@ -55,6 +55,8 @@ class Customer extends BaseEntity {
     private Long orgUnitId;
     @Column(name = "parent_id")
     private Long parentId;
+    @Column(name = "collection_instructions", length = 4000)
+    private String collectionInstructions;
     @Column(name = "status", nullable = false, length = 10)
     private String status = "ACTIVE";
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -124,6 +126,15 @@ class Customer extends BaseEntity {
         return orgUnitId;
     }
 
+    /** The customer's own collection instructions (TOR 16.5): where and how this customer pays; printed on its bills unless the bill gives its own. */
+    void collectionInstructions(String text) {
+        this.collectionInstructions = text;
+    }
+
+    String getCollectionInstructions() {
+        return collectionInstructions;
+    }
+
     Long getParentId() {
         return parentId;
     }
@@ -137,14 +148,18 @@ class Customer extends BaseEntity {
     }
 }
 
-/** A layout for bills, e-invoices or e-receipts, used once approved (TOR 26.2.2, 26.3.2). */
+/**
+ * A version of the layout for bills, e-invoices or e-receipts (TOR 26.2.2, 26.3.2, 1.22): numbered per kind, used once
+ * approved from its effective date. SUPERSEDED is a version replaced before increment 74; RETIRED is a scheduled
+ * version withdrawn before it took effect.
+ */
 @Entity
 @Table(name = "template", schema = "bill")
 class Template extends BaseEntity {
 
     enum Kind { BILL, E_INVOICE, E_RECEIPT }
 
-    enum Status { PENDING, APPROVED, REJECTED, RETIRED }
+    enum Status { PENDING, APPROVED, SUPERSEDED, REJECTED, RETIRED }
 
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, updatable = false, length = 10)
@@ -162,20 +177,46 @@ class Template extends BaseEntity {
     private long requestedBy;
     @Column(name = "decided_by")
     private Long decidedBy;
+    @Column(name = "decided_at")
+    private Instant decidedAt;
     @Column(name = "decision_reason", length = 1000)
     private String decisionReason;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(name = "version_no", nullable = false, updatable = false)
+    private int versionNo;
+    @Column(name = "effective_from")
+    private LocalDate effectiveFrom;
+    @Column(name = "change_note", length = 1000, updatable = false)
+    private String changeNote;
+    @Column(name = "restored_from_version", updatable = false)
+    private Integer restoredFromVersion;
+    @Column(name = "retired_by")
+    private Long retiredBy;
+    @Column(name = "retired_at")
+    private Instant retiredAt;
+    @Column(name = "retire_reason", length = 500)
+    private String retireReason;
 
     protected Template() {
     }
 
     Template(Kind kind, String name, String layout, long requestedBy, Instant now) {
+        this(kind, 1, name, layout, requestedBy, now, null, null, null);
+    }
+
+    /** @param effectiveFrom the date asked for; none means "on approval" */
+    Template(Kind kind, int versionNo, String name, String layout, long requestedBy, Instant now, LocalDate effectiveFrom, String changeNote,
+            Integer restoredFromVersion) {
         this.kind = kind;
+        this.versionNo = versionNo;
         this.name = name;
         this.layout = layout;
         this.requestedBy = requestedBy;
         this.createdAt = now;
+        this.effectiveFrom = effectiveFrom;
+        this.changeNote = changeNote;
+        this.restoredFromVersion = restoredFromVersion;
     }
 
     void logo(UUID attachmentId) {
@@ -185,17 +226,69 @@ class Template extends BaseEntity {
         logoAttachmentId = attachmentId;
     }
 
-    void decided(boolean approved, Long by, String reason) {
+    /** Approval takes effect on the date asked for, or on {@code today} when that date has passed or none was asked. */
+    void decided(boolean approved, Long by, String reason, Instant now, LocalDate today) {
         if (status != Status.PENDING) {
             throw new Errors.Conflict("TEMPLATE_STATUS", "Template " + name + " is " + status);
         }
         status = approved ? Status.APPROVED : Status.REJECTED;
         decidedBy = by;
+        decidedAt = now;
         decisionReason = reason;
+        if (approved && (effectiveFrom == null || effectiveFrom.isBefore(today))) {
+            effectiveFrom = today;
+        }
     }
 
-    void retired() {
+    /** Withdraws a scheduled version before it takes effect. */
+    void retire(long by, String reason, Instant now, LocalDate today) {
+        if (status != Status.APPROVED || !effectiveFrom.isAfter(today)) {
+            throw new Errors.RuleViolation("NOT_SCHEDULED", "Only an approved version that has not yet taken effect can be retired");
+        }
         status = Status.RETIRED;
+        retiredBy = by;
+        retiredAt = now;
+        retireReason = reason;
+    }
+
+    int getVersionNo() {
+        return versionNo;
+    }
+
+    LocalDate getEffectiveFrom() {
+        return effectiveFrom;
+    }
+
+    String getChangeNote() {
+        return changeNote;
+    }
+
+    Integer getRestoredFromVersion() {
+        return restoredFromVersion;
+    }
+
+    Long getRetiredBy() {
+        return retiredBy;
+    }
+
+    Instant getRetiredAt() {
+        return retiredAt;
+    }
+
+    String getRetireReason() {
+        return retireReason;
+    }
+
+    Long getDecidedBy() {
+        return decidedBy;
+    }
+
+    Instant getDecidedAt() {
+        return decidedAt;
+    }
+
+    Instant getCreatedAt() {
+        return createdAt;
     }
 
     Kind getKind() {
@@ -250,8 +343,14 @@ class BillingStatement extends BaseEntity {
     private LocalDate dueDate;
     @Column(name = "particulars", nullable = false, length = 1000)
     private String particulars;
-    @Column(name = "narrative", length = 4000)
+    @Column(name = "narrative")
     private String narrative;
+    @Column(name = "collection_instructions", length = 4000)
+    private String collectionInstructions;
+    @Column(name = "content_template_id")
+    private Long contentTemplateId;
+    @Column(name = "revision_no", nullable = false)
+    private int revisionNo;
     @Column(name = "replaces_bill_id", updatable = false)
     private Long replacesBillId;
     @Column(name = "penalty_of_bill_id", updatable = false)
@@ -297,6 +396,62 @@ class BillingStatement extends BaseEntity {
     private Instant createdAt;
     @Column(name = "finalized_at")
     private Instant finalizedAt;
+    @Column(name = "currency_code", length = 3)
+    private String currencyCode;
+    @Column(name = "fx_rate", precision = 19, scale = 8)
+    private BigDecimal fxRate;
+    @Column(name = "fx_rate_date")
+    private LocalDate fxRateDate;
+    @Column(name = "fx_rate_reason", length = 500)
+    private String fxRateReason;
+    @Column(name = "fc_total", precision = 19, scale = 4)
+    private BigDecimal fcTotal;
+    @Column(name = "fc_paid", precision = 19, scale = 4)
+    private BigDecimal fcPaid;
+
+    /** A bill in a foreign currency (TOR 1.14): the line amounts in pesos were translated at {@code rate}; null for pesos. */
+    void foreign(String currency, BigDecimal rate, LocalDate rateDate, String reason, BigDecimal total) {
+        require(Status.DRAFT);
+        currencyCode = currency;
+        fxRate = currency == null ? null : rate;
+        fxRateDate = currency == null ? null : rateDate;
+        fxRateReason = currency == null ? null : reason;
+        fcTotal = currency == null ? null : total;
+        fcPaid = currency == null ? null : BigDecimal.ZERO;
+    }
+
+    /** Foreign amount collected on this bill (negative when a payment is voided). */
+    void foreignPaid(BigDecimal amount) {
+        fcPaid = fcPaid.add(amount);
+    }
+
+    String getCurrencyCode() {
+        return currencyCode == null ? null : currencyCode.trim();
+    }
+
+    BigDecimal getFxRate() {
+        return fxRate;
+    }
+
+    LocalDate getFxRateDate() {
+        return fxRateDate;
+    }
+
+    String getFxRateReason() {
+        return fxRateReason;
+    }
+
+    BigDecimal getFcTotal() {
+        return fcTotal;
+    }
+
+    BigDecimal getFcPaid() {
+        return fcPaid;
+    }
+
+    BigDecimal fcBalance() {
+        return fcTotal == null ? null : fcTotal.subtract(fcPaid);
+    }
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @JoinColumn(name = "bill_id", nullable = false, updatable = false)
@@ -450,6 +605,44 @@ class BillingStatement extends BaseEntity {
         return narrative;
     }
 
+    /** Where and how to pay (TOR 16.5); drafts only (a finalized bill's wording changes by {@link #revise}). */
+    void collectionInstructions(String text) {
+        require(Status.DRAFT);
+        this.collectionInstructions = text;
+    }
+
+    String getCollectionInstructions() {
+        return collectionInstructions;
+    }
+
+    /** The saved bill template (bill.content_template) the draft was made from (TOR 16.1). */
+    void contentTemplate(Long id) {
+        require(Status.DRAFT);
+        this.contentTemplateId = id;
+    }
+
+    Long getContentTemplateId() {
+        return contentTemplateId;
+    }
+
+    int getRevisionNo() {
+        return revisionNo;
+    }
+
+    /**
+     * Revises the wording of an issued bill (TOR 16.4): particulars, narrative and collection instructions; the amounts,
+     * dates and customer stay. Returns the new revision number.
+     */
+    int revise(String particulars, String narrative, String collectionInstructions) {
+        if (status == Status.DRAFT || status == Status.CANCELLED || status == Status.CANCEL_PENDING) {
+            throw new ph.gov.pcso.fas.shared.error.Errors.Conflict("NOT_REVISABLE", "Only an issued bill that is not cancelled is revised; this one is " + status);
+        }
+        this.particulars = particulars;
+        this.narrative = narrative;
+        this.collectionInstructions = collectionInstructions;
+        return ++revisionNo;
+    }
+
     Long getReplacesBillId() {
         return replacesBillId;
     }
@@ -526,8 +719,16 @@ class BillingStatement extends BaseEntity {
         return preparedBy;
     }
 
+    Instant getCreatedAt() {
+        return createdAt;
+    }
+
     List<BillingLine> getLines() {
         return lines;
+    }
+
+    Instant getFinalizedAt() {
+        return finalizedAt;
     }
 }
 
@@ -565,8 +766,34 @@ class BillingLine {
     private BigDecimal total;
     @Column(name = "paid", nullable = false, precision = 19, scale = 4)
     private BigDecimal paid = BigDecimal.ZERO;
+    @Column(name = "fc_unit_price", precision = 19, scale = 4)
+    private BigDecimal fcUnitPrice;
+    @Column(name = "fc_discount", precision = 19, scale = 4)
+    private BigDecimal fcDiscount;
+    @Column(name = "fc_total", precision = 19, scale = 4)
+    private BigDecimal fcTotal;
 
     protected BillingLine() {
+    }
+
+    /** The line as billed in the bill's foreign currency (TOR 1.14). */
+    BillingLine foreign(BigDecimal unitPrice, BigDecimal discount, BigDecimal total) {
+        fcUnitPrice = unitPrice;
+        fcDiscount = discount;
+        fcTotal = total;
+        return this;
+    }
+
+    BigDecimal getFcUnitPrice() {
+        return fcUnitPrice;
+    }
+
+    BigDecimal getFcDiscount() {
+        return fcDiscount;
+    }
+
+    BigDecimal getFcTotal() {
+        return fcTotal;
     }
 
     BillingLine(int lineNo, String kind, String component, String revenueCode, String description, BigDecimal quantity, BigDecimal unitPrice,
@@ -693,6 +920,49 @@ class Payment extends BaseEntity {
     private long preparedBy;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(name = "currency_code", updatable = false, length = 3)
+    private String currencyCode;
+    @Column(name = "fc_amount", updatable = false, precision = 19, scale = 4)
+    private BigDecimal fcAmount;
+    @Column(name = "fx_rate", updatable = false, precision = 19, scale = 8)
+    private BigDecimal fxRate;
+    @Column(name = "fx_rate_reason", updatable = false, length = 500)
+    private String fxRateReason;
+    @Column(name = "realized_fx", precision = 19, scale = 4)
+    private BigDecimal realizedFx;
+
+    /** A payment received in a foreign currency (TOR 1.14): {@code amount} is its peso equivalent at {@code rate}. */
+    Payment foreign(String currency, BigDecimal foreignAmount, BigDecimal rate, String reason) {
+        currencyCode = currency;
+        fcAmount = foreignAmount;
+        fxRate = rate;
+        fxRateReason = reason;
+        return this;
+    }
+
+    void realized(BigDecimal amount) {
+        realizedFx = amount;
+    }
+
+    String getCurrencyCode() {
+        return currencyCode == null ? null : currencyCode.trim();
+    }
+
+    BigDecimal getFcAmount() {
+        return fcAmount;
+    }
+
+    BigDecimal getFxRate() {
+        return fxRate;
+    }
+
+    String getFxRateReason() {
+        return fxRateReason;
+    }
+
+    BigDecimal getRealizedFx() {
+        return realizedFx;
+    }
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @JoinColumn(name = "payment_id", nullable = false, updatable = false)
@@ -813,8 +1083,19 @@ class PaymentApplication {
     private long billId;
     @Column(name = "amount", nullable = false, updatable = false, precision = 19, scale = 4)
     private BigDecimal amount;
+    @Column(name = "fc_amount", updatable = false, precision = 19, scale = 4)
+    private BigDecimal fcAmount;
 
     protected PaymentApplication() {
+    }
+
+    PaymentApplication foreign(BigDecimal amount) {
+        fcAmount = amount;
+        return this;
+    }
+
+    BigDecimal getFcAmount() {
+        return fcAmount;
     }
 
     PaymentApplication(long billLineId, long billId, BigDecimal amount) {
@@ -978,6 +1259,12 @@ class EisSubmission extends BaseEntity {
     private String lastError;
     @Column(name = "ack_ref", length = 200)
     private String ackRef;
+    @Column(name = "bir_json")
+    private String birJson;
+    @Column(name = "eis_unique_ids", length = 400)
+    private String eisUniqueIds;
+    @Column(name = "submit_id", length = 40)
+    private String submitId;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
@@ -1024,6 +1311,39 @@ class EisSubmission extends BaseEntity {
         status = next == null ? Status.FAILED : Status.QUEUED;
         nextAttemptAt = next;
         updatedAt = now;
+    }
+
+    /** The document in the BIR's JSON format and its EIS unique IDs. */
+    void formatted(String birJson, String eisUniqueIds) {
+        this.birJson = birJson;
+        this.eisUniqueIds = eisUniqueIds;
+    }
+
+    /** The submit ID under which the BIR holds the transmission; null when it must be transmitted anew. */
+    void submitted(String submitId) {
+        this.submitId = submitId;
+    }
+
+    /** Transmitted; the BIR is still verifying it. Asked again at {@code next}, or given up (FAILED) when it is null. */
+    void awaiting(String ack, String note, Instant next, Instant now) {
+        attempts++;
+        status = next == null ? Status.FAILED : Status.SENT;
+        ackRef = ack;
+        lastError = note;
+        nextAttemptAt = next;
+        updatedAt = now;
+    }
+
+    String getBirJson() {
+        return birJson;
+    }
+
+    String getEisUniqueIds() {
+        return eisUniqueIds;
+    }
+
+    String getSubmitId() {
+        return submitId;
     }
 
     void held(String why, Instant now) {
@@ -1112,12 +1432,19 @@ interface TemplateRepository extends JpaRepository<Template, Long> {
     List<Template> findAllByOrderByKindAscCreatedAtDesc();
 
     List<Template> findByKindAndStatus(Template.Kind kind, Template.Status status);
+
+    List<Template> findByKindOrderByVersionNoDesc(Template.Kind kind);
+
+    @Query("select coalesce(max(t.versionNo), 0) from Template t where t.kind = :kind")
+    int maxVersion(@Param("kind") Template.Kind kind);
 }
 
 interface BillingStatementRepository extends JpaRepository<BillingStatement, Long> {
     Optional<BillingStatement> findByPublicId(UUID id);
 
     Optional<BillingStatement> findByBillNo(String billNo);
+
+    List<BillingStatement> findByReplacesBillId(Long replacesBillId);
 
     List<BillingStatement> findBySourceModuleAndSourceRef(String sourceModule, String sourceRef);
 
@@ -1170,11 +1497,13 @@ interface EisSubmissionRepository extends JpaRepository<EisSubmission, Long> {
     @Query("select s from EisSubmission s where s.id = :id")
     Optional<EisSubmission> lockById(@Param("id") long id);
 
-    @Query("select s.id from EisSubmission s where s.status = ph.gov.pcso.fas.billing.internal.EisSubmission.Status.QUEUED and s.nextAttemptAt <= :now order by s.nextAttemptAt")
+    @Query("select s.id from EisSubmission s where s.status in (ph.gov.pcso.fas.billing.internal.EisSubmission.Status.QUEUED, ph.gov.pcso.fas.billing.internal.EisSubmission.Status.SENT) and s.nextAttemptAt <= :now order by s.nextAttemptAt")
     List<Long> due(@Param("now") Instant now, org.springframework.data.domain.Pageable page);
 
     @Query("select s from EisSubmission s where (:status is null or s.status = :status) order by s.updatedAt desc")
     List<EisSubmission> search(@Param("status") EisSubmission.Status status, org.springframework.data.domain.Pageable page);
 
     boolean existsByDocTypeAndDocPublicIdAndEvent(String docType, UUID docPublicId, String event);
+
+    Optional<EisSubmission> findByDocTypeAndDocPublicIdAndEvent(String docType, UUID docPublicId, String event);
 }

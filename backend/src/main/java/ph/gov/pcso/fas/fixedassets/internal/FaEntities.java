@@ -38,8 +38,11 @@ final class FaEntities {
 @Table(name = "asset_class", schema = "fa")
 class AssetClass extends BaseEntity {
 
-    /** INTANGIBLE: computer software, licences and other intangible assets, amortized like PPE (GAM Vol. I ch. 11; PPSAS 31). */
-    enum Kind { PPE, SEMI_EXPENDABLE, INTANGIBLE }
+    /**
+     * INTANGIBLE: computer software, licences and other intangible assets, amortized like PPE (GAM Vol. I ch. 11; PPSAS 31).
+     * INVESTMENT_PROP: land or buildings held to earn rentals or for capital appreciation (PAS 40 ¶5), cost model.
+     */
+    enum Kind { PPE, SEMI_EXPENDABLE, INTANGIBLE, INVESTMENT_PROP }
 
     enum Status { PENDING, ACTIVE, REJECTED, INACTIVE }
 
@@ -57,6 +60,9 @@ class AssetClass extends BaseEntity {
     /** False for PPE that is not depreciated: land, construction in progress (GAM Vol. I ch. 10). */
     @Column(name = "depreciable", nullable = false, updatable = false)
     private boolean depreciable = true;
+    /** COST or REVALUATION (PAS 16 ¶29), changed only by an approved change of policy. */
+    @Column(name = "measurement", nullable = false, length = 12)
+    private String measurement = "COST";
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 10)
     private Status status = Status.PENDING;
@@ -97,6 +103,14 @@ class AssetClass extends BaseEntity {
 
     boolean depreciable() {
         return depreciable;
+    }
+
+    String getMeasurement() {
+        return measurement;
+    }
+
+    void measurement(String model) {
+        measurement = model;
     }
 
     /** Carried as an asset and depreciated (PPE) or amortized (intangible), rather than a semi-expendable expensed on issue. */
@@ -234,6 +248,12 @@ class Asset extends BaseEntity {
     private Instant createdAt;
     @Column(name = "decided_by")
     private Long decidedBy;
+    /** Classified as held for sale (PFRS 5): not depreciated, carried in the held-for-sale accounts. */
+    @Column(name = "held_for_sale", nullable = false)
+    private boolean heldForSale;
+    /** What the asset has credited to the revaluation surplus and not yet used (PAS 16 ¶39-40). */
+    @Column(name = "revaluation_surplus", nullable = false, precision = 19, scale = 4)
+    private BigDecimal revaluationSurplus = BigDecimal.ZERO;
 
     protected Asset() {
     }
@@ -370,6 +390,10 @@ class Asset extends BaseEntity {
         return improvementCost;
     }
 
+    boolean isEstimateRevised() {
+        return estimateRevised;
+    }
+
     /** Whether depreciation spreads what is left over the remaining life (after an impairment or an improvement). */
     boolean remeasured() {
         return accumulatedImpairment.signum() > 0 || improvementCost.signum() > 0 || estimateRevised;
@@ -384,6 +408,34 @@ class Asset extends BaseEntity {
 
     BigDecimal bookValue() {
         return acquisitionCost.subtract(accumulatedDepreciation).subtract(accumulatedImpairment);
+    }
+
+    boolean isHeldForSale() {
+        return heldForSale;
+    }
+
+    void heldForSale(boolean value) {
+        heldForSale = value;
+    }
+
+    BigDecimal getRevaluationSurplus() {
+        return revaluationSurplus;
+    }
+
+    /**
+     * Carried at a revalued amount (PAS 16 ¶35(b)): the accumulated depreciation and impairment are eliminated against
+     * the gross carrying amount, which becomes the revalued amount; depreciation then spreads it, less the residual
+     * value, over the remaining life.
+     */
+    void revalued(BigDecimal amount, BigDecimal surplusChange) {
+        acquisitionCost = amount;
+        accumulatedDepreciation = BigDecimal.ZERO;
+        accumulatedImpairment = BigDecimal.ZERO;
+        revaluationSurplus = revaluationSurplus.add(surplusChange);
+        estimateRevised = true;
+        if (residualValue.compareTo(amount) > 0) {
+            residualValue = amount;
+        }
     }
 
     BigDecimal getAccumulatedImpairment() {
@@ -637,6 +689,10 @@ class AssetEvent {
 
     String getRemarks() {
         return remarks;
+    }
+
+    Instant getCreatedAt() {
+        return createdAt;
     }
 }
 

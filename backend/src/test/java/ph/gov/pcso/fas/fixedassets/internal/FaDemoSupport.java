@@ -128,6 +128,18 @@ public final class FaDemoSupport {
                 actualCost == null ? null : new BigDecimal(actualCost), remarks)));
     }
 
+    // --- gate passes ---
+
+    /** Property taken out on a gate pass ({@code carriedBy} null: its accountable officer); returns the pass's ID. */
+    public UUID gatePass(long propertyOfficer, UUID assetId, LocalDate released, String carriedBy, String purpose, LocalDate expectedBack) {
+        return Actors.as(propertyOfficer, () -> bean(GatePassService.class).release(new GatePassService.ReleaseInput(assetId, released, carriedBy, purpose,
+                expectedBack, null))).id();
+    }
+
+    public void gatePassReturned(long propertyOfficer, UUID passId, LocalDate returned) {
+        Actors.as(propertyOfficer, () -> bean(GatePassService.class).returned(passId, new GatePassService.ReturnInput(returned, null)));
+    }
+
     // --- disposals ---
 
     /** A disposal of the assets by the mode (proceeds per asset, "0" for none); submitted when {@code submit}. Returns its ID. */

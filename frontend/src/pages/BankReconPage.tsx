@@ -20,12 +20,28 @@ import {
 } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { DailyReconciliationTab, DownloadTab, InvestmentStatementsTab, SchedulesTab } from './BankReconDaily'
 import { api } from '../api/client'
 import type { BankAccount, Reconciliation, StatementLine } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, readableCode, today, useAction } from '../app/components'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { ACCOUNTS, AccountField } from '../app/AccountField'
+
+const ADJUSTING_KIND: Record<string, string> = { BANK_CHARGE: 'Bank charge', INTEREST: 'Interest earned', ERROR: 'Bank error' }
+const JOURNAL_STATUS: Record<string, string> = { DRAFT: 'draft', PENDING_APPROVAL: 'waiting for approval', POSTED: 'posted', REJECTED: 'not approved', CANCELLED: 'withdrawn', REVERSED: 'reversed' }
+
+/**
+ * Whether a line already has an adjustment waiting for approval or a posted adjusting journal (a rejected or withdrawn
+ * one can be prepared again).
+ */
+export function hasLiveAdjustment(l: StatementLine): boolean {
+  if (!l.adjustingJournalId) return l.adjustingJournalStatus === 'PENDING_APPROVAL' // the adjustment waits for approval (TOR 2.1.16)
+  return l.adjustingJournalStatus !== 'REJECTED' && l.adjustingJournalStatus !== 'CANCELLED'
+}
 
 /** The reconciliation statement's rows in the usual bank-to-book order. */
 export function reconRows(r: Reconciliation): { label: string; amount: number | null; strong?: boolean }[] {
@@ -59,10 +75,14 @@ const KEPT_STATUS: Record<string, { label: string; color: 'warning' | 'success' 
 
 export function BankReconPage() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const banks = useQuery({ queryKey: ['bank-accounts'], queryFn: () => api<BankAccount[]>('/api/v1/cash/bank-accounts') })
   const [bankId, setBankId] = useState('')
   const [asOf, setAsOf] = useState(today())
-  const [tab, setTab] = useState<'reconcile' | 'history'>('reconcile')
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') ?? 'reconcile') as 'reconcile' | 'history' | 'daily' | 'investments' | 'schedules' | 'download'
+  const setTab = (t: string) => setParams((p) => { p.set('tab', t); return p }, { replace: true })
+  const perAccount = tab === 'reconcile' || tab === 'history' || tab === 'investments'
   const [unmatching, setUnmatching] = useState<StatementLine | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const unmatch = useAction((reason: string) => api(`/api/v1/bank-reconciliation/lines/${unmatching!.id}/unmatch`, { method: 'POST', body: { reason } }),
@@ -75,28 +95,36 @@ export function BankReconPage() {
   const lines = useQuery({ queryKey: ['statement-lines', bankId, asOf], enabled: !!bankId,
     queryFn: () => api<StatementLine[]>(`/api/v1/bank-reconciliation/lines?bankAccountId=${bankId}&to=${asOf}`) })
   const [matching, setMatching] = useState<StatementLine | null>(null)
+  const [adjusting, setAdjusting] = useState<StatementLine | null>(null)
   return (
     <>
       <PageHeader title="Bank reconciliation"
-        subtitle="Bank statements are uploaded under Imports (Bank statement) and loaded only after a checker approves them. Checks, and deposits with only one candidate of the same amount, are matched automatically; the rest are matched or booked here. A reconciliation is kept and completed once a reviewer approves it." />
+        subtitle="Bank and investment statements are uploaded under Imports and loaded only after a checker approves them. Checks, and deposits with only one candidate of the same amount, are matched automatically; the rest are matched or booked here. Every night all accounts are reconciled for the day just ended." />
+      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable">
+        <Tab value="reconcile" label="Reconcile" />
+        <Tab value="history" label="Reconciliations kept" />
+        <Tab value="daily" label="Daily reconciliation" />
+        <Tab value="investments" label="Investment statements" />
+        <Tab value="schedules" label="Statement schedules" />
+        <Tab value="download" label="Download transactions" />
+      </Tabs>
+      {tab === 'daily' && <DailyReconciliationTab />}
+      {tab === 'schedules' && <SchedulesTab banks={banks.data ?? []} />}
+      {tab === 'download' && <DownloadTab banks={banks.data ?? []} />}
+      {perAccount && <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <TextField select label="Bank account" value={bankId} onChange={(e) => setBankId(e.target.value)} sx={{ minWidth: 320 }}>
-          {(banks.data ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.code} · {b.bankName} ({b.fundCode})</MenuItem>)}
-        </TextField>
+        <PickField label="Bank account" value={bankId} onChange={(e) => setBankId(e.target.value)} sx={{ minWidth: 320 }}>
+          {(banks.data ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.code} · {b.bankName} ({fundName(b.fundCode)})</MenuItem>)}
+        </PickField>
         <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         {can('brec:recon:match') && <Button component={Link} to="/imports">Upload a statement</Button>}
         {tab === 'reconcile' && can('brec:recon:match') && recon.data && recon.data.bankBalance !== null && (
           <Button variant="contained" onClick={() => setSubmitting(true)}>Send for review</Button>
         )}
       </Stack>
-      {bankId && (
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-          <Tab value="reconcile" label="Reconcile" />
-          <Tab value="history" label="Reconciliations kept" />
-        </Tabs>
-      )}
       {submit.data && tab === 'reconcile' && <Alert severity="success" sx={{ mb: 2 }}>The reconciliation as of {formatDate(submit.data.asOf)} is waiting for review.</Alert>}
       {tab === 'history' && bankId && <History bankId={bankId} />}
+      {tab === 'investments' && <InvestmentStatementsTab bankId={bankId} asOf={asOf} />}
       {tab === 'reconcile' && <>
       <ErrorAlert error={recon.error ?? lines.error} />
       {recon.data && (
@@ -146,9 +174,21 @@ export function BankReconPage() {
                   <TableCell>{formatDate(l.txnDate)}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{l.bankRef}</TableCell><TableCell>{l.description}</TableCell>
                   <TableCell>{l.reference}</TableCell><TableCell align="right">{l.debit ? peso(l.debit) : ''}</TableCell><TableCell align="right">{l.credit ? peso(l.credit) : ''}</TableCell>
                   <TableCell align="right">{l.balance === null ? '' : peso(l.balance)}</TableCell>
-                  <TableCell>{l.status === 'MATCHED' ? <Chip size="small" color="success" label={`${readableCode(l.matchKind)}${l.matchNote ? ': ' + l.matchNote : ''}`} /> : <Chip size="small" color="warning" label="Unmatched" />}</TableCell>
+                  <TableCell>{l.status === 'MATCHED' ? <Chip size="small" color="success" label={`${readableCode(l.matchKind)}${l.matchNote ? ': ' + l.matchNote : ''}`} /> : <Chip size="small" color="warning" label="Unmatched" />}
+                    {l.adjustingJournalId && (
+                      <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">
+                        {ADJUSTING_KIND[l.adjustingKind ?? ''] ?? 'Adjustment'}: <Link to={`/journals?id=${l.adjustingJournalId}`}>{l.adjustingJournalNo ?? 'adjusting journal'}</Link> {JOURNAL_STATUS[l.adjustingJournalStatus ?? ''] ?? ''}
+                      </Typography>
+                    )}
+                    {!l.adjustingJournalId && l.adjustingJournalStatus === 'PENDING_APPROVAL' && (
+                      <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">
+                        {ADJUSTING_KIND[l.adjustingKind ?? ''] ?? 'Adjustment'}: waiting for approval; posted when approved
+                      </Typography>
+                    )}
+                  </TableCell>
                   <TableCell align="right">
                     {l.status === 'UNMATCHED' && can('brec:recon:match') && <Button size="small" onClick={() => setMatching(l)}>Match…</Button>}
+                    {l.status === 'UNMATCHED' && !hasLiveAdjustment(l) && can('brec:recon:match') && can('acct:journal:create') && <Button size="small" onClick={() => setAdjusting(l)}>Book…</Button>}
                     {l.status === 'MATCHED' && can('brec:recon:match') && <Button size="small" color="error" onClick={() => setUnmatching(l)}>Undo match</Button>}
                   </TableCell>
                 </TableRow>
@@ -160,6 +200,7 @@ export function BankReconPage() {
       )}
       </>}
       {matching && recon.data && <MatchDialog line={matching} recon={recon.data} onClose={() => setMatching(null)} />}
+      {adjusting && <AdjustDialog line={adjusting} bankId={bankId} asOf={asOf} onClose={() => setAdjusting(null)} />}
       <ReasonDialog open={!!unmatching} title="Undo this match?" danger reasonRequired confirmLabel="Undo match" busy={unmatch.isPending} error={unmatch.error}
         description={unmatching ? `The ${unmatching.matchKind === 'CHECK' ? 'check becomes outstanding' : unmatching.matchKind === 'DEPOSIT' ? 'deposit is back in transit' : 'line becomes unbooked'} again and the line is unmatched. Lines inside a completed reconciliation cannot be undone.` : undefined}
         onConfirm={(reason) => unmatch.mutate(reason, { onSuccess: () => setUnmatching(null) })} onClose={() => { setUnmatching(null); unmatch.reset() }} />
@@ -167,7 +208,46 @@ export function BankReconPage() {
         reasonRequired={!!recon.data?.difference} busy={submit.isPending} error={submit.error}
         description={recon.data?.difference ? `It differs by ${peso(recon.data.difference)}: explain the difference for the reviewer.` : 'It is kept as it is now, with its items, and completed once a reviewer approves it.'}
         onConfirm={(why) => submit.mutate(why, { onSuccess: () => setSubmitting(false) })} onClose={() => { setSubmitting(false); submit.reset() }} />
+      </>}
     </>
+  )
+}
+
+/**
+ * Prepares the adjustment for a bank-side item not yet in the books (GAM: bank charges, interest, bank errors). Someone
+ * other than the preparer approves it, and the approval posts its journal at once (TOR 2.1.16); the item then counts
+ * as booked in the reconciliation.
+ */
+function AdjustDialog({ line, bankId, asOf, onClose }: { line: StatementLine; bankId: string; asOf: string; onClose: () => void }) {
+  const [kind, setKind] = useState(line.debit ? 'BANK_CHARGE' : 'INTEREST')
+  const [account, setAccount] = useState('')
+  const prepare = useAction(() => api<{ id: string; status: string }>('/api/v1/bank-reconciliation/adjustments', {
+    method: 'POST', body: { bankAccountId: bankId, date: asOf, items: [{ lineId: line.id, kind, accountCode: kind === 'ERROR' ? account : null }] },
+  }), [['recon'], ['statement-lines'], ['journals']])
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle>Book {line.bankRef} in the books</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" sx={{ mb: 2 }}>
+          {line.description} · {line.debit ? `bank debit ${peso(line.debit)}` : `bank credit ${peso(line.credit)}`} on {formatDate(line.txnDate)}.
+          An adjustment dated {formatDate(asOf)} is prepared for approval by someone else; the approval posts its journal at once.
+        </Typography>
+        <Stack sx={{ gap: 2 }}>
+          <TextField select label="What is it" value={kind} onChange={(e) => setKind(e.target.value)}>
+            {line.debit ? <MenuItem value="BANK_CHARGE">Bank charge (debit bank charges, credit cash in bank)</MenuItem> : null}
+            {!line.debit ? <MenuItem value="INTEREST">Interest earned (debit cash in bank, credit interest income)</MenuItem> : null}
+            <MenuItem value="ERROR">Bank error or other item (name the account)</MenuItem>
+          </TextField>
+          {kind === 'ERROR' && <AccountField label="Account" value={account} onChange={setAccount} rule={ACCOUNTS.charge} required width="100%" />}
+          {prepare.data && <Alert severity="success">The adjustment is waiting for approval; it is posted when approved.</Alert>}
+          <ErrorAlert error={prepare.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{prepare.data ? 'Close' : 'Cancel'}</Button>
+        {!prepare.data && <Button variant="contained" disabled={prepare.isPending || (kind === 'ERROR' && !account)} onClick={() => prepare.mutate(undefined)}>Prepare adjustment</Button>}
+      </DialogActions>
+    </Dialog>
   )
 }
 
@@ -252,10 +332,10 @@ function MatchDialog({ line, recon, onClose }: { line: StatementLine; recon: Rec
         <ErrorAlert error={match.error} />
         <Typography variant="body2" sx={{ mb: 2 }}>{formatDate(line.txnDate)} · {line.description} {line.reference && `· ref ${line.reference}`}</Typography>
         <Stack sx={{ gap: 2 }}>
-          <TextField select label={debit ? 'Outstanding check of the same amount' : 'Deposit in transit of the same amount'} value={target} onChange={(e) => setTarget(e.target.value)}>
+          <PickField label={debit ? 'Outstanding check of the same amount' : 'Deposit in transit of the same amount'} value={target} onChange={(e) => setTarget(e.target.value)}>
             <MenuItem value="">— none: the item is booked another way —</MenuItem>
             {candidates.map((c) => <MenuItem key={c.id} value={c.id}>{c.label}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label={target ? 'Note (optional)' : 'Where it is booked (e.g. journal no. for a bank charge)'} value={note} onChange={(e) => setNote(e.target.value)} required={!target} />
           {!target && <Alert severity="info">Record bank charges, interest or errors as a journal first, then note its number here.</Alert>}
         </Stack>

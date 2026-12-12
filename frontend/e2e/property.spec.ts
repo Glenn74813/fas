@@ -65,16 +65,19 @@ test('a physical count finds the items scanned and lists the one not found as mi
   await start.getByRole('button', { name: 'Start' }).click()
 
   const count = page.getByRole('dialog').filter({ hasText: 'Report on the Physical Count of PPE' })
-  await expect(count).toContainText('0 of 3 found')
+  // other specs add property to HO's operating fund, so the count covers however many items the office holds
+  await expect(count).toContainText(/0 of \d+ found/)
+  const total = Number((await count.textContent())!.match(/0 of (\d+) found/)![1])
+  expect(total).toBeGreaterThanOrEqual(3)
   const field = count.getByLabel('Scan item')
   for (const no of desktops) {
     await field.fill(no)
     await field.press('Enter')
     await expect(count.getByRole('table', { name: 'Count result' }).getByRole('row').filter({ hasText: no })).toContainText('found')
   }
-  await expect(count).toContainText('2 of 3 found')
+  await expect(count).toContainText(`2 of ${total} found`)
   await count.getByRole('button', { name: 'Submit for approval' }).click()
-  await expect(count).toContainText('1 missing')
+  await expect(count).toContainText(`${total - 2} missing`)
   await expect(count.getByRole('table', { name: 'Count result' }).getByRole('row').filter({ hasText: 'Projector' })).toContainText('missing')
   await page.keyboard.press('Escape')
   await signOut(page)

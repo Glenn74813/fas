@@ -46,6 +46,7 @@ MODULES = {
     "documents": ("Documents, attachments and templates", "doc", []),
     "audit": ("Audit trail", "aud", []),
     "operations": ("Operations: logs, security monitoring, recovery, retention", "ops", []),
+    "coaaudit": ("COA audit findings: AAPSI and COA notices", "coa", []),
     "shared": ("Shared platform services", None, []),
 }
 PLATFORM_SECTIONS = ["1", "27"]  # common functions and technical requirements, met by the platform modules together
@@ -64,7 +65,7 @@ ROUTES = {
     "validation-rules": "systemconfiguration", "numbering": "systemconfiguration", "document-templates": "documents",
     "imports": "imports", "workflow": "workflow", "delegations": "workflow", "tasks": "workflow",
     "integrations": "integration", "operations": "operations", "audit": "audit", "alerts": "notifications",
-    "notifications": "notifications", "": "shared", "profile": "shared",
+    "notifications": "notifications", "coa-findings": "coaaudit", "cash-exceptions": "cashmanagement", "property-losses": "fixedassets", "": "shared", "profile": "shared",
 }
 E2E = {
     "accessibility": "shared", "adhoc-reports": "financialreporting", "bank-reconciliation": "bankreconciliation",

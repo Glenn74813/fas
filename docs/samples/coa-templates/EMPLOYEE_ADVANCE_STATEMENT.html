@@ -1,0 +1,54 @@
+<!-- Sample template: account statement of an employee's overdue unliquidated cash advances (TOR 16.2(a); COA Circular
+     97-002), one employee a page with an acknowledgment slip. Format for PCSO to confirm under Document templates. -->
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #000; width: 190mm; margin: 0 auto; }
+  .f table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .f td, .f th { border: 1px solid #000; padding: 2px 5px; vertical-align: top; }
+  .f th { text-align: center; background: #f2f2f2; } .f .r { text-align: right; } .f .ce { text-align: center; }
+  .f .copy { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 4px; }
+  .f .title { font-size: 14px; font-weight: bold; text-align: center; margin: 6px 0; }
+  .f .tot td { font-weight: bold; background: #f2f2f2; }
+  .f .sig td { border: none; text-align: center; padding-top: 30px; font-size: 9px; }
+  .f .slip { margin-top: 12px; border-top: 1px dashed #000; padding-top: 4px; }
+  .f .note { font-size: 8px; color: #444; margin-top: 6px; }
+  .f .ph { border: 1px dashed #000; padding: 0 2px; font-size: 8px; }
+  .f .page + .page { page-break-before: always; margin-top: 12mm; }
+</style>
+<div class="f">
+  {{^hasStatements}}
+  <div style="text-align: center"><b>{{taxpayerName}}</b><br>{{taxpayerAddress}}<br>Accounting Department</div>
+  <div class="title">{{title}}</div>
+  <p class="ce">As of {{asOf}} · {{selection}}</p>
+  <p class="ce"><b>No employee has an overdue unliquidated cash advance.</b></p>
+  {{/hasStatements}}
+  {{#groups}}
+  <div class="page">
+    <span class="copy">{{copyLabel}}</span>
+    <div style="text-align: center"><b>{{taxpayerName}}</b><br>{{taxpayerAddress}}<br>Accounting Department</div>
+    <div class="title">{{title}}</div>
+    <table>
+      <tr><td style="width: 22%">Employee</td><td><b>{{employeeName}}</b> (No. {{employeeNo}})</td></tr>
+      <tr><td>Position · Office</td><td>{{position}} · {{office}}</td></tr>
+      <tr><td>Statement date</td><td><b>{{asOf}}</b></td></tr>
+    </table>
+    <p>Our records show that the cash advances below were not fully liquidated by the date they were due. Please submit the liquidation report
+      with its supporting documents, or refund the unliquidated balance, to the Accounting Department within five (5) working days of receipt.</p>
+    <table>
+      <tr><th style="width: 15%">Cash advance No.</th><th style="width: 11%">Granted</th><th style="width: 11%">Liquidate by</th><th>Amount</th><th>Liquidated</th><th>Refunded</th><th>Unliquidated</th><th style="width: 9%">Days overdue</th></tr>
+      {{#rows}}<tr><td>{{caNo}}</td><td>{{caDate}}</td><td>{{liquidationDue}}</td><td class="r">{{amount}}</td><td class="r">{{liquidated}}</td><td class="r">{{refunded}}</td><td class="r">{{unliquidated}}</td><td class="ce">{{daysOverdue}}</td></tr>{{/rows}}
+      <tr class="tot"><td colspan="6">Total unliquidated (oldest {{maxDaysOverdue}} days past due)</td><td class="r">{{totalUnliquidated}}</td><td></td></tr>
+    </table>
+    <p class="note">Cash advances are liquidated within the periods set by COA Circular No. 97-002 and PCSO's rules; an advance not liquidated on time may be
+      settled by deduction from the employee's salary and other benefits, and no further advance is granted until the earlier one is settled.
+      (COA Circular No. 97-002.)</p>
+    <table class="sig"><tr><td>______________________________<br>Chief Accountant</td><td>______________________________<br>Prepared by {{preparedBy}}, {{preparedOn}}</td></tr></table>
+    <div class="slip">
+      <b>ACKNOWLEDGMENT</b> — return to the Accounting Department
+      <table><tr><td style="width: 30%">Received by (employee)</td><td>{{employeeName}} (No. {{employeeNo}})</td></tr>
+        <tr><td>Unliquidated balance</td><td class="r"><b>{{totalUnliquidated}}</b></td></tr>
+        <tr><td>Signature and date received</td><td>&nbsp;</td></tr></table>
+    </div>
+    <div class="note">{{softwareName}} version {{softwareVersion}} · generated {{printedAt}} by {{printedBy}}. Format following the Government Accounting Manual.</div>
+  </div>
+  {{/groups}}
+</div>

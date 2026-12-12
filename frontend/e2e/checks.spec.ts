@@ -12,7 +12,7 @@ test('the check preparer pays two vouchers in one batch and the reports follow t
 
   // the cash requirement lists them before any check exists
   await page.goto('/checks?tab=reports')
-  await page.getByRole('combobox', { name: 'Report' }).click()
+  await page.getByRole('combobox', { name: 'Report', exact: true }).click()
   await page.getByRole('option', { name: 'Cash requirement' }).click()
   await expect(page.getByRole('table', { name: 'Cash requirement OPERATING' })).toContainText('Bond paper and toner (demo)')
 
@@ -28,15 +28,15 @@ test('the check preparer pays two vouchers in one batch and the reports follow t
   await dialog.getByRole('button', { name: 'Close' }).click()
 
   await page.goto('/checks?tab=reports')
-  await page.getByRole('combobox', { name: 'Report' }).click()
+  await page.getByRole('combobox', { name: 'Report', exact: true }).click()
   await page.getByRole('option', { name: 'Checks not yet available for release' }).click()
   const pending = page.getByRole('table', { name: 'Checks not yet available for release' })
   await expect(pending).toContainText('0001001')
   await expect(pending).toContainText('Both signatures')
 
-  await page.getByRole('combobox', { name: 'Report' }).click()
+  await page.getByRole('combobox', { name: 'Report', exact: true }).click()
   await page.getByRole('option', { name: 'Check Disbursement Record' }).click()
-  await page.getByRole('combobox', { name: 'Bank account' }).click()
+  await page.getByLabel('Bank account *').click()
   await page.getByRole('option', { name: /HO-OPR-01/ }).click()
   const record = page.getByRole('table', { name: 'Check disbursement record' })
   await expect(record).toContainText('0001002')

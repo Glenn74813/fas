@@ -131,6 +131,69 @@ class YearEndService {
         }
     }
 
+    /**
+     * TOR 5.1, 5.3: an adjustment posted to a year whose closing entries are already posted (a late or COA audit
+     * adjustment, in an adjustment period not yet hard-closed) is closed again at once: a supplementary closing entry in
+     * the same period brings its income and expense lines to the equity account, so the year's result and the balances
+     * carried into the next year stay right. Runs inside the posting transaction.
+     */
+    @org.springframework.context.event.EventListener
+    public void reclose(AdjustmentPeriodPosting e) {
+        var year = years.findById(e.fiscalYearId()).orElseThrow();
+        if (!year.isClosed()) {
+            return;
+        }
+        var posted = journals.findById(e.journalId()).orElseThrow();
+        record Net(long account, String fund, long unit, BigDecimal net) {
+        }
+        var nets = jdbc.sql("""
+                SELECT l.account_id, l.fund_code, l.org_unit_id, SUM(l.debit - l.credit)
+                FROM acct.journal_line l JOIN acct.account a ON a.id = l.account_id
+                WHERE l.journal_id = :j AND a.account_type IN ('INCOME', 'EXPENSE')
+                GROUP BY l.account_id, l.fund_code, l.org_unit_id HAVING SUM(l.debit - l.credit) <> 0
+                ORDER BY l.fund_code, l.org_unit_id, l.account_id
+                """).param("j", posted.getId()).query((rs, n) -> new Net(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getBigDecimal(4))).list();
+        if (nets.isEmpty()) {
+            return;
+        }
+        var equity = equityAccount(year);
+        var end = year.getEndDate();
+        var j = new Journal(Journal.Type.SYSTEM, "accounting", "FY" + year.getYearNo(), end, end, true,
+                "Supplementary closing of FY " + year.getYearNo() + " after " + posted.getJournalNo() + " to " + equity.account().getCode(),
+                posted.getPreparedBy(), clock.now(), "year-end:" + year.getYearNo() + ":" + posted.getJournalNo());
+        j.markEntryKind("CLOSING");
+        var lineNo = 1;
+        var offsets = new LinkedHashMap<String, BigDecimal>();
+        for (var b : nets) {
+            j.addLine(new JournalLine(lineNo++, b.account(), b.fund(), b.unit(), "Closing", b.net().signum() < 0 ? b.net().negate() : BigDecimal.ZERO,
+                    b.net().signum() > 0 ? b.net() : BigDecimal.ZERO, null, null));
+            offsets.merge(b.fund() + "|" + b.unit(), b.net(), BigDecimal::add);
+        }
+        for (Map.Entry<String, BigDecimal> o : offsets.entrySet()) {
+            if (o.getValue().signum() == 0) {
+                continue;
+            }
+            var key = o.getKey().split("\\|");
+            var net = o.getValue();
+            j.addLine(new JournalLine(lineNo++, equity.accountId(), key[0], Long.parseLong(key[1]), "Net effect of " + posted.getJournalNo(),
+                    net.signum() > 0 ? net : BigDecimal.ZERO, net.signum() < 0 ? net.negate() : BigDecimal.ZERO, null, null));
+        }
+        posting.validate(j);
+        journals.save(j);
+        posting.postJournal(j, posted.getApprovedBy());
+        posting.link("YEAR_END", "FY" + year.getYearNo(), "RECLOSE:" + posted.getJournalNo(), j.getId());
+        audit.record(AuditEntry.of("accounting", "period", "YEAR_RECLOSED").object("FiscalYear", year.getYearNo())
+                .severity(AuditEntry.Severity.HIGH).transactionRef(posted.getJournalNo()).after(j.getJournalNo()).build());
+    }
+
+    /** The approved equity account that receives the year's result. */
+    private ChartService.Resolved equityAccount(FiscalYear year) {
+        var code = config.effective(EQUITY_KEY, year.getEndDate()).map(ConfigLookup.Value::value).map(String::trim)
+                .orElseThrow(() -> new Errors.RuleViolation("EQUITY_ACCOUNT_NOT_CONFIGURED", "Approve " + EQUITY_KEY + " first"));
+        return chart.resolve(ChartService.normalizeCode(code), year.getEndDate()).orElseThrow(() ->
+                new Errors.RuleViolation("EQUITY_ACCOUNT_INVALID", "Account " + code + " does not exist on " + year.getEndDate()));
+    }
+
     /** Posts the closing journal; returns its ID, or null if the year has no income or expense. */
     private Long close(FiscalYear year, ChartService.Resolved equity, long preparer, Long approver) {
         record Balance(long account, String fund, long unit, BigDecimal net) {
@@ -153,6 +216,7 @@ class YearEndService {
         var j = new Journal(Journal.Type.SYSTEM, "accounting", "FY" + year.getYearNo(), end, end, true,
                 "Year-end closing of FY " + year.getYearNo() + " to " + equity.account().getCode(), preparer, clock.now(),
                 "year-end:" + year.getYearNo());
+        j.markEntryKind("CLOSING"); // TOR 2.1.1: the closing entry, apart from the adjusting entries of the year
         var lineNo = 1;
         var offsets = new LinkedHashMap<String, BigDecimal>(); // fund|unit -> net moved to equity
         for (var b : balances) {
@@ -175,4 +239,8 @@ class YearEndService {
         posting.link("YEAR_END", "FY" + year.getYearNo(), "CLOSE", j.getId());
         return j.getId();
     }
+}
+
+/** A journal posted to an adjustment period (TOR 5.3): if its year is already closed, it is closed again. */
+record AdjustmentPeriodPosting(long journalId, long fiscalYearId) {
 }

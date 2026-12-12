@@ -1094,6 +1094,10 @@ class Ris extends BaseEntity {
         return approvedBy;
     }
 
+    Instant getApprovedAt() {
+        return approvedAt;
+    }
+
     Long getIssuedBy() {
         return issuedBy;
     }

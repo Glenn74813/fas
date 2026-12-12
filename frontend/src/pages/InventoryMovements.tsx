@@ -25,8 +25,10 @@ import { api } from '../api/client'
 import type { Iar, InvItem, InvWarehouse, PhysicalCount, Ref, Returnable, StockDoc } from '../api/types'
 import { ErrorAlert, ReasonDialog, formatDate, formatDateTime, today, useAction } from '../app/components'
 import { PrintButton } from '../app/PrintDocument'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
   DRAFT: 'info', OPEN: 'info', PENDING: 'warning', APPROVED: 'success', REJECTED: 'error', CANCELLED: 'default',
@@ -126,16 +128,16 @@ function ItemLines({ lines, setLines, items, adjust }: { lines: ItemLine[]; setL
         {lines.map((l, i) => (
           <TableRow key={i}>
             <TableCell>
-              <TextField select size="small" label="Item" value={l.itemCode} onChange={(e) => set(i, { itemCode: e.target.value })} sx={{ minWidth: 260 }}>
+              <PickField size="small" label="Item" value={l.itemCode} onChange={(e) => set(i, { itemCode: e.target.value })} sx={{ minWidth: 260 }}>
                 {items.map((it) => <MenuItem key={it.id} value={it.itemCode}>{it.itemCode} · {it.name}</MenuItem>)}
-              </TextField>
+              </PickField>
             </TableCell>
             {adjust && (
               <TableCell>
-                <TextField select size="small" label="Change" value={l.direction} onChange={(e) => set(i, { direction: e.target.value as ItemLine['direction'] })} sx={{ minWidth: 150 }}>
+                <PickField size="small" label="Change" value={l.direction} onChange={(e) => set(i, { direction: e.target.value as ItemLine['direction'] })} sx={{ minWidth: 150 }}>
                   <MenuItem value="REMOVE">Remove (lost, damaged)</MenuItem>
                   <MenuItem value="ADD">Add (found, correction)</MenuItem>
-                </TextField>
+                </PickField>
               </TableCell>
             )}
             <TableCell><TextField size="small" label="Quantity" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal' } }} sx={{ width: 120 }} /></TableCell>
@@ -163,15 +165,15 @@ function TransferDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="From" value={h.fromWarehouseId} onChange={(e) => setH({ ...h, fromWarehouseId: e.target.value })} sx={{ minWidth: 200 }} required>
+          <PickField label="From" value={h.fromWarehouseId} onChange={(e) => setH({ ...h, fromWarehouseId: e.target.value })} sx={{ minWidth: 200 }} required>
             {m.warehouses.map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="To" value={h.toWarehouseId} onChange={(e) => setH({ ...h, toWarehouseId: e.target.value })} sx={{ minWidth: 200 }} required>
+          </PickField>
+          <PickField label="To" value={h.toWarehouseId} onChange={(e) => setH({ ...h, toWarehouseId: e.target.value })} sx={{ minWidth: 200 }} required>
             {m.warehouses.filter((w) => w.id !== h.fromWarehouseId).map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ minWidth: 150 }} required>
+          </PickField>
+          <PickField label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ minWidth: 150 }} required>
             {m.funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Date" value={h.date} onChange={(e) => setH({ ...h, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <TextField label="Purpose" value={h.reason} onChange={(e) => setH({ ...h, reason: e.target.value })} fullWidth required sx={{ my: 1 }} />
@@ -198,12 +200,12 @@ function AdjustmentDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} sx={{ minWidth: 220 }} required>
+          <PickField label="Warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} sx={{ minWidth: 220 }} required>
             {m.warehouses.map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ minWidth: 150 }} required>
+          </PickField>
+          <PickField label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ minWidth: 150 }} required>
             {m.funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Date" value={h.date} onChange={(e) => setH({ ...h, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <TextField label="Reason (e.g. damaged in storage, found during housekeeping)" value={h.reason} onChange={(e) => setH({ ...h, reason: e.target.value })} fullWidth required sx={{ my: 1 }} />
@@ -232,9 +234,9 @@ function ReturnDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={iars.error ?? returnable.error ?? save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Accepted delivery (IAR)" value={iarId} onChange={(e) => { setIarId(e.target.value); setQuantities({}) }} sx={{ minWidth: 320 }} required>
+          <PickField label="Accepted delivery (IAR)" value={iarId} onChange={(e) => { setIarId(e.target.value); setQuantities({}) }} sx={{ minWidth: 320 }} required>
             {(iars.data ?? []).map((i) => <MenuItem key={i.id} value={i.id}>{i.iarNo} · PO {i.poNo} · {i.supplierCode} · DR {i.drNo}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Date" value={h.date} onChange={(e) => setH({ ...h, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <TextField label="Reason (e.g. defective, wrong specification)" value={h.reason} onChange={(e) => setH({ ...h, reason: e.target.value })} fullWidth required sx={{ my: 1 }} />
@@ -264,12 +266,13 @@ function ReturnDialog({ onClose }: { onClose: () => void }) {
 }
 
 function DocView({ doc, onClose }: { doc: StockDoc; onClose: () => void }) {
+  const fundName = useFundNames()
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>{doc.type === 'TRANSFER' ? 'Transfer' : doc.type === 'ADJUSTMENT' ? 'Stock adjustment' : 'Purchase return'} {doc.docNo ?? '(draft)'}</DialogTitle>
       <DialogContent>
         <Stack direction="row" sx={{ gap: 1, mb: 2, flexWrap: 'wrap' }}>
-          <Chip color={STATUS_COLOR[doc.status] ?? 'default'} label={doc.status.toLowerCase()} /><Chip label={doc.fundCode} />
+          <Chip color={STATUS_COLOR[doc.status] ?? 'default'} label={doc.status.toLowerCase()} /><Chip label={fundName(doc.fundCode)} />
           <Chip label={doc.toWarehouseCode ? `${doc.warehouseCode} → ${doc.toWarehouseCode}` : doc.warehouseCode} /><Chip label={formatDate(doc.date)} />
           {doc.iarNo && <Chip label={`IAR ${doc.iarNo} · PO ${doc.poNo}`} />}{doc.supplierName && <Chip label={doc.supplierName} />}
         </Stack>
@@ -296,6 +299,7 @@ function DocView({ doc, onClose }: { doc: StockDoc; onClose: () => void }) {
 
 export function Counts() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const list = useQuery({ queryKey: ['counts'], queryFn: () => api<PhysicalCount[]>('/api/v1/inventory/counts') })
   const [opening, setOpening] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -313,7 +317,7 @@ export function Counts() {
           {(list.data ?? []).map((c) => (
             <TableRow key={c.id}>
               <TableCell sx={{ fontFamily: 'monospace' }}>{c.countNo ?? '—'}</TableCell><TableCell>{formatDate(c.countDate)}</TableCell><TableCell>{c.warehouseCode}</TableCell>
-              <TableCell>{c.fundCode}</TableCell><TableCell align="right">{peso(c.shortageValue)}</TableCell><TableCell align="right">{peso(c.overageValue)}</TableCell>
+              <TableCell>{fundName(c.fundCode)}</TableCell><TableCell align="right">{peso(c.shortageValue)}</TableCell><TableCell align="right">{peso(c.overageValue)}</TableCell>
               <TableCell sx={{ fontFamily: 'monospace' }}>{c.adjustmentNo ?? ''}</TableCell>
               <TableCell><Chip size="small" color={STATUS_COLOR[c.status] ?? 'default'} label={c.status.toLowerCase()} /></TableCell>
               <TableCell align="right"><Button size="small" onClick={() => setOpenId(c.id)}>{c.status === 'OPEN' && c.mine ? 'Count' : 'Open'}</Button></TableCell>
@@ -338,12 +342,12 @@ function OpenCountDialog({ onClose, onOpened }: { onClose: () => void; onOpened:
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} required>
+          <PickField label="Warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} required>
             {m.warehouses.map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} required>
+          </PickField>
+          <PickField label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} required>
             {m.funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Count date" value={h.countDate} onChange={(e) => setH({ ...h, countDate: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label="Remarks (count team, scope)" value={h.remarks} onChange={(e) => setH({ ...h, remarks: e.target.value })} />
         </Stack>
@@ -357,6 +361,7 @@ function OpenCountDialog({ onClose, onOpened }: { onClose: () => void; onOpened:
 }
 
 function CountSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const fundName = useFundNames()
   const m = useMasters()
   const count = useQuery({ queryKey: ['count', id], queryFn: () => api<PhysicalCount>(`/api/v1/inventory/counts/${id}`) })
   const keys = [['count', id], ['counts']]
@@ -374,7 +379,7 @@ function CountSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const missing = c ? uncountedItems(c.lines).filter((code) => !entries[code]?.countedQty) : []
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="lg">
-      <DialogTitle>Physical count {c?.countNo ?? ''} · {c?.warehouseCode} · {c?.fundCode}</DialogTitle>
+      <DialogTitle>Physical count {c?.countNo ?? ''} · {c?.warehouseCode} · {fundName(c?.fundCode)}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={count.error ?? record.error ?? submit.error} />
         {c && (
@@ -403,9 +408,9 @@ function CountSheet({ id, onClose }: { id: string; onClose: () => void }) {
             </Table>
             {editable && (
               <Stack direction="row" sx={{ gap: 2, mt: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-                <TextField select size="small" label="Found an item not on the sheet" value={extra} onChange={(e) => setExtra(e.target.value)} sx={{ minWidth: 280 }}>
+                <PickField size="small" label="Found an item not on the sheet" value={extra} onChange={(e) => setExtra(e.target.value)} sx={{ minWidth: 280 }}>
                   {m.items.filter((i) => !c.lines.some((l) => l.itemCode === i.itemCode)).map((i) => <MenuItem key={i.id} value={i.itemCode}>{i.itemCode} · {i.name}</MenuItem>)}
-                </TextField>
+                </PickField>
                 {extra && <TextField size="small" label="Counted" value={entry(extra).countedQty} onChange={(e) => setEntry(extra, { countedQty: e.target.value })} sx={{ width: 110 }} />}
                 {extra && <TextField size="small" label="Unit cost" value={entry(extra).unitCost} onChange={(e) => setEntry(extra, { unitCost: e.target.value })} sx={{ width: 130 }} />}
               </Stack>

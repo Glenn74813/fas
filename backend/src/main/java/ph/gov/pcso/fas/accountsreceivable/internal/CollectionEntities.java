@@ -151,6 +151,8 @@ class Employee extends BaseEntity {
     private Long payeeSupplierId;
     @Column(name = "status", nullable = false, length = 10)
     private String status = "ACTIVE";
+    @Column(name = "employment_type", nullable = false, length = 20)
+    private String employmentType = "PLANTILLA";
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
@@ -176,8 +178,9 @@ class Employee extends BaseEntity {
         return fasUserId;
     }
 
-    void update(String name, long orgUnitId, String position, String email, Long payeeSupplierId, boolean active, Instant now) {
+    void update(String name, long orgUnitId, String position, String email, Long payeeSupplierId, boolean active, String employmentType, Instant now) {
         this.name = name;
+        this.employmentType = employmentType;
         this.orgUnitId = orgUnitId;
         this.position = position;
         this.email = email;
@@ -192,6 +195,11 @@ class Employee extends BaseEntity {
 
     String getEmployeeNo() {
         return employeeNo;
+    }
+
+    /** PLANTILLA, CONTRACT_OF_SERVICE or JOB_ORDER. */
+    String getEmploymentType() {
+        return employmentType;
     }
 
     String getName() {

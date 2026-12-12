@@ -35,6 +35,7 @@ class ValidationRulesTest {
 
         public List<Field> fields() {
             return List.of(Field.text("fund", "Fund"), Field.text("particulars", "Particulars"), Field.date("docDate", "Document date"),
+                    Field.date("postDate", "Posting date"),
                     Field.amount("total", "Total"), Field.text("account", "Account").onLines(), Field.text("note", "Line note").onLines(),
                     Field.amount("amount", "Line amount").onLines());
         }
@@ -140,6 +141,68 @@ class ValidationRulesTest {
                 "Rule 6: a rule on the record cannot depend on a line field (Account)",
                 "Rule 7: the condition on Total needs amounts",
                 "Rule 8: unknown check SOMETIMES");
+    }
+
+    /** TOR 2.1.11, 2.1.12: prefixes, ranges (e.g. account codes) and comparisons between fields. */
+    @Test
+    @Tag("TOR-2.1.11")
+    @Tag("TOR-2.1.12")
+    void prefixesRangesAndFieldComparisons() {
+        var rules = List.of(
+                // expense lines (accounts starting with 5) need a note
+                rule("R1", "note", "REQUIRED", null, null, null, when("account", "STARTS_WITH", "5")),
+                // only the personnel services range 50101010 to 50104990 on the prize fund
+                rule("R2", "account", "BETWEEN", null, null, List.of("50101010", "50104990"), when("fund", "IS", "PRIZE")),
+                // the document date is on or before the posting date
+                new ValidationRules.Rule("R3", "Dates in order", "docDate", "AT_MOST_FIELD", null, null, null, null, null, "postDate"),
+                // a line cannot exceed the record's total
+                new ValidationRules.Rule("R4", "Line within total", "amount", "AT_MOST_FIELD", null, null, null, null, null, "total"),
+                // amounts within a range, only when the particulars start with "ACCR"
+                rule("R5", "total", "BETWEEN", null, null, List.of("1", "2999"), when("particulars", "STARTS_WITH", "accr")),
+                // a line's note differs from the particulars when the line amount is less than the total
+                new ValidationRules.Rule("R6", "Own note", "note", "NOT_SAME_AS_FIELD", null, null, null,
+                        new ValidationRules.Condition("amount", "LESS_THAN_FIELD", null, "total"), null, "particulars"),
+                rule("R7", "account", "STARTS_WITH", null, null, List.of("1", "5"), null));
+        var lines = List.<Map<String, Object>>of(
+                map("account", "50102020", "note", "Salaries", "amount", new BigDecimal("1000")),
+                map("account", "50201010", "note", "", "amount", new BigDecimal("2000")),
+                map("account", "1-01", "note", "Accrual of utilities", "amount", new BigDecimal("3000.01")),
+                map("account", "4010", "amount", BigDecimal.ONE));
+        assertThat(run(rules, map("fund", "PRIZE", "docDate", TODAY, "postDate", TODAY.minusDays(1), "total", new BigDecimal("3000"),
+                "particulars", "Accrual of utilities"), lines)).containsExactly(
+                "lines[1].note: Line 2: Line note is required",
+                "lines[1].account: Line 2: Account must be from 50101010 to 50104990",
+                "lines[2].account: Line 3: Account must be from 50101010 to 50104990",
+                "lines[3].account: Line 4: Account must be from 50101010 to 50104990",
+                "docDate: Document date cannot be after posting date",
+                "lines[2].amount: Line 3: Line amount cannot exceed total",
+                "total: Total must be from 1 to 2999",
+                "lines[3].account: Line 4: Account must start with 1, 5");
+        // dates in order and lines within the total; a blank other field leaves the comparison alone
+        assertThat(run(rules, map("fund", "OPERATING", "docDate", TODAY.minusDays(1), "postDate", TODAY, "total", new BigDecimal("5000"),
+                "particulars", "Supplies"), List.of(map("account", "50201010", "note", "Supplies", "amount", new BigDecimal("4000")))))
+                .containsExactly("lines[0].note: Line 1: Line note cannot be the same as particulars");
+        assertThat(run(rules, map("docDate", TODAY), List.of())).isEmpty();
+    }
+
+    @Test
+    void badRangesAndComparisonsAreRefused() {
+        var set = new ValidationRules.RuleSet(List.of(
+                rule("R1", "account", "BETWEEN", null, null, List.of("5999"), null),
+                rule("R2", "total", "BETWEEN", null, null, List.of("10", "1"), null),
+                new ValidationRules.Rule("R3", "x", "docDate", "AT_MOST_FIELD", null, null, null, null, null, "total"),
+                new ValidationRules.Rule("R4", "x", "total", "AT_LEAST_FIELD", null, null, null, null, null, "amount"),
+                new ValidationRules.Rule("R5", "x", "fund", "AT_MOST_FIELD", null, null, null, null, null, "particulars"),
+                rule("R6", "particulars", "REQUIRED", null, null, null, new ValidationRules.Condition("total", "MORE_THAN_FIELD", null, "nope")),
+                rule("R7", "total", "STARTS_WITH", null, null, List.of("1"), null)));
+        assertThat(ValidationRules.problems(TARGET, set)).containsExactly(
+                "Rule 1: a range needs a lowest and a highest value",
+                "Rule 2: the range of Total starts after it ends",
+                "Rule 3: Document date and Total are not the same kind of value",
+                "Rule 4: a rule on the record cannot depend on a line field (Line amount)",
+                "Rule 5: At most / on or before another field does not apply to Fund",
+                "Rule 6: the condition: name the field to compare Total with",
+                "Rule 7: Starts with does not apply to Total");
     }
 
     @Test

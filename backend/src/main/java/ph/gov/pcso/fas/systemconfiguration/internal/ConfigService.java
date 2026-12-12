@@ -18,7 +18,9 @@ import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
+import ph.gov.pcso.fas.systemconfiguration.AccountCodes;
 import ph.gov.pcso.fas.systemconfiguration.ConfigLookup;
+import ph.gov.pcso.fas.systemconfiguration.ConfigPlaceholders;
 import ph.gov.pcso.fas.systemconfiguration.ConfigValueValidator;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
 import ph.gov.pcso.fas.workflow.WorkflowEvents;
@@ -48,10 +50,19 @@ class ConfigService implements ConfigLookup {
     private final AuditTrail audit;
     private final ObjectMapper json;
     private final WorkflowApi workflow;
+    private final org.springframework.beans.factory.ObjectProvider<AccountCodes> accountCodes;
+    private List<ConfigPlaceholders> placeholders = List.of();
+
+    /** The modules' placeholders for settings PCSO has not decided (set after construction, so no module bean is needed to build this one). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlaceholders(List<ConfigPlaceholders> placeholders) {
+        this.placeholders = placeholders;
+    }
 
     ConfigService(ConfigKeyRepository keys, ConfigVersionRepository versions, List<ConfigValueValidator> validators,
             OrgDirectory orgs, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
-            ObjectMapper json, WorkflowApi workflow) {
+            ObjectMapper json, WorkflowApi workflow, org.springframework.beans.factory.ObjectProvider<AccountCodes> accountCodes) {
+        this.accountCodes = accountCodes;
         this.keys = keys;
         this.versions = versions;
         this.validators = validators;
@@ -64,10 +75,70 @@ class ConfigService implements ConfigLookup {
         this.workflow = workflow;
     }
 
-    record KeyView(String key, String description, String valueType, String scopeType) {
+    /**
+     * A part of a setting's value that holds account codes (TOR 1.10): {@code field} is the JSON property ("" for the
+     * whole value); {@code kind} is ACCOUNT, ACCOUNTS, SUMMARY_ACCOUNTS or PREFIXES.
+     */
+    record AccountField(String field, String kind) {
+    }
+
+    /**
+     * @param placeholder     a suggested value for a setting PCSO has not decided ({@link ConfigPlaceholders}); never in force by itself
+     * @param placeholderNote what PCSO has to confirm about it
+     * @param hasApproved     whether any value has been approved for the setting
+     */
+    record KeyView(String key, String description, String valueType, String scopeType, List<AccountField> accountFields, String placeholder,
+            String placeholderNote, boolean hasApproved, boolean placeholderInForce) {
         static KeyView of(ConfigKey k) {
-            return new KeyView(k.getKey(), k.getDescription(), k.getValueType().name(), k.getScopeType().name());
+            return new KeyView(k.getKey(), k.getDescription(), k.getValueType().name(), k.getScopeType().name(), ConfigService.accountFields(k), null, null,
+                    false, false);
         }
+    }
+
+    static List<AccountField> accountFields(ConfigKey k) {
+        if (k.getAccountFields() == null || k.getAccountFields().isBlank()) {
+            return List.of();
+        }
+        var out = new ArrayList<AccountField>();
+        for (var part : k.getAccountFields().split(";")) {
+            var i = part.indexOf('=');
+            if (i >= 0) {
+                out.add(new AccountField(part.substring(0, i).trim(), part.substring(i + 1).trim()));
+            }
+        }
+        return out;
+    }
+
+    /** TOR 1.9, 1.10: every account code a setting holds exists and is active (and is a detail account unless the setting takes summaries). */
+    private List<String> accountProblems(ConfigKey k, String value) {
+        var fields = accountFields(k);
+        var check = fields.isEmpty() ? null : accountCodes.getIfAvailable();
+        if (check == null) {
+            return List.of();
+        }
+        com.fasterxml.jackson.databind.JsonNode root;
+        try {
+            root = value.trim().startsWith("[") || value.trim().startsWith("{") ? json.readTree(value) : json.getNodeFactory().textNode(value.trim());
+        } catch (Exception e) {
+            return List.of(); // reported as not valid JSON
+        }
+        var problems = new ArrayList<String>();
+        for (var f : fields) {
+            if (f.kind().equals("PREFIXES")) {
+                continue; // prefixes group the chart; they need not be accounts themselves
+            }
+            var node = f.field().isEmpty() ? root : root.path(f.field());
+            var codes = new ArrayList<String>();
+            if (node.isArray()) {
+                node.forEach(n -> codes.add(n.asText()));
+            } else if (node.isTextual()) {
+                codes.add(node.asText());
+            }
+            for (var code : codes) {
+                check.problem(code, f.kind().equals("SUMMARY_ACCOUNTS"), clock.today()).ifPresent(problems::add);
+            }
+        }
+        return problems;
     }
 
     record VersionView(UUID id, String key, String scopeRef, String value, LocalDate effectiveFrom,
@@ -92,6 +163,12 @@ class ConfigService implements ConfigLookup {
     /** For modules that own a key family (e.g. numbering formats); the caller has already checked permissions. */
     @Transactional
     KeyView defineInternal(String key, String description, ConfigKey.ValueType type, ConfigKey.ScopeType scope) {
+        return defineInternal(key, description, type, scope, currentUser.requireId());
+    }
+
+    /** As above, recording who defined it; {@code null} when the system defines it (e.g. a series created on first use). */
+    @Transactional
+    KeyView defineInternal(String key, String description, ConfigKey.ValueType type, ConfigKey.ScopeType scope, Long createdBy) {
         if (key == null || !KEY.matcher(key).matches() || key.length() > 150) {
             throw new Errors.RuleViolation("INVALID_KEY", "Keys are dotted lower-case names, e.g. tax.ewt.rate");
         }
@@ -101,7 +178,7 @@ class ConfigService implements ConfigLookup {
         if (description == null || description.isBlank()) {
             throw new Errors.RuleViolation("DESCRIPTION_REQUIRED", "Describe what the setting controls");
         }
-        var k = keys.save(new ConfigKey(key, description.trim(), type, scope, clock.now(), currentUser.requireId()));
+        var k = keys.save(new ConfigKey(key, description.trim(), type, scope, clock.now(), createdBy));
         audit.record(AuditEntry.of("systemconfiguration", "keys", "CONFIG_KEY_DEFINED").object("ConfigKey", key)
                 .after(KeyView.of(k)).build());
         return KeyView.of(k);
@@ -114,7 +191,21 @@ class ConfigService implements ConfigLookup {
     @Transactional(readOnly = true)
     public List<KeyView> keys() {
         access.require(READ);
-        return keys.findAllByOrderByKeyAsc().stream().map(KeyView::of).toList();
+        var suggested = new java.util.HashMap<String, ConfigPlaceholders.Placeholder>();
+        var inForce = new java.util.HashSet<String>();
+        placeholders.forEach(p -> {
+            suggested.putAll(p.placeholders());
+            if (p.inForceUntilApproved()) {
+                inForce.addAll(p.placeholders().keySet());
+            }
+        });
+        var approved = new java.util.HashSet<>(versions.findByStatusOrderByProposedAtAsc(ConfigVersion.Status.APPROVED).stream().map(ConfigVersion::getKey).toList());
+        return keys.findAllByOrderByKeyAsc().stream().map(k -> {
+            var p = suggested.get(k.getKey());
+            return new KeyView(k.getKey(), k.getDescription(), k.getValueType().name(), k.getScopeType().name(), ConfigService.accountFields(k),
+                    p == null ? null : p.value(), p == null ? null : p.note(), approved.contains(k.getKey()),
+                    p != null && inForce.contains(k.getKey()) && !approved.contains(k.getKey()));
+        }).toList();
     }
 
     // --- versions ---
@@ -227,8 +318,36 @@ class ConfigService implements ConfigLookup {
         if (matches.size() > 1) {
             throw new IllegalStateException("Overlapping approved versions for " + key + " on " + date);
         }
-        return matches.stream().findFirst()
+        var approved = matches.stream().findFirst()
                 .map(v -> new Value(v.getKey(), v.getScopeRef(), v.getValue(), v.getEffectiveFrom(), v.getPublicId()));
+        if (approved.isPresent()) {
+            return approved;
+        }
+        // nothing approved: a placeholder in force applies (no version ID), so the feature works until PCSO's value is approved
+        return inForce(key).map(p -> new Value(key, scopeRef == null ? "" : scopeRef, p.value(), PLACEHOLDER_FROM, null));
+    }
+
+    /** The effectivity a placeholder in force is reported with: it has applied for as long as nothing was approved. */
+    public static final LocalDate PLACEHOLDER_FROM = LocalDate.of(2000, 1, 1);
+
+    private java.util.Optional<ConfigPlaceholders.Placeholder> inForce(String key) {
+        for (var p : placeholders) {
+            if (p.inForceUntilApproved()) {
+                var v = p.placeholders().get(key);
+                if (v != null) {
+                    return java.util.Optional.of(v);
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<Approved> approvedHistory(String key, String scopeRef) {
+        return versions.findByKeyAndScopeRefAndStatusOrderByEffectiveFromAsc(key, scopeRef == null ? "" : scopeRef, ConfigVersion.Status.APPROVED)
+                .stream().map(v -> new Approved(v.getValue(), v.getEffectiveFrom(), v.getEffectiveTo(), v.getPublicId(), v.getProposedBy(),
+                        v.getProposalReason(), v.getDecidedBy(), v.getDecidedAt())).toList();
     }
 
     private void validateScope(ConfigKey k, String scope, LocalDate date) {
@@ -257,6 +376,14 @@ class ConfigService implements ConfigLookup {
         }
     }
 
+    /** Increment 161: the problems the setting's checks find in a value, without proposing it (the form editor's "Check"). */
+    @Transactional(readOnly = true)
+    List<String> check(String key, String value) {
+        access.require(READ);
+        var k = keys.findById(key).orElseThrow(() -> new Errors.NotFound("Configuration key " + key));
+        return validateValue(k, value);
+    }
+
     List<String> validateValue(ConfigKey k, String value) {
         var problems = new ArrayList<String>();
         if (value == null || value.isBlank()) {
@@ -279,9 +406,12 @@ class ConfigService implements ConfigLookup {
         } catch (Exception ex) {
             problems.add("Not a valid " + k.getValueType().name().toLowerCase() + " value");
         }
+        if (problems.isEmpty()) {
+            problems.addAll(accountProblems(k, value));
+        }
         for (var validator : validators) {
             if (validator.supports(k.getKey())) {
-                problems.addAll(validator.validate(k.getKey(), value));
+                validator.validate(k.getKey(), value).stream().filter(p -> !problems.contains(p)).forEach(problems::add);
             }
         }
         return problems;

@@ -8,6 +8,7 @@ import { ACCOUNTS, AccountField } from '../app/AccountField'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 import { sided } from './LedgerPage'
+import { PickField } from '../app/PickField'
 
 interface Reconciliation {
   asOf: string; dueFromBranches: string; dueToHeadOffice: string; difference: number
@@ -35,15 +36,15 @@ export function InterBranchView() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Report" value={view} onChange={(e) => setView(e.target.value)} sx={{ minWidth: 300 }}>
+        <PickField size="small" label="Report" value={view} onChange={(e) => setView(e.target.value)} sx={{ minWidth: 300 }}>
           <MenuItem value="reconciliation">Reciprocal accounts reconciliation</MenuItem>
           <MenuItem value="consolidated">Consolidated trial balance</MenuItem>
-        </TextField>
+        </PickField>
         <TextField type="date" size="small" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 150 }}>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 150 }}>
           <MenuItem value="">All</MenuItem>
           {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         <Button onClick={() => window.print()}>Print</Button>
         {can('acct:interbranch:post') && <Button variant="contained" onClick={() => setPosting(true)}>Inter-branch entry</Button>}
       </Stack>
@@ -114,15 +115,15 @@ function EntryDialog({ onClose }: { onClose: () => void }) {
         <Stack sx={{ gap: 2, mt: 1 }}>
           <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
             <TextField type="date" label="Date" value={f.date} onChange={set('date')} slotProps={{ inputLabel: { shrink: true } }} />
-            <TextField select label="Fund" value={f.fundCode} onChange={set('fundCode')} sx={{ minWidth: 150 }}>{(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}</TextField>
-            <TextField select label="Direction" value={f.direction} onChange={set('direction')} sx={{ minWidth: 240 }}>
-              <MenuItem value="HO_TO_BRANCH">Head office to branch</MenuItem><MenuItem value="BRANCH_TO_HO">Branch to head office</MenuItem></TextField>
+            <PickField label="Fund" value={f.fundCode} onChange={set('fundCode')} sx={{ minWidth: 150 }}>{(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}</PickField>
+            <PickField label="Direction" value={f.direction} onChange={set('direction')} sx={{ minWidth: 240 }}>
+              <MenuItem value="HO_TO_BRANCH">Head office to branch</MenuItem><MenuItem value="BRANCH_TO_HO">Branch to head office</MenuItem></PickField>
             <TextField label="Amount" value={f.amount} onChange={set('amount')} sx={{ width: 140, minWidth: 140 }} />
           </Stack>
           <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-            <TextField select label="Head-office unit" value={f.headOfficeUnitId} onChange={set('headOfficeUnitId')} sx={{ minWidth: 200 }}>{(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}</TextField>
+            <PickField label="Head-office unit" value={f.headOfficeUnitId} onChange={set('headOfficeUnitId')} sx={{ minWidth: 200 }}>{(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}</PickField>
             <AccountField label="Head-office account" value={f.headOfficeAccount} onChange={(code) => setF({ ...f, headOfficeAccount: code })} rule={ACCOUNTS.entry} size="medium" width={280} asOf={f.date} />
-            <TextField select label="Branch unit" value={f.branchUnitId} onChange={set('branchUnitId')} sx={{ minWidth: 200 }}>{(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}</TextField>
+            <PickField label="Branch unit" value={f.branchUnitId} onChange={set('branchUnitId')} sx={{ minWidth: 200 }}>{(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}</PickField>
             <AccountField label="Branch account" value={f.branchAccount} onChange={(code) => setF({ ...f, branchAccount: code })} rule={ACCOUNTS.entry} size="medium" width={280} asOf={f.date} />
           </Stack>
           <TextField label="Description" value={f.description} onChange={set('description')} />

@@ -27,7 +27,8 @@ class JournalDocuments implements DocumentDataSource {
     @Override
     public List<DocumentType> documentTypes() {
         return List.of(new DocumentType(JEV, "Journal Entry Voucher", "the journal's ID", List.of("jevNo", "date", "fundCluster", "particulars",
-                "status", "isCollection", "isCheckDisbursement", "isCashDisbursement", "isOthers", "preparedBy", "approvedBy", "totalDebit",
+                "status", "isCollection", "isCheckDisbursement", "isCashDisbursement", "isOthers", "preparedBy", "approvedBy", "approvedOn", "documentPreparedBy",
+                "documentPreparedOn", "documentApprovedBy", "documentApprovedOn", "totalDebit",
                 "totalCredit", "lines[responsibilityCenter, accountTitle, accountCode, postRef, debit, credit, particulars]", "copyLabel", "printedBy",
                 "printedAt")));
     }
@@ -42,21 +43,40 @@ class JournalDocuments implements DocumentDataSource {
         }
         var j = journals.get(id);
         var m = new HashMap<String, Object>();
-        m.put("jevNo", j.journalNo() == null ? "(not yet numbered — " + j.status().toLowerCase().replace('_', ' ') + ")" : j.journalNo());
+        m.put("jevNo", j.journalNo() == null ? JournalEntryDetails.draftRef(j.id()) + " (numbered when posted)" : j.journalNo());
+        // TOR 4.9: a journal not yet approved and posted prints as a watermarked draft copy
+        switch (j.status()) {
+            case "DRAFT" -> m.put(ph.gov.pcso.fas.documents.DocumentDataSource.NOT_FINAL, "DRAFT — NOT APPROVED");
+            case "PENDING_APPROVAL" -> m.put(ph.gov.pcso.fas.documents.DocumentDataSource.NOT_FINAL, "PENDING APPROVAL — NOT POSTED");
+            case "REJECTED" -> m.put(ph.gov.pcso.fas.documents.DocumentDataSource.NOT_FINAL, "REJECTED — NOT VALID");
+            case "CANCELLED" -> m.put(ph.gov.pcso.fas.documents.DocumentDataSource.NOT_FINAL, "CANCELLED — NOT VALID");
+            default -> { }
+        }
         m.put("date", DocumentFormat.date(j.postingDate()));
         m.put("documentDate", DocumentFormat.date(j.documentDate()));
         m.put("fundCluster", String.join(", ", new TreeSet<>(j.lines().stream().map(JournalService.LineView::fundCode).toList())));
         m.put("particulars", j.description());
         m.put("status", j.status());
-        var source = j.sourceModule() == null ? "" : j.sourceModule();
-        m.put("isCollection", source.equals("cashmanagement") && j.sources().stream().anyMatch(s -> s.sourceType().contains("RECEIPT") || s.sourceType().contains("COLLECTION")));
-        m.put("isCheckDisbursement", source.equals("checkmanagement") || j.sources().stream().anyMatch(s -> s.sourceType().contains("CHECK")));
-        m.put("isCashDisbursement", j.sources().stream().anyMatch(s -> s.sourceType().contains("CASH_DISBURSEMENT") || s.sourceType().contains("PETTY")));
-        m.put("isOthers", !(Boolean) m.get("isCollection") && !(Boolean) m.get("isCheckDisbursement") && !(Boolean) m.get("isCashDisbursement"));
-        m.put("preparedBy", j.preparedBy() == null ? "System (from the source document)" : j.preparedBy());
+        // the box the JEV ticks is the book the journal goes to (CashJournals; GAM Vol. II Appendices 1-4)
+        var book = CashJournals.classify(j.type(), j.sourceModule(), j.sources().stream().map(JournalService.SourceLink::sourceType).toList(),
+                j.lines().stream().map(l -> new CashJournals.Line(l.accountCode(), l.debit(), l.credit())).toList());
+        m.put("isCollection", book == CashJournals.Book.CASH_RECEIPTS);
+        m.put("isCheckDisbursement", book == CashJournals.Book.CHECK_DISBURSEMENTS);
+        m.put("isCashDisbursement", book == CashJournals.Book.CASH_DISBURSEMENTS);
+        m.put("isOthers", book == CashJournals.Book.GENERAL);
+        m.put("preparedBy", j.sourcePreparedBy() != null ? j.sourcePreparedBy() : j.preparedBy() == null ? "System (from the source document)" : j.preparedBy());
         if (j.approvedBy() != null) {
             m.put("approvedBy", j.approvedBy());
+            m.put("approvedOn", j.approvedAt() == null ? "" : DocumentFormat.dateTime(j.approvedAt()));
+        } else if (j.sourceApprovedBy() != null) {
+            // posted from a module: the approval is the source document's (TOR 1.7)
+            m.put("approvedBy", j.sourceApprovedBy());
+            m.put("approvedOn", j.sourceApprovedAt() == null ? "" : DocumentFormat.dateTime(j.sourceApprovedAt()));
         }
+        m.put("documentPreparedBy", j.sourcePreparedBy() == null ? "" : j.sourcePreparedBy());
+        m.put("documentPreparedOn", j.sourcePreparedAt() == null ? "" : DocumentFormat.dateTime(j.sourcePreparedAt()));
+        m.put("documentApprovedBy", j.sourceApprovedBy() == null ? "" : j.sourceApprovedBy());
+        m.put("documentApprovedOn", j.sourceApprovedAt() == null ? "" : DocumentFormat.dateTime(j.sourceApprovedAt()));
         ReportDocuments.trail(m, List.of(JournalService.WORKFLOW, JournalService.REVERSAL_WORKFLOW), id, j.journalNo());
         m.put("totalDebit", DocumentFormat.amount(j.totalDebit()));
         m.put("totalCredit", DocumentFormat.amount(j.totalCredit()));
@@ -96,6 +116,11 @@ class JournalDocuments implements DocumentDataSource {
         m.put("isOthers", false);
         m.put("preparedBy", "Sample Preparer");
         m.put("approvedBy", "Sample Chief Accountant");
+        m.put("approvedOn", "10/26/2026 4:55 PM");
+        m.put("documentPreparedBy", "Sample Preparer");
+        m.put("documentPreparedOn", "10/26/2026 9:10 AM");
+        m.put("documentApprovedBy", "Sample Chief Accountant");
+        m.put("documentApprovedOn", "10/26/2026 4:55 PM");
         m.put("totalDebit", "18,500.50");
         m.put("totalCredit", "18,500.50");
         m.put("lines", List.of(

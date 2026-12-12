@@ -75,9 +75,18 @@ class ForeignCurrencyIT extends SqlServerIntegrationTest {
         var gain = acct.account(controller, "4FG" + sfx, "INCOME", null, true, false, null);
         var loss = acct.account(controller, "5FL" + sfx, "EXPENSE", null, true, false, null);
 
-        // currencies: maintained by the accountant, not by an AP clerk
+        // currencies: maintained by the accountant, not by an AP clerk, and added only once someone else approves (TOR 2.1.14)
         var added = Actors.as(accountant, () -> rates.addCurrency(new ExchangeRateService.CurrencyInput(cur.toLowerCase(), "Test dollar", 2)));
-        assertThat(added.code()).isEqualTo(cur);
+        assertThat(added.currency()).isEqualTo(cur);
+        assertThat(added.status()).isEqualTo("PENDING");
+        assertThat(rates.currency(cur)).isEmpty();
+        assertThatThrownBy(() -> Actors.as(accountant, () -> rates.addCurrency(new ExchangeRateService.CurrencyInput(cur, "Again", 2))))
+                .isInstanceOf(Errors.Conflict.class);
+        assertThatThrownBy(() -> new WorkflowFixtures(ctx).approve(ExchangeRateService.CURRENCY_WORKFLOW, added.id(), accountant))
+                .isInstanceOf(DomainException.class);
+        new WorkflowFixtures(ctx).approve(ExchangeRateService.CURRENCY_WORKFLOW, added.id(), chief);
+        assertThat(rates.currency(cur)).hasValueSatisfying(c -> assertThat(c.active()).isTrue());
+        assertThat(Actors.as(accountant, () -> rates.change(added.id())).status()).isEqualTo("APPLIED");
         assertThatThrownBy(() -> Actors.as(accountant, () -> rates.addCurrency(new ExchangeRateService.CurrencyInput(cur, "Again", 2))))
                 .isInstanceOf(Errors.Conflict.class);
         assertThatThrownBy(() -> Actors.as(clerk, () -> rates.addCurrency(new ExchangeRateService.CurrencyInput("QQZ", "x", 2))))
@@ -151,18 +160,25 @@ class ForeignCurrencyIT extends SqlServerIntegrationTest {
             assertThat(b.revaluedPhp()).isEqualByComparingTo("57000.00");
             assertThat(b.difference()).isEqualByComparingTo("900.00");
         });
-        assertThatThrownBy(() -> Actors.as(chief, () -> revaluation.revalue(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null))))
+        assertThatThrownBy(() -> Actors.as(chief, () -> revaluation.prepare(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null))))
                 .isInstanceOf(Errors.RuleViolation.class);
         acct.rule(chief, controller, FxRevaluationService.EVENT, FxRevaluationService.GAIN, "OPERATING", cur, gain);
         acct.rule(chief, controller, FxRevaluationService.EVENT, FxRevaluationService.LOSS, "OPERATING", cur, loss);
-        assertThatThrownBy(() -> Actors.as(accountant, () -> revaluation.revalue(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null))))
+        assertThatThrownBy(() -> Actors.as(accountant, () -> revaluation.prepare(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null))))
                 .isInstanceOf(Errors.Forbidden.class);
-        var march = Actors.as(chief, () -> revaluation.revalue(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null)));
+        // prepared, it waits for someone else's approval and posts nothing until then (TOR 2.1.14, 2.1.16)
+        var prepared = Actors.as(chief, () -> revaluation.prepare(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null)));
+        assertThat(prepared.status()).isEqualTo("PENDING");
+        assertThat(net(bank)).isEqualByComparingTo("56100.00");
+        assertThatThrownBy(() -> wf.approve(FxRevaluationService.WORKFLOW, prepared.id(), chief)).isInstanceOf(DomainException.class);
+        wf.approve(FxRevaluationService.WORKFLOW, prepared.id(), controller);
+        var march = Actors.as(chief, () -> revaluation.run(prepared.id()));
+        assertThat(march.status()).isEqualTo("POSTED");
         assertThat(net(bank)).isEqualByComparingTo("57000.00");
         assertThat(net(gain)).isEqualByComparingTo("-900.00");
         assertThat(Actors.as(accountant, () -> revaluation.balances(mar31, "OPERATING")).rows()).filteredOn(b -> b.accountCode().equals(bank))
                 .singleElement().satisfies(b -> assertThat(b.difference()).isEqualByComparingTo("0.00"));
-        assertThatThrownBy(() -> Actors.as(chief, () -> revaluation.revalue(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null))))
+        assertThatThrownBy(() -> Actors.as(chief, () -> revaluation.prepare(new FxRevaluationService.RevaluationInput(mar31, "OPERATING", null))))
                 .isInstanceOf(Errors.RuleViolation.class).hasMessageContaining("already");
         assertThat(Actors.as(accountant, () -> revaluation.runs())).anySatisfy(x -> assertThat(x.journalNo()).isEqualTo(march.journalNo()));
 
@@ -170,7 +186,7 @@ class ForeignCurrencyIT extends SqlServerIntegrationTest {
         var apr30 = LocalDate.of(YEAR, 4, 30);
         var r30 = Actors.as(accountant, () -> rates.propose(new ExchangeRateService.RateInput(cur, apr30, new BigDecimal("55.50"), "Closing rate")));
         wf.approve(ExchangeRateService.WORKFLOW, r30.id(), chief);
-        var april = Actors.as(chief, () -> revaluation.revalue(new FxRevaluationService.RevaluationInput(apr30, "OPERATING", "April revaluation")));
+        var april = acct.revaluation(chief, controller, apr30, "OPERATING", "April revaluation");
         assertThat(april.netLoss()).isGreaterThanOrEqualTo(new BigDecimal("1500.00"));
         assertThat(net(bank)).isEqualByComparingTo("55500.00");
         assertThat(net(loss)).isEqualByComparingTo("1500.00");
@@ -190,7 +206,10 @@ class ForeignCurrencyIT extends SqlServerIntegrationTest {
             assertThat(b.carryingPhp()).isEqualByComparingTo("-600.00");
             assertThat(b.difference()).isEqualByComparingTo("600.00");
         });
-        assertThatThrownBy(() -> Actors.as(clerk, () -> revaluation.balances(mar31, null))).isInstanceOf(Errors.Forbidden.class);
+        // AP clerks see rates and balances since increment 70 (the peso equivalent on their vouchers); a budget officer does not
+        var budget = fx.user("Budget Officer");
+        fx.activeGrant(budget, "BUDGET_OFFICER");
+        assertThatThrownBy(() -> Actors.as(budget, () -> revaluation.balances(mar31, null))).isInstanceOf(Errors.Forbidden.class);
     }
 
     private BigDecimal net(String account) {

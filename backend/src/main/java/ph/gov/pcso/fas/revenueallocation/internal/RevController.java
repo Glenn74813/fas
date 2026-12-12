@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 
 @RestController
 @RequestMapping("/api/v1/revenue")
@@ -59,8 +60,10 @@ class RevController {
     @GetMapping("/allocation")
     public SalesService.AllocationReport allocation(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String level, @RequestParam(required = false) String salesType) {
-        return sales.allocation(from, to, level, salesType);
+            @RequestParam(required = false) String level, @RequestParam(required = false) String salesType,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf,
+            @RequestParam(required = false) String period) {
+        return sales.allocation(from, to, level, salesType, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf), period);
     }
 
     @GetMapping("/advance-sales")

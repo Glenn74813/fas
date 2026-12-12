@@ -19,7 +19,8 @@ person and approved by another; none has a built-in value:
 | `bir.acknowledgment-certificate` | The Acknowledgment Certificate number, once issued |
 | `bir.acknowledgment-date` | The date the AC was issued |
 | `bir.invoice-series` | The invoice series range the AC covers |
-| `bill.seller` | Seller details on e-invoices |
+| `bill.seller` | Seller details on e-invoices, with the Permit to Issue electronic invoices (`ptiNumber`, RMC 98-2026) |
+| `bill.cashier-tax-codes` | Which natures of collection on cashier receipts carry VAT (the rest are VAT-exempt) |
 | `ap.input-vat-rate` | VAT rate for the input VAT shown in the Purchase Journal |
 | `ap.withholding-taxes` | The withholding tax table, with the section of each code (EXPANDED, BUSINESS or FINAL) |
 | `ap.withholding-agent` | PCSO as withholding agent on Forms 2306 and 2307 |
@@ -31,7 +32,7 @@ person and approved by another; none has a built-in value:
 | **1** System-generated invoices with the seller's name, address and TIN, a serial number of at least six digits, date, buyer's name, address and TIN, quantity, description, unit price, amount, VAT, and VATable, exempt and zero-rated sales | Yes | Billing › E-invoices / e-receipts › **Print (BIR format)** prints document type `BIR_INVOICE`. Numbers come from the approved series `E_INVOICE` and `E_RECEIPT`; the demo format is `EI-{FUND}-{YYYY}-{SEQ:6}`, and the number of digits is set in the series format. The seller comes from `bill.seller`. Lines with no tax code print as VAT-exempt, lines at a zero rate as zero-rated, and the rest as VATable. |
 | 1.n "EXEMPT" on a wholly exempt taxpayer's invoice | N/A | PCSO is VAT-registered (to confirm); the template can carry the word if needed. |
 | 1.o Senior citizen and PWD details | N/A | No sales to individuals with SC/PWD discounts go through billing. |
-| 1.p AC number and date, series range, "valid for five years" on principal invoices, "not valid for claim of input tax" on supplementary ones | Yes | Footer of `BIR_INVOICE`, from `bir.acknowledgment-certificate`, `bir.acknowledgment-date` and `bir.invoice-series`. Credit and debit notes (`BILL_ADJUSTMENT_NOTE`) carry "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX". |
+| 1.p AC number and date, series range, "valid for five years" on principal invoices, "not valid for claim of input tax" on supplementary ones | Yes | Footer of `BIR_INVOICE`, from `bir.acknowledgment-certificate`, `bir.acknowledgment-date` and `bir.invoice-series`. E-invoices and cashier receipts carry "valid for five years". E-receipts (acknowledgment receipts, supplementary under RR 7-2024) and credit and debit notes (`BILL_ADJUSTMENT_NOTE`) carry "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX" instead, on the print and on the online copy. |
 | 1.q "REPRINT" on later printouts | Yes | Every print is logged. The first is marked ORIGINAL and later ones "REPRINT — COPY n", on the paper itself (`doc.print_log`). |
 | 2 Invoices in duplicate | Yes | The original prints for the buyer; the duplicate is a reprint, so it is marked as one. The e-document is kept in the system. |
 | 3.a General Journal: date, reference, explanation, account title or code, debit, credit | Yes | Accounting › Ledgers › General journal › **Print a book of accounts (BIR)** › General Journal (`BOOK_GENERAL_JOURNAL`). |
@@ -41,7 +42,8 @@ person and approved by another; none has a built-in value:
 | 3.e Inventory Book: date, product, description, unit, price per unit, amount | Yes | `BOOK_INVENTORY`, also on Inventory › Reports: stock on hand per item at weighted-average or FIFO cost. |
 | 4 Printouts and electronic copies show the taxpayer's name, address and TIN, the software name and version, who generated them, and when | Yes | Every printout and CSV carries `bir.taxpayer-name`, `bir.registered-address`, `bir.tin`, "PCSO Financial Accounting System (FAS)" with the build version (from `build-info`), the user who printed it and the date and time. |
 | 5 Books and reports saved as .csv or .dat (RR 16-2006) | Yes | **Save as CSV** in every print preview (`POST /api/v1/documents/export`). The file has the BIR header, then one row per line in the book's columns. Each export is in the audit trail. |
-| 6 Sales data sent to the BIR in the BIR's format | Waiting on the BIR | The EIS queue is built (Billing › BIR EIS queue), but the BIR has not issued the EIS specifications and credentials. A simulator stands in until then. |
+| 6 Sales data sent to the BIR in the BIR's format | Yes, once certified | Every e-bill, e-invoice, e-receipt and cashier receipt is written in the BIR's EIS JSON format 2.1, signed (JWS RS256), encrypted and sent through the BIR's EIS API (Billing › BIR EIS queue, **BIR format**). It needs PCSO's EIS certificate number, application keys and key pair, which the BIR issues on EIS certification; until then a simulator stands in. See [bir-eis.md](bir-eis.md). |
+| RMC 98-2026 e-invoice: transmitted to the buyer electronically | Yes | Each document has a private online copy that needs no sign-in, e-mailed to the buyer when issued and printed on the invoice as a QR code. The copy gives the data in the BIR's JSON format. See [bir-eis.md](bir-eis.md). |
 | 7 Database backup kept for ten years (RR 17-2013) | Yes | Backup and restore-test scripts (`backend/deploy/sql/backup`, `docs/ops/backup-and-recovery.md`). The retention period is at least ten years, with legal holds; the FAS deletes nothing. |
 | 8 Audit trail that can be printed | Yes | Audit log › **Print the audit trail**, or Ledgers › Print a book of accounts › Audit trail (`AUDIT_TRAIL`): every event in a period, with user, action, record and reason. The trail is append-only and hash-chained (**Verify integrity**). |
 | 9 BIR Forms 2306, 2307 and 2316 | 2306 and 2307 yes; 2316 N/A | Payables › BIR 2307 › **Form**: 2307 for creditable tax, 2306 for final tax (table codes with section FINAL). Each prints on the BIR's own form, January 2018 (ENCS) (`docs/bir-forms`), with the figures in its boxes. They are printed and given to the payees. Form 2316 (compensation) is the payroll system's. |
@@ -75,6 +77,7 @@ person and approved by another; none has a built-in value:
 | Sworn statement (Annex A-1 or A-2) | PCSO, with the supplier if joint |
 | System description (Annex A-3): name and version, modules, flow of transactions | [Technical manual](../manuals/technical-manual.md); [UML](uml/README.md), including the approval flows; [release notes](../manuals/release-notes.md) for the version |
 | Annex B | This matrix, transcribed onto the BIR's form and signed |
-| Sample printouts | Print each book from Ledgers › Print a book of accounts, a BIR-format invoice, a credit note, Forms 2306 and 2307, and the audit trail |
+| Sample printouts | Print each book from Ledgers › Print a book of accounts, a BIR-format invoice, a cashier receipt in BIR format (Cash › Cashier › **Print**), a credit note, Forms 2306 and 2307, and the audit trail |
+| Permit to Issue electronic invoices; EIS certification | PCSO's RDO/LTS issues the PTI; EIS certification on eis-cert.bir.gov.ph with the developer. See [bir-eis.md §4](bir-eis.md#4-registering-what-the-developer-and-pcso-each-file) |
 | Electronic books | **Save as CSV** of each book for the year (RMO 9-2021: PDF is not accepted as an electronic book) |
 | Terminal list, Form 2303, SPA or board resolution | PCSO |

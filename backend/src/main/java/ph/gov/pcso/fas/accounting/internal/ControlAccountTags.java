@@ -35,13 +35,13 @@ class ControlAccountTags implements SubsidiaryLedger {
     }
 
     @Override
-    public List<Balance> balances() {
+    public List<Balance> balances(java.time.LocalDate asOf) {
         return jdbc.sql("""
                 SELECT l.fund_code, a.code, SUM(CASE WHEN l.subledger_ref IS NOT NULL THEN l.debit - l.credit ELSE 0 END)
                 FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
-                WHERE j.status IN ('POSTED', 'REVERSED')
+                WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :d
                   AND EXISTS (SELECT 1 FROM acct.account_version v WHERE v.account_id = a.id AND v.control_account = 1 AND v.valid_to IS NULL)
-                GROUP BY l.fund_code, a.code ORDER BY a.code, l.fund_code""")
+                GROUP BY l.fund_code, a.code ORDER BY a.code, l.fund_code""").param("d", asOf)
                 .query((rs, n) -> new Balance(rs.getString(1), rs.getString(2), rs.getBigDecimal(3) == null ? BigDecimal.ZERO : rs.getBigDecimal(3))).list();
     }
 }

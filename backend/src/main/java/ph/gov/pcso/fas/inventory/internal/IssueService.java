@@ -63,10 +63,13 @@ class IssueService {
     private final AuditTrail audit;
     private final RisControls controls;
 
-    IssueService(RisRepository riss, ItemRepository items, ItemCategoryRepository categories, WarehouseRepository warehouses, StockBalanceRepository balances,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    IssueService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, RisRepository riss, ItemRepository items, ItemCategoryRepository categories, WarehouseRepository warehouses, StockBalanceRepository balances,
             StockLedger ledger, PostingApi posting, AccountDetermination rules, NumberingApi numbering, OrgDirectory org,
             WorkflowApi workflow, NotificationApi notifications, UserDirectory users, AccessGuard access, CurrentUser currentUser, BusinessClock clock,
             AuditTrail audit, RisControls controls) {
+        this.validation = validation;
         this.controls = controls;
         this.riss = riss;
         this.items = items;
@@ -98,7 +101,8 @@ class IssueService {
     }
 
     record RisView(UUID id, String risNo, String orgUnitCode, String warehouseCode, String fundCode, String purpose, LocalDate risDate, String status,
-            boolean mine, String decisionReason, Instant issuedAt, UUID journalId, List<LineView> lines) {
+            boolean mine, String decisionReason, Instant issuedAt, UUID journalId, List<LineView> lines, Instant approvedAt, String journalNo,
+            Instant postedAt) {
     }
 
     @Transactional
@@ -157,6 +161,10 @@ class IssueService {
     public RisView submit(UUID id, String budgetAcknowledgement) {
         access.require(CREATE);
         var ris = own(id);
+        // TOR 1.11, 1.12: the user-defined rules for requisitions
+        validation.enforce(InvValidationTargets.ISSUE, ris.getRisDate(), InvValidationTargets.issue(ris, org.unit(ris.getOrgUnitId())
+                .map(OrgDirectory.UnitRef::code).orElse(null), warehouses.findById(ris.getWarehouseId()).map(Warehouse::getCode).orElse(null), items),
+                "requisition and issue slip");
         controls.commit(ris, budgetAcknowledgement);
         var unit = org.unit(ris.getOrgUnitId()).orElseThrow();
         var no = numbering.allocate(SERIES, Map.of("FUND", ris.getFundCode(), "ORG_UNIT", unit.code()), ris.getRisDate(), "RIS", ris.getPublicId().toString());
@@ -231,7 +239,8 @@ class IssueService {
         credits.forEach((cat, amount) -> lines.add(new PostingApi.Line(rules.account("INVENTORY", "STOCK", ris.getFundCode(), cat, d), ris.getFundCode(),
                 whUnit, null, amount, text, null, null)));
         var posted = posting.post(new PostingApi.PostingRequest(MasterDataService.MODULE, "RIS", ris.getRisNo(), "ISSUED", "ris:" + ris.getPublicId(), d, d,
-                false, text + " · " + ris.getPurpose(), lines));
+                false, text + " · " + ris.getPurpose(), lines)
+                .approvedBy(ris.getRequestedBy(), null, ris.getApprovedBy(), ris.getApprovedAt()));
         var costByAccount = new TreeMap<String, BigDecimal>();
         debits.forEach((cat, amount) -> costByAccount.merge(rules.account("INVENTORY", "EXPENSE", ris.getFundCode(), cat, d), amount, BigDecimal::add));
         controls.actual(ris, costByAccount, d);
@@ -297,6 +306,7 @@ class IssueService {
     }
 
     private RisView view(Ris r) {
+        var posted = r.getJournalId() == null ? null : posting.posted(List.of(r.getJournalId())).get(r.getJournalId());
         var lines = r.getLines().stream().map(l -> {
             var item = items.findById(l.getItemId()).orElseThrow();
             var onHand = balances.findByItemIdAndWarehouseIdAndFundCode(item.getId(), r.getWarehouseId(), r.getFundCode()).map(StockBalance::getQuantity).orElse(BigDecimal.ZERO);
@@ -305,7 +315,8 @@ class IssueService {
         }).toList();
         return new RisView(r.getPublicId(), r.getRisNo(), org.unit(r.getOrgUnitId()).orElseThrow().code(), warehouses.findById(r.getWarehouseId()).orElseThrow()
                 .getCode(), r.getFundCode(), r.getPurpose(), r.getRisDate(), r.getStatus().name(), r.getRequestedBy() == currentUser.requireId(),
-                r.getDecisionReason(), r.getIssuedAt(), r.getJournalId(), lines);
+                r.getDecisionReason(), r.getIssuedAt(), r.getJournalId(), lines, r.getApprovedAt(), posted == null ? null : posted.journalNo(),
+                posted == null ? null : posted.postedAt());
     }
 
     private Ris own(UUID id) {

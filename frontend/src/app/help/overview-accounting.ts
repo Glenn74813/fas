@@ -159,6 +159,70 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
     ],
   },
 
+  '/notifications': {
+    purpose:
+      'Everything FAS tells you, newest first: approvals waiting for you, reminders and escalations, the outcome of what you submitted, and your scheduled alerts. The bell in the top bar shows how many you have not read.',
+    who: 'Every user.',
+    tasks: [
+      {
+        title: 'Open what a notice is about',
+        steps: [
+          'Click the **bell** in the top bar.',
+          'Click a notice. It is marked read and opens the page it is about; an approval opens **Approvals** with that approval highlighted.',
+          'If the approval was decided or moved meanwhile, **Approvals** says it no longer waits for you.',
+        ],
+      },
+      { title: 'Mark everything read', steps: ['Click **Mark all read**. The bell count goes to zero.'] },
+      {
+        title: 'Choose what also comes by e-mail or SMS',
+        steps: ['Click **Notification settings**. See the help on that page.'],
+      },
+    ],
+    tips: ['Notices never contain amounts or personal data; open them in FAS, where your permissions apply.'],
+  },
+
+  '/notifications/settings': {
+    purpose:
+      'Choose which notices also come by e-mail and by SMS, verify your mobile number, set quiet hours for SMS and turn the morning summary of waiting approvals on or off. Every notice always reaches you in the bell.',
+    who: 'Every user, for their own notices.',
+    tasks: [
+      {
+        title: 'Turn e-mail or SMS on or off for a kind of notice',
+        steps: [
+          'Open the bell, then **Notification settings**.',
+          'In **What comes by e-mail and SMS**, tick or clear **E-mail** or **SMS** on the row of the notice.',
+          '**Approval waiting for you** and **Overdue or escalated approval** always come by e-mail (marked **Always**): approvers must know what waits for them.',
+          'SMS is offered only for the kinds PCSO approved for SMS, and only after your mobile number is verified.',
+          'Click **Save settings**.',
+        ],
+      },
+      {
+        title: 'Verify your mobile number',
+        steps: [
+          'Your number is recorded by your security administrator under **Users and access**.',
+          'Click **Send me a code**. An SMS with a six-digit code is sent to your number; it is valid for 10 minutes.',
+          'Type it in **Code from the SMS** and click **Verify**. The number shows **Verified**, and you agree to receive approval notices by SMS.',
+          'If your number changes, SMS stop until you verify the new one. To stop SMS, click **Stop SMS to this number**.',
+        ],
+      },
+      {
+        title: 'Set quiet hours',
+        steps: [
+          'Enter **Quiet from** and **Quiet until** (Philippine time), for example 21:00 to 07:00.',
+          'SMS that come during those hours are sent when they end. E-mail and the bell are not held.',
+          'Click **Save settings**. To remove them, click **No quiet hours** and save.',
+        ],
+      },
+      {
+        title: 'Get a morning summary of what waits for you',
+        steps: [
+          'Turn on **Each working morning, e-mail me a summary of the approvals waiting for me** and save.',
+          'Each working day at 7:00 AM you receive one e-mail listing every approval waiting for you, overdue ones first, including those you may approve as a delegate.',
+        ],
+      },
+    ],
+  },
+
   '/alerts': {
     purpose: 'Choose which things you want to be told about on a schedule, such as warranties or leases ending or stock running low.',
     who: 'Every user. The alerts offered depend on your roles.',
@@ -220,7 +284,34 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'Fill in **Posting date** (this decides the period), **Document date** and a **Description**. Tick **Adjustment period** for a year-end adjustment, or set **Auto-reverse on (accruals)** if an accrual should reverse itself.',
           'On each line, choose the **Account** (type a code or part of the title), the **Fund** and the **Org unit**. Add **Particulars** and, for a control account, the **Subledger ref**.',
           'Enter the amount in **Debit** or **Credit**, one side only. Click **Add line** for more lines.',
-          'Check that the tag beside the totals says **Balanced**, then click **Save draft**.',
+          'Check that the tag beside the totals says **Balanced**, then click **Check entries**: every problem is listed at once (account, fund, office, subsidiary ledger, balance, open period and your office\'s validation rules) and the lines concerned are shaded. Fix them, then click **Save draft**.',
+        ],
+      },
+      {
+        title: 'Set up an accrual that reverses itself',
+        steps: [
+          'In the new journal, set **Auto-reverse on (accruals)**, or click **First day of next month** under it.',
+          'Under **The reversal**, choose **Posts on its date (approved with this accrual)**, or **Prepared on its date and sent for approval** if the reversal must be approved again.',
+          'Submit the accrual as usual. On the date the system reverses it, or prepares the reversal in your name for someone else to approve under **Approvals**.',
+          'Click **Accruals to reverse** above the list to see every accrual waiting for its reversal: scheduled, due, waiting for approval, or one that could not be reversed (for example its period is closed) and will be tried again.',
+        ],
+      },
+      {
+        title: 'Find adjusting and closing entries, and PAS 8 changes',
+        steps: [
+          'Each journal is a regular entry, an adjusting entry (an accrual that reverses itself, an adjustment-period entry, or a period-end entry posted by the system such as depreciation, cost allocation or revaluation) or a closing entry (the year-end close). The list shows it beside the type, and the journal under **Entry**.',
+          'Use **Entry** above the list to show only adjusting or only closing entries; the General Journal marks them too.',
+          'To tag a journal, open it and click **Tag as a PAS 8 change, prior-period correction or COA adjustment**: a change in accounting policy (applied retrospectively: name the earliest year it restates), a change in an accounting estimate (applied from this period on), the correction of a prior-period error, or an adjustment the COA auditor asked for.',
+          'Use **Tag** above the list to find tagged journals. Policy changes, estimate changes and error corrections of the year are listed in the PAS 8 schedule of the notes to the financial statements.',
+        ],
+      },
+      {
+        title: 'Copy lines from earlier journals',
+        steps: [
+          'Open the journal whose lines you need and click **Copy lines…**.',
+          'Tick the lines to copy. Under **Copy into**, keep **A new draft** (and set its posting date) or choose one of your drafts to add the lines to.',
+          'Click **Copy**. The draft opens; repeat from other journals to gather more lines, then edit, check and submit it.',
+          'The draft shows **Copied from** with a link to each journal and line it came from; the earlier journal shows **Copied into**.',
         ],
       },
       {
@@ -245,9 +336,18 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         title: 'Find, copy, cancel or print a journal',
         steps: [
           'Filter the list by **Status**, **From**, **To**, **Number, description or reference**, or **Account**, then click a row to open it.',
-          'Click **Copy** to start a new draft from any journal, for example to replace a rejected or reversed one.',
+          'Click **Copy entry** to start a new draft from a whole journal, for example to replace a rejected or reversed one. The copy is dated today and keeps a link to the journal it came from.',
           'Click **Cancel journal** to withdraw your own draft or pending journal, and give the reason.',
-          'Click **Print JEV** to print the Journal Entry Voucher once the journal has left draft.',
+          'Click **Print JEV** to print the Journal Entry Voucher. Before the journal is posted, **Print draft JEV** (a draft) or **Print JEV (not posted)** (waiting for approval, rejected or cancelled) prints it with its REF- reference and marked across the page with its status, e.g. **DRAFT — NOT APPROVED** or **PENDING APPROVAL — NOT POSTED**; these copies are logged apart from the original and reprints.',
+        ],
+      },
+      {
+        title: 'Search journals by office, fund, preparer or document date',
+        steps: [
+          'Use the second row of filters: **Document date from** and **Document date to** (the date of the source document, beside the posting date), **Fund**, **Office**, **Source module**, **Prepared by** and **Approved by** (type part of the name).',
+          'To see the journals of every office under a sector, department, division, area, region or branch, choose it under **Report by**, then the unit, and whether offices are grouped as the structure stood on the **To** date or as it stands now.',
+          'The list shows each journal\'s posting and document dates, who prepared it and when, who approved it and when, and when it was posted. For a journal posted from another module these are the source document\'s preparer and approver.',
+          'In the account picker, type the full account code and press Tab to take it (its title then shows), or type part of the title to find the code.',
         ],
       },
     ],
@@ -282,10 +382,12 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'A journal posted from a module shows **Document prepared** and **Document approved**: who prepared and who approved the source document (voucher, receipt, bill…), and when. The printed JEV and the GL ad hoc report carry them too.',
       'A journal that corrects a prior-period error, or that the COA auditor asked for, is tagged in its details (**Tag as prior-period correction or COA adjustment**), with the year it restates or the audit observation memorandum.',
       'Attach the documents supporting a journal under **Supporting documents** in the journal\'s detail; they cannot be removed afterwards.',
       'Petty cash posts nothing on its own: the fund is set up and replenished through disbursement vouchers, which post as vouchers.',
-      'A journal has no number until it is posted; until then the list shows "(unposted)".',
+      'A journal has no number until it is posted; until then it goes by a reference such as **REF-1A2B3C4D**, the same while it is a draft, waiting for approval, rejected or cancelled; the **Status** column says which. Numbers are given only at posting, in one unbroken series, so journals that are cancelled leave no gaps.',
+      'Other systems can send journals through the API (a batch of journal lines with its own key). They are checked exactly like an uploaded file and wait for approval under **Approvals**; see them under **Imports**.',
       'Debits must equal credits, and each fund must balance on its own.',
       'Only the preparer can edit, submit or cancel a journal, and the preparer cannot approve it.',
       'Posted journals are never edited. Reverse them, then copy to re-enter.',
@@ -352,11 +454,21 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
     who: 'Accountants, the Chief Accountant, the Controller and auditors. Nothing here changes the books, except the inter-branch entry on the last tab.',
     tasks: [
       {
+        title: 'Review postings the ledger refused',
+        steps: [
+          'Open the **Posting exceptions** tab. **Show** **Open** lists the postings still waiting; set **From** and **To** to narrow them.',
+          'Each row names the source document, the **Rule broken** (e.g. period closed, account inactive, no posting rule) and its details.',
+          'Fix the cause (reopen the period, add the posting rule, correct the account) and post the document again.',
+          'Click **Resolve**, write **What was done** and click **Resolve**. Click **Export CSV** to download the list.',
+        ],
+      },
+      {
         title: 'Run a trial balance',
         steps: [
           'Open the **Trial balance** tab.',
           'Choose the **Period**. Optionally narrow by **Fund** and **Org unit**.',
           'Tick **Include offices below (cost centre)** to include the offices under the one you chose.',
+          'To see one sector, department, division, area, region or branch only, choose it under **Report by**, then the unit.',
           'Read the banner for whether the debits and credits agree. Click **Export CSV** to download it.',
         ],
       },
@@ -365,7 +477,9 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         steps: [
           'Open the **General ledger** tab.',
           'Choose the **Account**, the **From** and **To** dates, and optionally the **Fund** and **Org unit**.',
-          'Click **Show**.',
+          'Optionally choose a unit under **Report by** for the offices under a sector, region, branch or other unit.',
+          'Click **Show**. Each line shows its posting and document dates, fund and office names, the source, who prepared and approved the entry and when, and when it was posted.',
+          'Click **Export CSV** to download the ledger with these columns (times are Philippine time).',
           'Click a journal number in the list to open that journal.',
         ],
       },
@@ -375,6 +489,17 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'For the General Journal, open the **General journal** tab, set **From** and **To** (and optionally **Type** and **Source module**), and click **Show**. Click **Print** to print it.',
           'For a subsidiary ledger, open **Subsidiary ledgers**, choose the **Subledger** (and optionally a **Control account (optional)**), set the dates and click **Show**.',
           'Select a line to see the detail behind it.',
+          'Click **Print or save the ledgers** for the Subsidiary Ledger book of what is shown (one ledger per party, with the balance brought forward and a running balance), or **Print or save this ledger** for the party you selected.',
+        ],
+      },
+      {
+        title: 'Print a book of accounts',
+        steps: [
+          'Open the **General journal** tab.',
+          'In **Print a book of accounts**, choose the book: **General Journal (every entry)**, **General Journal (entries not in the cash journals)**, **Cash Receipts Journal**, **Cash Disbursements Journal**, **Check Disbursements Journal**, **General Ledger (every account with a balance or entries)**, **Subsidiary Ledger**, **Sales Journal**, **Purchase Journal**, **Inventory Book** or **Audit trail (activity log)**.',
+          'Set **From** and **To** (or **As of**). Optionally choose the **Fund**, and under **Report by** the sector, region, branch or other unit whose offices it covers.',
+          'For the **General Ledger** you may choose **One account (optional)**; for the **Subsidiary Ledger** choose the **Control account**, the **Subledger**, or both.',
+          'Click **Print or save**, then **Print**, **Save as CSV** or **Save as Excel** (the cash journals and the Subsidiary Ledger come out on COA\'s own forms).',
         ],
       },
       {
@@ -383,6 +508,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'Open **Account trend** to see balances or movements over a **Fiscal year**; choose **Show** to switch between **Cumulative balance** and **Movement in the period**.',
           'Open **Variance**, choose the dates and what to **Compare with**, optionally set **Flag changes of at least ₱** and **and at least %**, then click **Show**. Tick **Flagged only** to see just the big changes.',
           'Open **Post-closing trial balance**, choose the **Closed fiscal year**, and check it balances after year-end closing.',
+          'On each of these tabs, and on **General journal** and **Subsidiary ledgers**, **Report by** limits the report to the offices under a sector, department, division, area, region or branch; the note above the report names what it covers.',
         ],
       },
       {
@@ -412,12 +538,77 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      '**Subsidiary ledgers vs GL** can be run **As of the end of** any date, e.g. a month end; it now also covers billing receivables, investments, lease liabilities, undeposited collections, inter-branch accounts and cash in bank against outstanding checks and deposits in transit. Each section says how its balance is worked out.',
+      'The **General ledger** shows each line\'s **Document date** beside its posting date.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'On the **General ledger** tab and the **General Ledger** book, **Report by** takes the postings of the offices under the chosen unit only.',
       '**Subsidiary ledgers vs GL** compares what each module holds (agents\' receivables, cash advances, payables, the property register, petty cash, stock) with the ledger, and shows postings to control accounts that name no subledger.',
       'An **Abnormal** mark on the trial balance shows an account whose closing balance is on the side opposite its normal balance (e.g. a credit balance in a cash account).',
       'Only posted journals appear. Drafts and pending journals are not in these reports.',
-      'The general ledger shows at most the first 20,000 lines and the General Journal the first 2,000 journals; narrow the dates if you see the warning.',
+      'On screen, the general ledger shows at most the first 20,000 lines and the General Journal the first 2,000 journals; narrow the dates if you see the warning. The printed books hold every entry of the period (a book over 500,000 lines says on its face that it is cut short).',
+      'The cash journals follow COA\'s forms: the **Cash Receipts Journal** has collections (official receipts, bills paid, remittances, bank credits) and deposits; the **Check Disbursements Journal** has checks issued; the **Cash Disbursements Journal** has cash, petty cash and ADA or other bank payments. Each has its own columns for the accounts most used in the period, sundry columns for the rest, monthly totals, the recapitulation by account and the Chief Accountant\'s certification. Transfers between PCSO\'s own bank accounts, reversals and dishonored checks stay in the General Journal.',
+      'The **General Ledger** book takes every account with entries in the period or a balance brought forward, so an account that did not move still shows its balance.',
       'The **Post-closing trial balance** has nothing to show until a fiscal year has been closed.',
-      'Books of accounts for BIR can be printed from the **General journal** tab.',
+      'Books of accounts for COA and BIR are printed from the **General journal** tab, under **Print a book of accounts**.',
+    ],
+  },
+
+  '/pfrs': {
+    purpose:
+      'Makes the measurements PFRS asks for that no other module makes: government grants (PAS 20), accrued leave (PAS 19), income tax with losses and credits carried forward (PAS 12), investment property, property held for sale, revaluation and borrowing costs (PAS 40, PFRS 5, PAS 16, PAS 23), and the classification, fair value and expected credit losses of investments (PFRS 9, PFRS 13); and shows the revenue recognition policy (PFRS 15). Each is posted to the COA chart accounts once someone else approves it.',
+    who: 'The Chief Accountant prepares; the Controller approves.',
+    tasks: [
+      {
+        title: 'Record a grant and take it to income',
+        steps: [
+          'On **Grants (PAS 20)**, click **Record a grant received**; give the grantor, purpose, the conditions attached, the amount and date, fund and office.',
+          'Someone else clicks **Approve**: the grant is posted as deferred income.',
+          'As each condition is met, click **Take to income**, give the amount and the evidence, and have it approved.',
+        ],
+      },
+      {
+        title: 'Accrue leave',
+        steps: [
+          'On **Accrued leave (PAS 19)**, click **Upload leave credits from the HRIS (Imports)**. Under **Imports**, choose **Leave credits (HRIS) for the leave liability**, fill in the template (as of date, employee no., vacation days, sick days, monthly salary, source) with the row count and the total of the monthly salaries, and submit it; the Controller approves the upload.',
+          'Check the value of each employee: credits × monthly salary × 0.0481927.',
+          'Choose the office and click **Submit for approval**. Someone else approves it to post the adjustment.',
+        ],
+      },
+      {
+        title: 'Prepare the income tax',
+        steps: [
+          'On **Income tax (PAS 12)**, click **Prepare the income tax of a year**, and choose the year, fund and office.',
+          'Add the reconciling items: permanent differences (e.g. income already subjected to final tax) and temporary ones with their difference at year end.',
+          'Tick the box only if future taxable profit is probable; otherwise no deferred tax asset is recognised.',
+          'Click **Compute** to check, then **Submit for approval**. Someone else clicks **Approve and post**.',
+          'Net operating losses of the last three years (five for 2020 and 2021 losses) are deducted first, oldest first; excess minimum corporate income tax of the last three years is credited against the regular tax. The table under the tax shows what is carried forward and until when.',
+        ],
+      },
+      {
+        title: 'Measure property: held for sale, revaluation, borrowing costs, investment property',
+        steps: [
+          'On **Property measurement**, find the property (use **Show** to list investment property, property held for sale or classes under the revaluation model) and click **Measure**, or click **Prepare a measurement**.',
+          'Choose the entry. To hold property for sale, give the fair value, its level and the costs to sell; depreciation must be run up to last month first.',
+          'When the sale is called off, choose **No longer held for sale** and give the recoverable amount: the property returns at the lower of that and its carrying amount less the depreciation it missed, which is caught up; depreciation resumes this month.',
+          'For a revaluation, give the fair value and its level; only a class whose approved model is the revaluation model is revalued. Change a model with **Change a class\'s measurement model**.',
+          'For borrowing costs on construction in progress, give the loan, the period, the capitalisation rate, the weighted average expenditure and the costs incurred.',
+          'Give the basis and evidence and click **Submit for approval**. Someone else clicks **Approve** to post it.',
+          'To move property to or from investment property, use **Reclassify** on its card under Property (PPE) and give the change in use as the reason.',
+        ],
+      },
+      {
+        title: 'Value investments: fair value and expected credit losses',
+        steps: [
+          'On **Financial instruments (PFRS 9)**, each active investment shows how it is measured, its nominal and effective rates, carrying amount, fair value and loss allowance. Click **Schedule** for its effective interest schedule.',
+          'Click **Fair value**, give the value, its level and its source (e.g. BVAL of the day), and submit. At FVOCI the change goes to equity; at FVTPL to profit or loss; at amortised cost it is only disclosed.',
+          'Click **Credit losses**, choose the stage and give the evidence; the approved rates of setting cash.investment-ecl-rates give the allowance.',
+          'Someone else clicks **Approve** to post it.',
+        ],
+      },
+    ],
+    tips: [
+      'The notes take the schedules of investment property, held for sale, revaluation and borrowing costs, the fair value hierarchy, credit risk and the maturity analysis: attach them under Financial statements, Notes to the statements.',
+      'The demo rates, useful lives and revenue recognition points follow the NIRC, COA Circular 2017-004 and PFRS 15, and are marked "demo" until PCSO and COA confirm them.',
     ],
   },
 
@@ -486,6 +677,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
       'A layout takes effect only after someone other than the preparer approves it under **Approvals**.',
       'No layout is built in: statements appear only once the prescribed layouts have been approved.',
       'Old versions of a layout are kept, so a past period is shown as it was laid out at the time.',
@@ -529,6 +721,58 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         steps: [
           'Click **History** on the account.',
           'Read each version with its dates, title, parent, status and reason.',
+          'Under **Requests and approvals**, see who asked for each change, who approved or rejected it, and when.',
+        ],
+      },
+      {
+        title: 'Delete an account created in error',
+        steps: [
+          'Click **Delete** on the account (Chief Accountant only).',
+          'If the account was ever used (journal lines, balances, budgets, rules, settings or sub-accounts), the dialog lists why it cannot be deleted: deactivate it instead.',
+          'Otherwise enter the **Reason / authority** and click **Submit deletion for approval**. The Controller approves it under **Approvals**.',
+          'After approval the account leaves the chart; a copy of it and its versions is kept under **Versions and deletions**, and its code cannot be used again.',
+        ],
+      },
+      {
+        title: 'Define a segment of the accounting string',
+        steps: [
+          'Open the **Segments and value lists** tab and click **New segment** (Chief Accountant).',
+          'Enter the **Code** and **Title** (e.g. Program/Activity/Project), its **Order**, the **Shortest value** and **Longest value**, and whether it is **Required on every line of manual and uploaded journals**.',
+          'Set **In force from**, enter the **Reason / authority** and click **Submit for approval**. The Controller approves it under **Approvals**.',
+        ],
+      },
+      {
+        title: 'Keep a segment\'s list of values',
+        steps: [
+          'Click **Values** on the segment, then **New value**, or **Change** on a value.',
+          'Enter the **Code**, **Title** and, if it groups under another value, **Under (summary value)**.',
+          'To retire a value, set **Last day (to end it)**; a value used on later journals cannot be ended before them.',
+          'Click **Submit for approval**. Only approved values in force on the posting date can be entered, uploaded or posted.',
+        ],
+      },
+      {
+        title: 'Require, forbid or restrict a segment for an account',
+        steps: [
+          'Click **New rule** under **Account-segment rules**.',
+          'Choose the **Account** (the rule covers the accounts below it), the **Segment** and the **Rule**: **Required**, **Not allowed** or **Only the listed values**.',
+          'Choose what it **Binds**: manual and uploaded journals, or all journals including module postings.',
+          'Enter the **Reason / authority** and click **Submit for approval**. Click **End** on a rule to stop it from a date.',
+        ],
+      },
+      {
+        title: 'Report the ledger by segment',
+        steps: [
+          'Open the **Ledger by segment** tab.',
+          'Choose the **Segment**, the **From** and **To** dates and whether **Account titles** are shown as they stood at the report date or as they stand today.',
+          'Read the debits, credits and net by value and account, or click **Export CSV**.',
+        ],
+      },
+      {
+        title: 'Compare versions of the chart',
+        steps: [
+          'Open the **Versions and deletions** tab.',
+          'Set **Chart as of** and **Compared with the chart as of**: accounts added, removed, retitled, moved or changed between the two dates are listed.',
+          'Under **Scheduled changes** see approved changes that take effect on a later date (e.g. a COA revision from 1 January).',
         ],
       },
     ],
@@ -553,42 +797,66 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
       'To change many accounts at once (a COA revision), upload them with the **Chart of accounts changes** import; blank cells keep the current value.',
       'An account code never changes once created.',
       'Changes waiting for approval are listed in a blue banner at the top.',
-      'History is kept and never rewritten: a change applies from its effective date forward.',
+      'History is kept and never rewritten: a change applies from its effective date forward. The database itself refuses edits to past versions and deletes that were not approved.',
+      'A change dated back over a hard-closed period is refused, so reports already issued for that period stay as they were.',
+      'In a journal, each segment in force shows a list of its approved values under **Segments**; uploads take them in the **segments** column, e.g. PAP=100000100001000; GAME=LOTTO.',
+      'Click **Export Excel** for the chart as of the chosen date: codes are text, so leading zeros stay, and titles are complete.',
       'A control account needs a subledger type, such as supplier, agent or employee.',
     ],
   },
 
   '/cost-allocation': {
-    purpose: 'Spread a shared cost, such as a pool of common expenses held at one office, over other offices and accounts by a fixed rule.',
-    who: 'The Chief Accountant prepares rules and runs; the Controller approves them under **Approvals**. Rules and runs are never approved by their preparer.',
+    purpose: 'Spread a shared cost, such as a pool of common expenses held at one office, over other offices, or over the offices of a sector, department, region or branch, by fixed shares, figures entered per run, account balances, statistics such as headcount or floor area, or several weighted criteria.',
+    who: 'The Accountant prepares statistics, figures, rules, runs and reversals; the Chief Accountant approves them under **Approvals**. Nothing is approved by the person who prepared it.',
     tasks: [
       {
-        title: 'Create an allocation rule',
+        title: 'Set up a statistic and its figures',
         steps: [
-          'On the **Rules** tab, click **New rule**.',
-          'Enter the **Code**, **Name** and **Fund**.',
-          'Under **Cost pool**, choose the **Pool account** and the **Office holding the pool**.',
-          'Under **Basis**, choose **Allocate by**: **Standard ratio**, **Variable figures** or **User-defined criterion**.',
-          'Click **Add target** for each office to charge, and pick the account it is charged to. For a standard ratio, enter each **Share (%)**; they must total 100%.',
-          'Click **Submit for approval**.',
+          'Open the **Statistics** tab and click **New statistic**: give the **Code**, **Name** (e.g. Headcount) and what it is **Measured in** (e.g. persons). Click **Submit for approval**.',
+          'Once approved, click **Enter figures**, choose the **Month**, add each office and its figure, and click **Submit for approval**.',
+          'For many offices at once, upload a file under **Imports** (type **Allocation statistics**: statistic, office, month, value); the upload is approved by someone else before the figures take effect.',
+          'A figure applies from its month until a later month\'s figure is approved. Click **Figures** to see the figures in force on any date.',
         ],
       },
       {
-        title: 'Look at or replace a rule',
+        title: 'Create an allocation rule',
         steps: [
-          'Click **View** on a rule to see its pool, basis and targets.',
-          'To change an approved rule, click **Replace**, adjust it and click **Submit for approval**.',
-          'Once the replacement is approved, the old rule is marked as superseded.',
+          'On the **Rules** tab, click **New rule** and enter the **Code**, **Name** and **Fund**.',
+          'Under **Cost pool**, choose one or more **Pool accounts** (click **Add pool account**) and the **Office holding the pool**. Under **Allocate**, choose the whole balance, a fixed amount or a percentage of the pool.',
+          'Under **Basis**, choose **Allocate by**: **Standard ratio**, **Variable figures**, **User-defined criterion (account)** (one account or a range), **Statistic**, or **Weighted criteria** (statistics and accounts with weights adding up to 100%).',
+          'Add a target for each office to charge, or choose **Offices of a region** (or sector, department, division, area, branch) to charge every office under that unit. Pick the account; for a standard ratio enter each **Share (%)**, totalling 100%.',
+          'To charge another fund, choose it in the target\'s **Fund** and name the **Due from other funds** and **Due to other funds** accounts: each fund then balances.',
+          'Optionally give a **Step-down sequence** and choose **Prepare runs: Every month, for approval** with the **First month**. Click **Submit for approval**.',
         ],
       },
       {
         title: 'Run an allocation',
         steps: [
           'Open the **Allocation runs** tab and click **New allocation run**.',
-          'Choose the **Rule** and the **From** and **To** dates.',
-          'For variable figures, enter the figure for each office, such as headcount.',
-          'Click **Preview** to see how much each office would be charged.',
-          'Click **Submit for approval**. When approved, the journal is posted.',
+          'Choose the **Rule** and the **From** and **To** dates; for variable figures, enter the figure of each target.',
+          'Click **Preview** to see the pool accounts, and each office\'s basis, share and amount. Click **Submit for approval**. When approved, the journal is posted.',
+        ],
+      },
+      {
+        title: 'Run a step-down allocation',
+        steps: [
+          'Give the rules a **Step-down sequence** (1 runs first). A later step\'s pool includes what earlier steps charge to it.',
+          'On the **Allocation runs** tab, click **Step-down run**, choose the period and click **Preview** to see every step.',
+          'Click **Submit for approval**: each step becomes a run. Approve the earlier steps first; a later step cannot be approved while an earlier one that charges it still waits.',
+        ],
+      },
+      {
+        title: 'Reverse a posted run',
+        steps: [
+          'Click **View** on a posted run, then **Reverse**. Give the **Reversal date** and the **Reason**, and click **Submit reversal for approval**.',
+          'When approved, the run\'s journal is reversed and the run shows **Reversed**: the period can then be allocated again.',
+        ],
+      },
+      {
+        title: 'See and export the allocation report',
+        steps: [
+          'Open the **Report** tab, set **From**, **To** and, if you like, the **Rule**.',
+          'Each line shows the run, rule, office, account, fund, basis, share and amount. Click **Export CSV** or **Export Excel**.',
         ],
       },
     ],
@@ -596,35 +864,37 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
       {
         title: 'How it connects to other modules',
         items: [
-          '**Approvals:** rules, replacement rules and runs wait here for the Controller.',
-          '**Journal entries:** an approved run posts a journal that appears there with a link back to the run.',
-          '**Chart of accounts:** the pool account and the account each office is charged must be valid accounts.',
-          '**Organization structure:** the offices holding the pool and receiving shares come from the office structure.',
+          '**Approvals:** statistics, figures, rules, runs and reversals wait here for the Chief Accountant.',
+          '**Imports:** figures of statistics can be uploaded and are approved there before they take effect.',
+          '**Journal entries:** an approved run posts a journal; an approved reversal posts its reversal.',
+          '**Chart of accounts:** pool, target, criterion and inter-fund accounts must be valid accounts.',
+          '**Organization structure:** offices, and the sectors, departments, regions and branches they fall under, come from the office structure as it stood at the end of the period.',
           '**Fiscal periods:** the journal posts only if the period of the run is open.',
-          '**Ledgers:** the criterion balances used for a user-defined share are read from posted journals.',
+          '**Ledgers:** criterion balances are read from posted journals.',
         ],
       },
     ],
     tips: [
+      'A rule set to prepare runs monthly prepares each month\'s run after the month ends and sends it for approval; it never posts by itself. Variable-figure rules cannot be scheduled: base them on a statistic.',
       'With **Variable figures**, you enter the figures for each run, so the shares can change period to period.',
-      'With **User-defined criterion**, each office\'s share is its own balance of a criterion account, for example its salaries, over the period of the run.',
-      'Only approved rules appear when you start a run.',
-      'A run\'s journal number appears in the **Journal** column once it has posted.',
+      'With a ratio or variable figures given to a region or other unit, choose the statistic its offices share it by.',
+      'Shares are rounded to centavos; the difference goes to the largest share.',
+      'Only approved rules appear when you start a run, and a rule allocates a period once unless its run is reversed.',
     ],
   },
 
   '/foreign-currency': {
     purpose: 'Keep exchange rates, see foreign-currency balances and revalue them at period end. The books stay in pesos while entries keep their foreign amount and rate.',
-    who: 'The Chief Accountant enters rates and revalues balances; someone else approves rates under **Approvals**. Other accountants can read.',
+    who: 'The Chief Accountant enters rates, requests currency changes and prepares revaluations; someone else approves each under **Approvals**. Other accountants can read.',
     tasks: [
       {
         title: 'Enter an exchange rate',
         steps: [
           'On the **Exchange rates** tab, click **Enter rate**.',
           'Choose the **Currency** and the **Rate date**.',
-          'Enter the pesos for one unit of that currency.',
-          'Enter the **Source**, such as the reference rate PCSO adopts for the day.',
-          'Click **Submit for approval**.',
+          'Enter the pesos for one unit of that currency, and choose the **Rate type**: transaction (spot) rate, average rate or closing rate.',
+          'Enter the **Source**, such as the reference rate PCSO adopts for the day. When approved sources are set, choose one of them; any other is refused.',
+          'Click **Submit for approval**. A rate far from the previous approved rate of the same type is refused above the approved limit, or marked **Above tolerance** for the approver above the warning level.',
         ],
       },
       {
@@ -641,16 +911,38 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'Open the **Balances and revaluation** tab.',
           'Set **As of** to the period-end date and optionally pick a **Fund**.',
           'Check the balances. If a warning says an approved closing rate is missing, enter and approve it first.',
-          'Click **Post revaluation**, read the unrealized gain and loss shown, and click **Post**.',
-          'The posted journal appears under **Revaluations posted**.',
+          'Click **Prepare revaluation…**. The lines it would post, the unrealized gain and loss and, when the setting is on, the date it will be reversed are shown; nothing is saved yet.',
+          'Click **Send for approval**. Someone other than you approves it under **Approvals**; only then is the journal posted, naming you and the approver.',
+          'The run appears under **Revaluations** with its status, journal and reversal date. When the setting is on, the revaluation is reversed on the first day of the next period.',
+        ],
+      },
+      {
+        title: 'Upload the BSP reference rates',
+        steps: [
+          'Open **Imports** and choose **Exchange rates (BSP reference rates)**.',
+          'Fill in the template: **rate_date**, **currency** (e.g. USD), **rate** (pesos for one unit) and, if not the BSP, the **source**.',
+          'Enter the number of rows and the total of the rates as the control total, then click **Upload and validate**.',
+          'An optional **rate_type** column takes CLOSING, AVERAGE or TRANSACTION (the default).',
+          'Rows for an unknown currency, a future date, the peso, a source that is not an approved one, a rate already waiting for approval or one that moves more than the approved limit (20% when none is set) from the last approved rate are refused. A rate already approved for that date shows as a duplicate.',
+          'Submit the upload. The Chief Accountant (not the uploader) approves it under **Approvals**; only then are the rates used. A row for a date that already has a different approved rate corrects it.',
+        ],
+      },
+      {
+        title: 'Foreign currency on vouchers, checks, bills and payments',
+        steps: [
+          'A voucher, bill or customer payment can be in a foreign currency: choose it in **Billed in** or **Received in** and type the amounts in that currency. The peso equivalent shows as you type.',
+          'The approved rate on the document date is used. To use another rate (e.g. the bank\'s actual rate), type it in **Own rate** and give the reason; it is recorded in the audit trail.',
+          'The payable or receivable keeps its foreign amount, so it is revalued at period end with the bank accounts in that currency.',
+          'When it is paid or collected at a different rate, the difference is posted at once as a realized gain or loss to the accounts set in **Posting rules** under **Realized foreign exchange** (e.g. 40501010 and 50504010).',
         ],
       },
       {
         title: 'Add or switch off a currency',
         steps: [
           'Open the **Currencies** tab.',
-          'Enter the three-letter **Code**, the **Name** and the **Decimal places**, then click **Add currency**.',
-          'Click **Deactivate** or **Activate** on a currency to change whether it can be used.',
+          'Enter the three-letter **Code**, the **Name** and the **Decimal places**, then click **Request currency**.',
+          'Click **Deactivate…** or **Activate…** on a currency and give the reason.',
+          'Each request waits for someone else\'s approval under **Approvals**; the currency shows **Waiting for approval** until then. **Currency changes** lists every request and decision.',
         ],
       },
     ],
@@ -662,11 +954,22 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           '**Journal entries:** a journal line in a foreign currency keeps its foreign amount and uses the latest approved rate on or before its posting date.',
           '**Posting rules:** the unrealized gain and loss from revaluation go to the accounts set there for foreign-exchange revaluation.',
           '**Fiscal periods:** the revaluation journal posts into the period-end date you choose, which must be open.',
+          '**Settings:** the approved rate sources, the rate type each use takes, the tolerance against the previous rate and the revaluation reversal are kept there, effective from a date; the **Settings in force** tab shows them.',
+        ],
+      },
+      {
+        title: 'Settings in force',
+        intro: 'Each is an approved setting, changed by one person and approved by another, effective from a date.',
+        items: [
+          '**Allowed rate sources:** a rate entered or uploaded must name one of them; none set means any source.',
+          '**Rate type per use:** documents and journals use the transaction or average rate; the period-end revaluation uses the closing rate (PAS 21). A use with no type takes the latest approved rate of any type.',
+          '**Tolerance:** a change from the previous approved rate above the warning level is marked for the approver; above the refusal level the rate is refused.',
+          '**Revaluation reversal:** when on, an approved revaluation is reversed on the first day of the next period.',
         ],
       },
     ],
     tips: [
-      'A rate is used only after someone other than the person who entered it approves it.',
+      'A rate, a currency change and a revaluation take effect only after someone other than the person who entered it approves it.',
       'A journal line in a foreign currency uses the latest approved rate on or before its posting date.',
       'The peso is the functional currency and cannot be switched off.',
       'The gain and loss go to the accounts set in **Posting rules** for foreign-exchange revaluation.',
@@ -741,6 +1044,8 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         steps: [
           'Find the period in its fiscal year.',
           'Click the move you need on its row: **Open**, **Soft-close**, **Hard-close** or **Reopen**.',
+          'For a soft or hard close the **closing checklist** opens: journals still pending, accruals due for reversal, refused postings, source documents without a journal, subledgers against the ledger, bank reconciliations, depreciation, foreign-currency revaluation and cost allocation runs. Each shows **Met**, **Not met** or **Not applicable** (a period that has not ended).',
+          'An item **Not met** stops the close. Someone allowed to override the checklist (Chief Accountant, Controller) may type why under **Close anyway because…**; the override is kept and shown in the history. Journals still pending can never be overridden at a hard close.',
           'Enter the reason and confirm with the same button.',
           'A period moves one step at a time, so an open period must be soft-closed before it can be hard-closed.',
         ],
@@ -759,7 +1064,38 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'Hard-close every monthly period and make sure an adjustment period is open.',
           'Click **Year-end closing…** beside the year.',
           'Enter the reason and click **Submit for approval**.',
-          'When approved, income and expense balances are closed into equity and the year shows "closed". Check it under **Ledgers**, in the **Post-closing trial balance** tab.',
+          'When approved, income and expense balances are closed into equity and the year shows **Closing entries posted; awaiting hard close**. Check it under **Ledgers**, in the **Post-closing trial balance** tab.',
+          'Until every adjustment period is hard-closed, late and COA audit adjustments (manual journals marked as adjustments) still post to the first adjustment period that is not hard-closed; a supplementary closing entry follows each one automatically, so the balances carried into the next year stay right.',
+        ],
+      },
+      {
+        title: 'Close one module for a month (soft close by module)',
+        steps: [
+          'On an open month click **Modules…**.',
+          'Pick the **Module to close** (e.g. Accounts payable), enter the reason and click **Close module**. Its documents can no longer post to that month; general-ledger adjustments still can.',
+          'To let it post again, enter a reason and click **Reopen** beside the module.',
+        ],
+      },
+      {
+        title: 'Name an adjustment period, or add one',
+        steps: [
+          'Adjustment periods 13, 14 and 15 come with a purpose: year-end adjustments, COA audit adjustments after the Annual Audit Report, and closing entries. Click **Purpose…** to change it.',
+          'Only adjusting, audit-adjustment and closing entries post to an adjustment period; a module\'s ordinary documents post to their month.',
+          'To have more adjustment periods, have a larger number approved in the setting on adjustment periods (System settings), then click **Add adjustment periods…** beside the year.',
+        ],
+      },
+      {
+        title: 'See the year before and after adjustments',
+        steps: [
+          'Open the **Year-end worksheet** tab and choose the **Fiscal year** and **Fund**.',
+          'Each account shows the balance **Before adjustments** (the twelve months), each adjustment period\'s entries, **After adjustments**, the **Closing entries** and **After closing** (what the next year opens with). **Export CSV** saves it.',
+          'The financial statements of the year leave its closing entries out: choose the last month for the figures before adjustments, or an adjustment period for the figures after them.',
+        ],
+      },
+      {
+        title: 'Review the close and reopen history',
+        steps: [
+          'Open the **Close and reopen history** tab and choose the year: every open, close and reopening, module close, checklist override, reopening request and decision, year-end closing, and every posting moved out of a closed month, with who, when and why. **Export CSV** saves it.',
         ],
       },
     ],
@@ -772,6 +1108,8 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           '**Ledgers:** reports are by period, and the post-closing trial balance appears after year-end closing.',
           '**Financial statements and Budget:** they use the fiscal year and its periods.',
           '**Recurring journals:** drafts it creates can be posted only into an open period.',
+          '**Every module that posts:** a document dated in a month that no longer takes it is refused, or, if PCSO approves the setting on postings dated in a closed period, posted on the first day of the first open month with the document date kept and the move recorded.',
+          '**Several open periods:** the new month, or the new year, can be open while the previous one is still being closed.',
         ],
       },
     ],

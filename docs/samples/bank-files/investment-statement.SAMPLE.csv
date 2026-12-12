@@ -1,0 +1,4 @@
+bank_account_code,statement_date,bank_ref,holding_reference,instrument,principal,accrued_interest,interest_paid,annual_rate,matures_on
+HO-OPR-01,2026-12-10,SAMPLE-INV-0001,TD-DEMO-0001,Time deposit 180 days (SAMPLE),500000.00,4315.07,0.00,5.250000,2027-04-11
+HO-OPR-01,2026-12-10,SAMPLE-INV-0002,RTB-DEMO-0305,Retail treasury bond (SAMPLE),2000000.00,28493.15,0.00,6.500000,2029-08-01
+HO-OPR-01,2026-12-10,SAMPLE-INV-0003,TB-DEMO-0364,Treasury bill 364 days (SAMPLE),1000000.00,0.00,0.00,0.000000,2027-08-31

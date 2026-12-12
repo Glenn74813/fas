@@ -46,6 +46,18 @@ class AuditDataIT {
     }
 
     @Test
+    void theSubsidiaryLedgersReconcileAsOfAMonthEndAndEverySourceDocumentPosted() {
+        var lastMonthEnd = LocalDate.now().withDayOfMonth(1).minusDays(1);
+        var sections = new ReportingTestSupport(ctx).subledgerReconciliation(user("Demo All Roles"), lastMonthEnd);
+        assertThat(sections).extracting(s -> s.split("\\|")[0]).contains("BILLING_RECEIVABLES", "INVESTMENTS", "LEASE_LIABILITIES", "UNDEPOSITED_COLLECTIONS",
+                "INTER_BRANCH", "CASH_IN_BANK", "AGENT_RECEIVABLES", "PROPERTY_REGISTER");
+        // the recovery check finds no approved or issued document of the demo without its posted journal (TOR 1.5)
+        var found = ctx.getBean("sourceDocumentsPosted", ph.gov.pcso.fas.shared.integrity.IntegrityCheck.class).run();
+        assertThat(found.examples()).isEmpty();
+        assertThat(found.problems()).isZero();
+    }
+
+    @Test
     void auditorsCanExtractTheRecords() {
         var auditor = user("Ana Administrator"); // holds the AUDITOR role
         var r = new ReportingTestSupport(ctx);

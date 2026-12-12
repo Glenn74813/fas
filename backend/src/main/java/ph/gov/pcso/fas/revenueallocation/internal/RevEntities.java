@@ -119,6 +119,9 @@ class SalesLine extends BaseEntity {
     private LocalDate recognizedOn;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    /** Who entered or imported the line (TOR 1.8); null for lines from before it was kept. */
+    @Column(name = "created_by", updatable = false)
+    private Long createdBy;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @JoinColumn(name = "sales_line_id", nullable = false, updatable = false)
@@ -142,6 +145,15 @@ class SalesLine extends BaseEntity {
         this.ruleVersion = ruleVersion;
         this.allocation.addAll(allocation);
         this.createdAt = now;
+        this.createdBy = ph.gov.pcso.fas.shared.context.RequestContext.current().actorUserId();
+    }
+
+    Long getCreatedBy() {
+        return createdBy;
+    }
+
+    Instant getCreatedAt() {
+        return createdAt;
     }
 
     /** An approved reallocation: the shares by the ratios now approved for the sales date replace the old ones. */

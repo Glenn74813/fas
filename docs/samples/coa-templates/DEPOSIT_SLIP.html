@@ -1,0 +1,56 @@
+<!-- Sample template: a deposit slip in the layout banks commonly use (account name and number, date, cash by bill and
+     coin, checks with bank, number and date, total in figures and words), with the receipts deposited listed for the
+     Report of Collections and Deposits. PCSO replaces it with its depository bank's own slip under Document templates. -->
+<style>
+  .d { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; line-height: 1.25; }
+  .d table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: inherit; }
+  .d .r { text-align: right; } .d .ce { text-align: center; }
+  .d .title { font-size: 15px; font-weight: bold; text-align: center; letter-spacing: 1px; margin: 4px 0 2px; }
+  .d .copy { display: inline-block; font-size: 8px; border: 1px solid #000; padding: 1px 5px; }
+  .d .g td, .d .g th { border: 1px solid #000; padding: 3px 5px; vertical-align: middle; }
+  .d .g th { background: #f2f2f2; text-align: center; }
+  .d .g .lb { background: #f7f7f7; width: 22%; }
+  .d .num { text-align: right; white-space: nowrap; }
+  .d .tot td { font-weight: bold; background: #f2f2f2; border-top: 2px solid #000; }
+  .d h4 { margin: 8px 0 3px; font-size: 10.5px; }
+  .d .sig td { border: none; text-align: center; padding: 22px 0 0; }
+  .d .sig .line { border-top: 1px solid #000; }
+</style>
+<div class="d">
+  <div class="r"><span class="copy">{{copyLabel}}</span></div>
+  <div class="ce"><b>{{bankName}}</b><br>{{branch}}</div>
+  <div class="title">DEPOSIT SLIP</div>
+  <table class="g">
+    <tr><td class="lb">Account name</td><td colspan="3"><b>{{accountName}}</b></td></tr>
+    <tr><td class="lb">Account number</td><td><b>{{accountNumber}}</b></td><td class="lb">Account type</td><td>{{accountType}}</td></tr>
+    <tr><td class="lb">Date of deposit</td><td>{{date}}</td><td class="lb">PCSO slip no. / Fund cluster</td><td>{{depositNo}} / {{fundCluster}}</td></tr>
+  </table>
+  <h4>Cash</h4>
+  <table class="g">
+    <tr><th>Denomination</th><th>Pieces</th><th>Amount</th></tr>
+    {{#cash}}<tr><td class="num">{{denomination}}</td><td class="num">{{pieces}}</td><td class="num">{{amount}}</td></tr>{{/cash}}
+    <tr class="tot"><td colspan="2">Total cash</td><td class="num">{{totalCash}}</td></tr>
+  </table>
+  <h4>Checks ({{checkCount}})</h4>
+  <table class="g">
+    <tr><th>Bank</th><th>Check no.</th><th>Check date</th><th>Receipt</th><th>Amount</th></tr>
+    {{#checks}}<tr><td>{{bank}}</td><td>{{checkNo}}</td><td>{{checkDate}}</td><td>{{receiptNo}}</td><td class="num">{{amount}}</td></tr>{{/checks}}
+    <tr class="tot"><td colspan="4">Total checks</td><td class="num">{{totalCheck}}</td></tr>
+  </table>
+  <table class="g" style="margin-top: 6px">
+    <tr class="tot"><td>TOTAL DEPOSIT</td><td class="num">{{total}}</td></tr>
+    <tr><td colspan="2">Amount in words: {{amountInWords}}</td></tr>
+  </table>
+  <h4>Receipts deposited</h4>
+  <table class="g">
+    <tr><th>Receipt no.</th><th>Date</th><th>Payor</th><th>Amount</th></tr>
+    {{#receipts}}<tr><td>{{receiptNo}}</td><td>{{date}}</td><td>{{payor}}</td><td class="num">{{amount}}</td></tr>{{/receipts}}
+  </table>
+  <table class="g" style="margin-top: 6px">
+    <tr><td class="lb">Bank validation</td><td>{{validationRef}}</td><td class="lb">Validated on</td><td>{{validatedOn}}</td></tr>
+  </table>
+  <table class="sig">
+    <tr><td style="width: 45%"><div class="line">{{depositedBy}}</div>Deposited by</td><td></td><td style="width: 45%"><div class="line">&nbsp;</div>Teller</td></tr>
+  </table>
+  <div style="font-size: 8px; margin-top: 6px">Printed by {{printedBy}} on {{printedAt}}</div>
+</div>

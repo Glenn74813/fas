@@ -1,0 +1,11 @@
+# Cloudflare Pages project for the FAS frontend (demo). The site is served at https://<name>.pages.dev;
+# change `name` if "fas-demo" is taken, and use the same name everywhere (the scripts read it from this file).
+name = "fas-demo"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+# The backend paths (/api, /oauth2, /login, /dev-login) are handed to the gateway Worker (functions/),
+# which forwards them to the local portal on the host PC.
+[[services]]
+binding = "GATEWAY"
+service = "fas-gateway"

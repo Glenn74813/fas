@@ -1,0 +1,720 @@
+{
+  "RPCI": {
+    "source": "coa:Appendix 66 - RPCI.xlsx",
+    "align": {
+      "C39": "center bottom",
+      "G39": "center bottom"
+    },
+    "cells": {
+      "A1": "",
+      "B6": "As at {{asOf}}",
+      "B8": "Fund Cluster : {{fundCluster}}",
+      "C39": "{{preparedBy}}",
+      "G39": "{{approvedBy}}",
+      "B4": "{{inventoryType}}",
+      "B10": "For which {{accountableOfficer}}, {{designation}}, {{taxpayerName}} is accountable, having assumed such accountability on {{assumedOn}}."
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 15,
+        "columns": {
+          "B": "article",
+          "C": "description",
+          "D": "stockNo",
+          "E": "unit",
+          "F": "unitValue",
+          "G": "perCard",
+          "H": "perCount",
+          "I": "shortageQty",
+          "J": "shortageValue",
+          "K": "remarks"
+        },
+        "likeNext": true
+      }
+    ],
+    "line": [
+      "C39",
+      "D39"
+    ]
+  },
+  "RPCSP": {
+    "source": "coa:Appendix 66 - RPCI.xlsx",
+    "align": {
+      "C39": "center bottom",
+      "G39": "center bottom"
+    },
+    "cells": {
+      "A1": "",
+      "K1": "Annex A.8",
+      "B3": "REPORT ON THE PHYSICAL COUNT OF SEMI-EXPENDABLE PROPERTY",
+      "B4": "{{propertyType}}",
+      "B5": "(Type of Semi-expendable Property)",
+      "B6": "As at {{asOf}}",
+      "B8": "Fund Cluster : {{fundCluster}}",
+      "B10": "For which {{accountableOfficer}}, {{designation}}, {{taxpayerName}} is accountable, having assumed such accountability on {{assumedOn}}.",
+      "D12": "Semi-expendable Property No.",
+      "K37": "Witnessed by:",
+      "C39": "{{preparedBy}}",
+      "G39": "{{approvedBy}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 15,
+        "columns": {
+          "B": "article",
+          "C": "description",
+          "D": "propertyNo",
+          "E": "unit",
+          "F": "unitValue",
+          "G": "perCard",
+          "H": "perCount",
+          "I": "shortageQty",
+          "J": "shortageValue",
+          "K": "remarks"
+        },
+        "likeNext": true
+      }
+    ],
+    "line": [
+      "C39",
+      "D39"
+    ]
+  },
+  "RPCPPE": {
+    "source": "coa:Appendix 73 - RPCPPE.xlsx",
+    "align": {
+      "D38": "center bottom",
+      "G38": "center bottom"
+    },
+    "cells": {
+      "A1": "",
+      "C4": "{{propertyType}}",
+      "C6": "As at {{asOf}}",
+      "C9": "Fund Cluster : {{fundCluster}}",
+      "C10": "For which {{accountableOfficer}}, {{designation}}, {{taxpayerName}} is accountable, having assumed such accountability on {{assumedOn}}.",
+      "D38": "{{preparedBy}}",
+      "G38": "{{approvedBy}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 15,
+        "columns": {
+          "C": "article",
+          "D": "description",
+          "E": "propertyNo",
+          "F": "unit",
+          "G": "unitValue",
+          "H": "perCard",
+          "I": "perCount",
+          "J": "shortageQty",
+          "K": "shortageValue",
+          "L": "remarks"
+        },
+        "likeNext": true
+      }
+    ],
+    "widths": {
+      "F": 10,
+      "G": 11
+    }
+  },
+  "PROPERTY_ACKNOWLEDGMENT_RECEIPT": {
+    "source": "coa:Appendix 71 - PAR.xlsx",
+    "align": {
+      "A45": "center bottom",
+      "D45": "center bottom",
+      "A47": "center bottom",
+      "D47": "center bottom",
+      "A49": "center bottom",
+      "D49": "center bottom"
+    },
+    "cells": {
+      "A6": "Entity Name : {{taxpayerName}}",
+      "A7": "Fund Cluster: {{fundCluster}}",
+      "E7": "PAR No.: {{parNo}}",
+      "A45": "{{receivedBy}}",
+      "A47": "{{positionOffice}}",
+      "A49": "{{date}}",
+      "D45": "{{issuedBy}}",
+      "D47": "Supply and Property Office",
+      "D49": "{{issuedOn}}"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 11,
+        "columns": {
+          "A": "quantity",
+          "B": "unit",
+          "C": "description",
+          "D": "propertyNo",
+          "E": "dateAcquired",
+          "F": "amount"
+        },
+        "likeNext": true
+      }
+    ],
+    "unmerge": [
+      "A6:C6",
+      "A7:C7"
+    ],
+    "line": [
+      "A45",
+      "B45",
+      "C45",
+      "D45",
+      "E45",
+      "F45",
+      "A47",
+      "B47",
+      "C47",
+      "D47",
+      "E47",
+      "F47",
+      "A49",
+      "B49",
+      "C49",
+      "D49",
+      "E49",
+      "F49"
+    ]
+  },
+  "INVENTORY_CUSTODIAN_SLIP": {
+    "source": "coa:Appendix 59 - ICS.xlsx",
+    "align": {
+      "A46": "center bottom",
+      "F46": "center bottom",
+      "A48": "center bottom",
+      "F48": "center bottom",
+      "A50": "center bottom",
+      "F50": "center bottom"
+    },
+    "cells": {
+      "G1": "Annex A.3",
+      "A6": "Entity Name: {{taxpayerName}}",
+      "A7": "Fund Cluster : {{fundCluster}}",
+      "G7": "ICS No : {{icsNo}}",
+      "G9": "Item No.",
+      "A46": "{{issuedBy}}",
+      "F46": "{{receivedBy}}",
+      "A48": "Supply and Property Office",
+      "F48": "{{positionOffice}}",
+      "A50": "{{issuedOn}}",
+      "F50": "{{date}}"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 12,
+        "columns": {
+          "A": "quantity",
+          "B": "unit",
+          "C": "unitCost",
+          "D": "totalCost",
+          "E": "description",
+          "G": "itemNo",
+          "H": "usefulLife"
+        },
+        "likeNext": true
+      }
+    ],
+    "line": [
+      "A46",
+      "B46",
+      "C46",
+      "D46",
+      "E46",
+      "F46",
+      "G46",
+      "H46",
+      "A48",
+      "B48",
+      "C48",
+      "D48",
+      "E48",
+      "F48",
+      "G48",
+      "H48",
+      "A50",
+      "B50",
+      "C50",
+      "D50",
+      "E50",
+      "F50",
+      "G50",
+      "H50"
+    ],
+    "widths": {
+      "A": 10,
+      "C": 11
+    }
+  },
+  "PROPERTY_CARD": {
+    "source": "coa:Appendix 69 - PC.xlsx",
+    "cells": {
+      "A1": "",
+      "B6": "Entity Name : {{taxpayerName}}",
+      "I6": "Fund Cluster: {{fundCluster}}",
+      "B8": "Property, Plant and Equipment : {{article}}",
+      "I9": "Property Number: {{propertyNo}}",
+      "B10": "Description : {{description}}"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 13,
+        "columns": {
+          "B": "date",
+          "C": "reference",
+          "D": "receiptQty",
+          "E": "issueQty",
+          "F": "officer",
+          "H": "balanceQty",
+          "I": "amount",
+          "J": "remarks"
+        },
+        "likeNext": true
+      }
+    ],
+    "widths": {
+      "B": 11
+    }
+  },
+  "SEMI_EXPENDABLE_LEDGER_CARD": {
+    "source": "coa:Appendix 70 - PPELC.xlsx",
+    "hide": [
+      "G"
+    ],
+    "cells": {
+      "A1": "",
+      "K1": "Annex A.2",
+      "B4": "SEMI-EXPENDABLE PROPERTY LEDGER CARD",
+      "B7": "Entity Name : {{taxpayerName}}",
+      "B9": "Semi-expendable Property: {{className}}",
+      "J9": "Semi-expendable Property No.: {{classCode}}",
+      "J10": "UACS Object Code: ____________________",
+      "J11": "",
+      "B11": "Description: {{periodLabel}}",
+      "H13": "Issues/Transfers/ \nAdjustment/s",
+      "I13": "Accumulated\nImpairment Losses"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 15,
+        "columns": {
+          "B": "date",
+          "C": "reference",
+          "D": "receiptQty",
+          "E": "unitCost",
+          "F": "receiptAmount",
+          "H": "issueAmount",
+          "J": "balanceAmount"
+        }
+      }
+    ],
+    "widths": {
+      "B": 11,
+      "E": 11,
+      "F": 12
+    }
+  },
+  "IIRUP": {
+    "source": "coa:Appendix 74 - IIRUP.xlsx",
+    "cells": {
+      "A1": "",
+      "B3": "{{title}}",
+      "B4": "As at {{asOf}}",
+      "B6": "Entity Name: {{taxpayerName}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 15,
+        "columns": {
+          "B": "acquired",
+          "C": "description",
+          "D": "propertyNo",
+          "E": "quantity",
+          "F": "unitCost",
+          "G": "totalCost",
+          "H": "accumulatedDepreciation",
+          "I": "accumulatedImpairment",
+          "J": "carryingAmount",
+          "K": "remarks",
+          "L": "isSale",
+          "M": "isTransfer",
+          "N": "isDestruction",
+          "O": "others",
+          "P": "disposalTotal",
+          "Q": "appraised",
+          "R": "orNo",
+          "S": "saleAmount"
+        },
+        "likeNext": true
+      }
+    ],
+    "widths": {
+      "B": 10,
+      "F": 10,
+      "G": 10,
+      "H": 11,
+      "I": 11,
+      "P": 9,
+      "Q": 10,
+      "S": 10
+    }
+  },
+  "WASTE_MATERIALS_REPORT": {
+    "source": "coa:Appendix 65 - WMR.xlsx",
+    "align": {
+      "B25": "center bottom"
+    },
+    "cells": {
+      "A7": "Entity Name : {{taxpayerName}}",
+      "G8": "Date : {{date}}",
+      "I23": "{{total}}",
+      "B25": "{{preparedBy}}",
+      "A14": "",
+      "A15": "",
+      "A16": "",
+      "A17": "",
+      "A18": "",
+      "A19": "",
+      "A20": "",
+      "A21": "",
+      "A22": ""
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 13,
+        "columns": {
+          "A": "itemNo",
+          "B": "quantity",
+          "C": "unit",
+          "D": "description",
+          "G": "orNo",
+          "H": "orDate",
+          "I": "amount"
+        },
+        "likeNext": true
+      }
+    ],
+    "unmerge": [
+      "A7:D7"
+    ]
+  },
+  "RLSDDP": {
+    "source": "coa:Appendix 75 - RLSDDP.xlsx",
+    "align": {
+      "B39": "center bottom",
+      "B30": "left top"
+    },
+    "wrap": [
+      "B30"
+    ],
+    "ticks": {
+      "C17": "isLost",
+      "C18": "isStolen",
+      "E17": "isDamaged",
+      "E18": "isDestroyed"
+    },
+    "cells": {
+      "B4": "{{title}}",
+      "B6": "Entity Name : {{taxpayerName}}",
+      "B8": "Department/Office : {{office}}",
+      "G8": "RLSDDP No. : {{rlsddpNo}}",
+      "B9": "Accountable Officer : {{custodian}}",
+      "G9": "RLSDDP Date : {{date}}",
+      "B30": "{{circumstances}}",
+      "B39": "{{custodian}}",
+      "C11": "    Yes",
+      "C13": "    No"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 22,
+        "columns": {
+          "B": "propertyNo",
+          "C": "description",
+          "G": "cost"
+        },
+        "likeNext": true
+      }
+    ],
+    "line": [
+      "B39",
+      "C39",
+      "D39",
+      "E39"
+    ]
+  },
+  "INVENTORY_TRANSFER_REPORT": {
+    "source": "PTR_PRS-2026-10-0003.xlsx",
+    "cells": {
+      "A6": "Entity Name : {{taxpayerName}}",
+      "G6": "Fund Cluster : {{fundCluster}}",
+      "A8": "From Accountable Officer/Agency/Fund Cluster :  {{fromOfficer}}",
+      "H8": "ITR No. :  {{ptrNo}}",
+      "A9": "To Accountable Officer/Agency/Fund Cluster :  {{toOfficer}}",
+      "H9": "Date :  {{date}}",
+      "B13": "{{isDonation}}",
+      "E13": "{{isRelocate}}",
+      "B14": "{{isReassignment}}",
+      "E14": "{{isOthers}}",
+      "F14": "Others (Specify) {{othersLabel}}",
+      "A44": "{{reason}}",
+      "A45": "",
+      "A46": "",
+      "A47": "",
+      "A48": "",
+      "B53": "{{approvedBy}}",
+      "F53": "{{fromOfficer}}",
+      "H53": "{{toOfficer}}",
+      "B55": "{{approvedOn}}",
+      "F55": "{{date}}",
+      "H55": "",
+      "H1": "Annex A.5",
+      "A3": "INVENTORY TRANSFER REPORT",
+      "B16": "Item No.",
+      "C16": "ICS No./Date",
+      "I16": "Condition of\nInventory",
+      "A43": "Reason/s for Transfer:"
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 18,
+        "deleteRows": [
+          19,
+          42
+        ],
+        "columns": {
+          "A": "dateAcquired",
+          "B": "propertyNo",
+          "C": "icsNo",
+          "D": "description",
+          "H": "amount",
+          "I": "condition"
+        }
+      }
+    ],
+    "unmerge": [
+      "B16:C17"
+    ],
+    "merge": [
+      "B16:B17",
+      "C16:C17"
+    ],
+    "border": {
+      "C16": "left",
+      "C17": "left",
+      "C18": "left"
+    },
+    "widths": {
+      "B": 13,
+      "C": 14
+    },
+    "line": [
+      "C52",
+      "D52",
+      "C53",
+      "D53",
+      "C54",
+      "D54",
+      "C55",
+      "D55"
+    ]
+  },
+  "RLSDDSP": {
+    "source": "coa:Appendix 75 - RLSDDP.xlsx",
+    "align": {
+      "B39": "center bottom",
+      "B30": "left top"
+    },
+    "wrap": [
+      "B30"
+    ],
+    "ticks": {
+      "C17": "isLost",
+      "C18": "isStolen",
+      "E17": "isDamaged",
+      "E18": "isDestroyed"
+    },
+    "cells": {
+      "B4": "REPORT OF LOST, STOLEN, DAMAGED OR DESTROYED SEMI-EXPENDABLE PROPERTY",
+      "B6": "Entity Name : {{taxpayerName}}",
+      "B8": "Department/Office : {{office}}",
+      "G8": "RLSDDSP No. : {{rlsddpNo}}",
+      "B9": "Accountable Officer : {{custodian}}",
+      "G9": "RLSDDSP Date : {{date}}",
+      "B30": "{{circumstances}}",
+      "B39": "{{custodian}}",
+      "C11": "    Yes",
+      "C13": "    No",
+      "G1": "Annex A.9",
+      "G10": "ICS No. : _________________",
+      "G11": "ICS Date : ________________",
+      "B15": "Status of Semi-expendable Property : (check applicable box)"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 22,
+        "columns": {
+          "B": "propertyNo",
+          "C": "description",
+          "G": "cost"
+        },
+        "likeNext": true
+      }
+    ],
+    "line": [
+      "B39",
+      "C39",
+      "D39",
+      "E39"
+    ]
+  },
+  "IIRUSP": {
+    "source": "coa:Appendix 74 - IIRUP.xlsx",
+    "cells": {
+      "A1": "",
+      "B3": "INVENTORY AND INSPECTION REPORT OF UNSERVICEABLE SEMI-EXPENDABLE PROPERTY",
+      "B4": "As at {{asOf}}",
+      "B6": "Entity Name: {{taxpayerName}}",
+      "Q1": "Annex A.10",
+      "D11": "Semi-expendable\nProperty No.",
+      "H11": "Accumulated\nImpairment Losses",
+      "H14": "(8)"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 15,
+        "columns": {
+          "B": "acquired",
+          "C": "description",
+          "D": "propertyNo",
+          "E": "quantity",
+          "F": "unitCost",
+          "G": "totalCost",
+          "J": "carryingAmount",
+          "K": "remarks",
+          "L": "isSale",
+          "M": "isTransfer",
+          "N": "isDestruction",
+          "O": "others",
+          "P": "disposalTotal",
+          "Q": "appraised",
+          "R": "orNo",
+          "S": "saleAmount",
+          "H": "accumulatedImpairment"
+        },
+        "likeNext": true
+      }
+    ],
+    "widths": {
+      "B": 10,
+      "F": 10,
+      "G": 10,
+      "H": 11,
+      "I": 11,
+      "P": 9,
+      "Q": 10,
+      "S": 10
+    },
+    "hide": [
+      "I"
+    ]
+  },
+  "RRSP": {
+    "source": "coa:Appendix 71 - PAR.xlsx",
+    "align": {
+      "A45": "center bottom",
+      "D45": "center bottom",
+      "A49": "center bottom",
+      "D49": "center bottom",
+      "A8": "center",
+      "D6": "left",
+      "D7": "left",
+      "E1": "right"
+    },
+    "cells": {
+      "F1": "",
+      "E1": "Annex A.6",
+      "A3": "RECEIPT OF RETURNED SEMI-EXPENDABLE PROPERTY",
+      "A6": "Entity Name : {{taxpayerName}}",
+      "A7": "",
+      "E7": "",
+      "D6": "Date: {{date}}",
+      "D7": "RRSP No.: {{rrspNo}}",
+      "A8": "This is to acknowledge receipt of the returned Semi-expendable Property",
+      "A9": "Item Description",
+      "B9": "Quantity",
+      "C9": "ICS No.",
+      "D9": "End-user",
+      "E9": "Remarks",
+      "A44": "Returned by:",
+      "D44": "Received by:",
+      "A45": "{{returnedBy}}",
+      "D45": "{{approvedBy}}",
+      "A46": "End User",
+      "D46": "Head, Property and/or Supply Division/Unit",
+      "A47": "",
+      "D47": "",
+      "A48": "",
+      "D48": "",
+      "A49": "{{date}}",
+      "D49": "{{approvedOn}}"
+    },
+    "unmerge": [
+      "A6:C6",
+      "A7:C7"
+    ],
+    "merge": [
+      "A8:E8"
+    ],
+    "hide": [
+      "F"
+    ],
+    "widths": {
+      "A": 34,
+      "B": 10,
+      "C": 22,
+      "D": 22,
+      "E": 20
+    },
+    "lists": [
+      {
+        "name": "lines",
+        "row": 11,
+        "columns": {
+          "A": "description",
+          "B": "quantity",
+          "C": "icsNo",
+          "D": "endUser",
+          "E": "remarks"
+        },
+        "likeNext": true
+      }
+    ],
+    "line": [
+      "A45",
+      "B45",
+      "C45",
+      "D45",
+      "E45",
+      "A49",
+      "B49",
+      "C49",
+      "D49",
+      "E49"
+    ]
+  }
+}

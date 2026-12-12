@@ -8,6 +8,6 @@ class StatementDocumentsTest {
 
     @Test
     void statementsAndNotesHaveMatchingSampleTemplates() throws Exception {
-        TemplateFieldCheck.check(new StatementDocuments(null, null, null));
+        TemplateFieldCheck.check(new StatementDocuments(null, null, null, null));
     }
 }

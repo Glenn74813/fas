@@ -33,8 +33,8 @@ there are no natures of collection yet.
 1. Open **Treasury › Cash management** and choose the **Orders of payment** tab.
 2. Choose **New order of payment**.
 3. Choose the **Fund** and the **Collecting office**.
-4. Enter the **Payor name** (required). If you have them, enter the **Payor address**, the **Payor TIN** and a
-   **Reference**.
+4. Enter the **Payor name** (required). If you have them, enter the **Payor address**, the **Payor TIN**, the **Payor
+   e-mail address** (the receipt is e-mailed there as an electronic invoice) and a **Reference**.
 5. For each charge, choose the **Nature of collection** and enter the **Particulars** and the **Amount**. Use
    **Add charge** for more lines, or **×** to remove one. The total shows below the lines.
 6. Choose **Issue**.
@@ -70,10 +70,18 @@ has been paid cannot be cancelled here. Cancel its receipt instead (below), whic
    ₱2,500.00. The line **Received … of …** shows how much you have entered against the order's total.
 5. Choose **Issue receipt**.
 
-The screen confirms, for example, "Receipt … issued to Demo Office Supplies Corp. for ₱12,500.00". The receipt gets
+The screen confirms, for example, "Receipt … issued to Demo Office Supplies Corp. for ₱12,500.00". Choose **Print (BIR
+format)** to print it as an invoice with what the BIR requires and a QR code of its online copy. The receipt gets
 the next number in its series. The order becomes **paid**. The collection posts to the ledger as undeposited
 collections against the revenue account of each nature of collection. The receipt then appears under
 **Undeposited receipts** on the same tab.
+
+The receipt is also an electronic invoice (RMC 98-2026):
+- it is queued for BIR EIS;
+- if the order of payment has the **Payor e-mail address**, the payor is e-mailed a private link to it;
+- choose **E-invoice** on the receipt's row to see the link, whether the e-mail went out and whether the payor opened
+  it, and to **Send again** (to another address if needed);
+- the BIR status is also shown there.
 
 > **Note:** The person who issued the order of payment cannot collect it. The system refuses with "You issued this
 > order of payment; another person must collect it". The payments must add up exactly to the order's amount. Every

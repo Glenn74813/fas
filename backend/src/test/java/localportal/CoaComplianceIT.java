@@ -129,7 +129,9 @@ class CoaComplianceIT {
                 .containsOnly("DISHONORED");
         assertThat(jdbc.sql("SELECT status FROM cash.dishonored_check ORDER BY id").query(String.class).list()).containsExactly("REDEEMED", "OPEN");
         assertThat(journalTotal("DISHONORED_CHECK")).isEqualByComparingTo("27700.00");
-        assertThat(jdbc.sql("SELECT kind + ':' + status FROM cash.cash_variance ORDER BY id").query(String.class).list())
+        assertThat(jdbc.sql("""
+                SELECT kind + ':' + status FROM cash.cash_variance
+                WHERE id NOT IN (SELECT cash_variance_id FROM cash.cashier_session WHERE cash_variance_id IS NOT NULL) ORDER BY id""").query(String.class).list())
                 .containsExactly("SHORTAGE:RESTITUTED", "OVERAGE:RECORDED");
         assertThat(journalTotal("CASH_SHORTAGE")).isEqualByComparingTo("1250.00");
         assertThat(journalTotal("CASH_OVERAGE")).isEqualByComparingTo("340.00");

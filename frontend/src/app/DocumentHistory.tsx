@@ -1,4 +1,4 @@
-import { Box, Button, Chip, Stack, Typography } from '@mui/material'
+import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
@@ -22,8 +22,8 @@ export function manilaTime(iso: string): string {
  * A document's history in the shared lifecycle (MP 5.2): each submission, approval step and audited event with who,
  * when and why. Loaded on demand, since it reads the audit trail.
  */
-export function DocumentHistory({ types, refs }: { types: string[]; refs: (string | null | undefined)[] }) {
-  const [open, setOpen] = useState(false)
+export function DocumentHistory({ types, refs, initiallyOpen = false }: { types: string[]; refs: (string | null | undefined)[]; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
   const known = refs.filter((r): r is string => !!r)
   const q = `types=${types.map(encodeURIComponent).join(',')}&refs=${known.map(encodeURIComponent).join(',')}`
   const timeline = useQuery({ queryKey: ['timeline', q], enabled: open, queryFn: () => api<Timeline>(`/api/v1/documents/timeline?${q}`) })
@@ -55,4 +55,27 @@ export function DocumentHistory({ types, refs }: { types: string[]; refs: (strin
       )}
     </Box>
   )
+}
+
+/** A "History" button for a row of a list, opening the document's history in a dialog (TOR 1.8). */
+export function HistoryButton({ types, refs, title }: { types: string[]; refs: (string | null | undefined)[]; title: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button size="small" onClick={() => setOpen(true)}>History</Button>
+      {open && (
+        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="sm">
+          <DialogTitle>History · {title}</DialogTitle>
+          <DialogContent><DocumentHistory types={types} refs={refs} initiallyOpen /></DialogContent>
+          <DialogActions><Button onClick={() => setOpen(false)}>Close</Button></DialogActions>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+/** "approved on" / "posted on" of a list row as one short text, e.g. "Posted 10/26/2026 4:55 PM · JEV-2026-00012". */
+export function postedText(journalNo: string | null | undefined, postedAt: string | null | undefined): string {
+  if (!postedAt) return ''
+  return `${manilaTime(postedAt)}${journalNo ? ` · ${journalNo}` : ''}`
 }

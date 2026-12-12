@@ -1,0 +1,97 @@
+{
+  "CASH_RECEIPTS_RECORD": {
+    "source": "coa:Appendix 29 - CRRec.xlsx",
+    "align": {"A10": "center bottom", "D10": "center bottom", "H10": "center bottom", "G45": "center bottom", "G47": "center bottom"},
+    "line": ["G45", "G47"],
+    "cells": {
+      "A7": "Entity Name : {{taxpayerName}}",
+      "A8": "Fund Cluster : {{fundCluster}}",
+      "G8": "Year : {{year}}",
+      "A10": "{{accountableOfficer}}",
+      "D10": "{{designation}}",
+      "H10": "{{station}}",
+      "A41": "    of all collections and deposits had by me in my capacity as {{designation}} of",
+      "A42": " {{taxpayerName}} during the period from {{periodFrom}} to",
+      "A43": "                                          {{periodTo}}, inclusive, as indicated in the corresponding columns.",
+      "G45": "{{preparedBy}}",
+      "G47": "{{preparedOn}}"
+    },
+    "lists": [
+      {"name": "rows", "row": 14, "columns": {"A": "date", "B": "reference", "C": "payor", "E": "uacs", "F": "nature", "G": "collection", "H": "deposit", "I": "undeposited"}}
+    ],
+    "wrap": ["A42"]
+  },
+  "CHECK_DISBURSEMENTS_RECORD": {
+    "source": "coa:Appendix 34 - CkADADRec.xlsx",
+    "align": {"A11": "center bottom", "H11": "center bottom", "K11": "center bottom", "J49": "center bottom", "J51": "center bottom"},
+    "line": ["J49", "J51"],
+    "cells": {
+      "A7": "Entity Name : {{taxpayerName}}",
+      "K7": "Fund Cluster : {{fundCluster}}",
+      "A8": "Bank Name/Bank Account Number : {{bankName}} {{bankAccount}}",
+      "A11": "{{accountableOfficer}}",
+      "H11": "{{designation}}",
+      "K11": "{{station}}",
+      "A44": "I hereby certify on my official oath that the foregoing is a correct and complete record of all checks/ADAs issued by me in my capacity as {{designation}} of {{taxpayerName}} during the period from {{periodFrom}} to {{periodTo}}, inclusive, as indicated in the corresponding columns.",
+      "J49": "{{preparedBy}}",
+      "J51": "{{preparedOn}}"
+    },
+    "lists": [
+      {"name": "rows", "row": 16, "columns": {"A": "dvNo", "B": "dvDate", "C": "checkNo", "D": "adaNo", "E": "checkDate", "F": "releasedOn", "G": "payee", "H": "uacs", "I": "nature", "J": "deposit", "K": "check", "L": "ada", "M": "balance"}}
+    ]
+  },
+  "CASH_DISBURSEMENTS_RECORD": {
+    "source": "coa:Appendix 40 - CDRec.xlsx",
+    "align": {"A10": "center bottom", "D10": "center bottom", "I10": "center bottom", "G51": "center bottom", "G53": "center bottom"},
+    "line": ["G51", "G53"],
+    "cells": {
+      "A7": " Entity Name : {{taxpayerName}}",
+      "A8": " Fund Cluster : {{fundCluster}}",
+      "A10": "{{accountableOfficer}}",
+      "D10": "{{designation}}",
+      "I10": "{{station}}",
+      "B46": "            I hereby certify on my official oath that the foregoing is a correct and complete record of all cash disbursements had by me in my capacity as {{designation}} of {{taxpayerName}} during the period from {{periodFrom}} to {{periodTo}}, inclusive, as indicated in the corresponding columns.",
+      "G51": "{{preparedBy}}",
+      "G53": "{{preparedOn}}"
+    },
+    "lists": [
+      {"name": "rows", "row": 14, "columns": {"A": "date", "B": "reference", "C": "payee", "E": "uacs", "F": "nature", "H": "received", "I": "paid", "J": "balance"}}
+    ]
+  },
+  "REPORT_OF_CASH_DISBURSEMENTS": {
+    "source": "coa:Appendix 41 - RCDisb.xlsx",
+    "align": {"F29": "center bottom", "G32": "center bottom"},
+    "line": ["F29", "G32"],
+    "cells": {
+      "A1": "",
+      "B5": "              Period Covered {{period}}",
+      "B8": "Entity Name : {{taxpayerName}}",
+      "H8": "Report No. : {{reportNo}}",
+      "B9": "Fund Cluster : {{fundCluster}}",
+      "E23": "         I hereby certify on my official oath that this Report of Cash Disbursements in 1 sheet(s) is a full, true and correct statement of all cash disbursements during the period stated above actually made by me in payment for obligations shown in pertinent disbursement vouchers/payroll.",
+      "F29": "{{preparedBy}}",
+      "G32": "{{preparedOn}}"
+    },
+    "lists": [
+      {"name": "rows", "row": 13, "columns": {"B": "date", "C": "reference", "D": "orsNo", "E": "responsibilityCenter", "F": "payee", "G": "uacs", "H": "nature", "I": "amount"}}
+    ]
+  },
+  "PETTY_CASH_FUND_RECORD": {
+    "source": "coa:Appendix 50 - PCFRec.xlsx",
+    "align": {"A8": "center bottom", "D8": "center bottom", "H8": "center bottom", "F50": "center bottom", "F53": "center bottom"},
+    "line": ["F50", "F53"],
+    "cells": {
+      "A5": "Entity Name : {{taxpayerName}}",
+      "A6": "Fund Cluster:  {{fundCluster}}",
+      "A8": "{{custodian}}",
+      "D8": "{{designation}}",
+      "H8": "{{station}}",
+      "B45": "              I hereby certify that the foregoing is a correct and complete record of all cash advances received and disbursements made by me in my capacity as Petty Cash Fund Custodian of {{taxpayerName}} during the period from {{periodFrom}} to {{periodTo}}, inclusive, as indicated in the corresponding columns.",
+      "F50": "{{custodian}}",
+      "F53": "{{preparedOn}}"
+    },
+    "lists": [
+      {"name": "rows", "row": 11, "columns": {"A": "date", "B": "reference", "C": "payee", "E": "nature", "G": "received", "H": "paid", "I": "balance"}}
+    ]
+  }
+}

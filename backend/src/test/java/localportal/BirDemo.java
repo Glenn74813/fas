@@ -27,8 +27,8 @@ final class BirDemo implements DemoArea {
         long maker = d.user(MAKER);
         long checker = d.user(CHECKER);
         var from = d.today().withDayOfYear(1);
-        cfg.approved(maker, checker, "bir.taxpayer-name", "Philippine Charity Sweepstakes Office (demo details)", from);
-        cfg.approved(maker, checker, "bir.registered-address", "Demo address, Mandaluyong City 1550", from);
+        cfg.approved(maker, checker, "bir.taxpayer-name", "Philippine Charity Sweepstakes Office", from);
+        cfg.approved(maker, checker, "bir.registered-address", "Sun Plaza Building, 571 Shaw Blvd. (corner Princeton St.), Mandaluyong City, 1552 Metro Manila", from);
         cfg.approved(maker, checker, "bir.tin", "VAT REG TIN 000-000-000-00000 (demo)", from);
         cfg.approved(maker, checker, "bir.acknowledgment-certificate", "AC-DEMO-0000-000000", from);
         cfg.approved(maker, checker, "bir.acknowledgment-date", from.toString(), from);

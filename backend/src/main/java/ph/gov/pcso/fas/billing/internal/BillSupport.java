@@ -36,8 +36,10 @@ final class Bill {
     static final String TAX_KEY = "bill.tax-rates";
     static final String PRIORITY_KEY = "bill.payment-priority";
     static final String SELLER_KEY = "bill.seller";
+    static final String COLLECTION_KEY = "bill.collection-instructions";
     static final String REALTIME_KEY = "bill.eis-realtime";
     static final String MANDATORY_KEY = "bill.eis-mandatory";
+    static final String CASHIER_TAX_KEY = "bill.cashier-tax-codes";
 
     private Bill() {
     }
@@ -53,7 +55,12 @@ class BillSettings {
         }
     }
 
-    record Seller(String tin, String name, String address, String branchCode) {
+    /**
+     * @param vatRegistered false for a non-VAT taxpayer; VAT-registered when not given
+     * @param ptiNumber     the Permit to Issue electronic invoices (RMC 98-2026), printed on every e-invoice
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    record Seller(String tin, String name, String address, String branchCode, String businessName, String email, Boolean vatRegistered, String ptiNumber) {
     }
 
     private final ConfigLookup config;
@@ -69,8 +76,27 @@ class BillSettings {
                 .orElse(new Taxes(List.of(), null));
     }
 
+    /** Nature of collection to tax code, for cashier receipts. */
+    java.util.Map<String, String> cashierTaxCodes(LocalDate date) {
+        return config.effective(Bill.CASHIER_TAX_KEY, date).map(v -> parseCashierTaxes(v.value(), json)).orElse(java.util.Map.of());
+    }
+
+    static java.util.Map<String, String> parseCashierTaxes(String value, ObjectMapper json) {
+        try {
+            return json.readValue(value, new com.fasterxml.jackson.core.type.TypeReference<java.util.LinkedHashMap<String, String>>() {
+            });
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Give a JSON object of nature of collection to tax code, e.g. {\"RENT\": \"VAT\"}");
+        }
+    }
+
     Optional<List<String>> priority(LocalDate date) {
         return config.effective(Bill.PRIORITY_KEY, date).map(v -> BillRules.parsePriority(v.value(), json));
+    }
+
+    /** PCSO's default collection instructions (TOR 16.5), printed when the bill and its customer give none. */
+    Optional<String> collectionInstructions(LocalDate date) {
+        return config.effective(Bill.COLLECTION_KEY, date).map(v -> v.value().strip()).filter(v -> !v.isEmpty());
     }
 
     Optional<Seller> seller(LocalDate date) {
@@ -115,7 +141,7 @@ class BillConfigValidator implements ConfigValueValidator {
 
     @Override
     public boolean supports(String key) {
-        return List.of(Bill.TAX_KEY, Bill.PRIORITY_KEY, Bill.SELLER_KEY, Bill.REALTIME_KEY, Bill.MANDATORY_KEY).contains(key);
+        return List.of(Bill.TAX_KEY, Bill.PRIORITY_KEY, Bill.SELLER_KEY, Bill.REALTIME_KEY, Bill.MANDATORY_KEY, Bill.CASHIER_TAX_KEY).contains(key);
     }
 
     @Override
@@ -125,6 +151,7 @@ class BillConfigValidator implements ConfigValueValidator {
             switch (key) {
                 case Bill.TAX_KEY -> BillRules.parseTaxes(value, json);
                 case Bill.PRIORITY_KEY -> BillRules.parsePriority(value, json);
+                case Bill.CASHIER_TAX_KEY -> BillSettings.parseCashierTaxes(value, json);
                 case Bill.SELLER_KEY -> {
                     var s = json.readValue(value, BillSettings.Seller.class);
                     if (s.tin() == null || s.tin().isBlank() || s.name() == null || s.name().isBlank()) {

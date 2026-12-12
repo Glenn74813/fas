@@ -32,6 +32,7 @@
     <tr class="tot"><td colspan="3">Total · {{accountCode}}</td><td class="r">{{totalDebit}}</td><td class="r">{{totalCredit}}</td><td class="r">{{closing}}</td></tr>{{/groups}}
     {{^groups}}<tr><td colspan="6">No posted entries in the period.</td></tr>{{/groups}}
   </table>
+  <div class="note">{{truncated}}</div>
   <table class="sig" style="margin-top: 6px"><tr class="lbl"><td>Prepared by:</td><td>Certified Correct:</td></tr><tr><td><span class="who">{{preparedBy}}</span></td><td><span class="who"></span></td></tr><tr><td class="line">Accountant / Bookkeeper</td><td class="line">Chief Accountant</td></tr><tr><td style="padding-top: 1px">Date: {{preparedOn}}</td><td style="padding-top: 1px"></td></tr></table>
 
   <div class="note">{{taxpayerName}} · {{taxpayerAddress}} · {{taxpayerTin}} · {{softwareName}} version {{softwareVersion}} · generated {{printedAt}} by {{printedBy}}. Sample format after the COA Government Accounting Manual; for confirmation by PCSO.</div>

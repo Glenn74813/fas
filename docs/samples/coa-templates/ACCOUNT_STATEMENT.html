@@ -1,0 +1,84 @@
+<!-- Sample template: statement of account (TOR 16.2, 16.3), one statement a page with a remittance stub. Format for PCSO
+     to confirm; PCSO approves its own under Document templates. -->
+<style>
+  .c { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; }
+  .c table { width: 100%; border-collapse: collapse; }
+  .c .g td, .c .g th { border: 1px solid #000; padding: 2px 4px; vertical-align: top; }
+  .c .g th { font-weight: bold; text-align: center; vertical-align: middle; background: #f2f2f2; }
+  .c .r { text-align: right; } .c .ce { text-align: center; } .c .b { font-weight: bold; }
+  .c .nb td { border: none; padding: 2px 0; vertical-align: bottom; }
+  .c .title { font-size: 14px; font-weight: bold; text-align: center; letter-spacing: 0.5px; margin-top: 4px; }
+  .c .copy { float: right; font-size: 8px; border: 1px solid #000; padding: 1px 4px; margin-left: 6px; }
+  .c .mark { border: 2px solid #000; padding: 3px 6px; margin: 4px 0; font-weight: bold; }
+  .c .box { border: 1px solid #000; padding: 4px 6px; margin-top: -1px; white-space: pre-wrap; }
+  .c .lbl { font-weight: bold; font-size: 9px; text-transform: uppercase; margin-top: 6px; }
+  .c .note { font-size: 8px; color: #444; margin-top: 4px; }
+  .c .ph { border: 1px dashed #000; padding: 0 2px; }
+  .c .tot td { font-weight: bold; background: #f2f2f2; }
+  .c .stub { margin-top: 10px; border-top: 1px dashed #000; padding-top: 4px; }
+  .c .page + .page { page-break-before: always; margin-top: 12mm; }
+</style>
+<div class="c">
+  {{^hasStatements}}
+  <div style="text-align: center"><b style="font-size: 13px">{{sellerName}}</b><br>{{sellerAddress}}<br>TIN {{sellerTin}}</div>
+  <div class="title">{{title}}</div>
+  <p class="ce">As of {{asOf}} · {{selection}}</p>
+  <div class="mark">No customer has a statement for this selection.</div>
+  {{/hasStatements}}
+  {{#groups}}
+  <div class="page">
+    <span class="copy">{{copyLabel}}</span>
+    <div style="text-align: center"><b style="font-size: 13px">{{sellerName}}</b><br>{{sellerAddress}}<br>TIN {{sellerTin}}</div>
+    <div class="title">{{title}}</div>
+    <table class="nb" style="margin-top: 4px"><tr><td>{{periodLabel}}</td><td class="r">Statement date: <b>{{asOf}}</b></td></tr></table>
+    <table class="g">
+      <tr><td style="width: 22%">Customer</td><td><b>{{customerName}}</b> ({{customerNo}}) · {{customerType}}</td></tr>
+      <tr><td>TIN</td><td>{{tin}}</td></tr>
+      <tr><td>Address</td><td>{{address}}</td></tr>
+      {{#hasInternalOffice}}<tr><td>PCSO office billed</td><td>{{internalOffice}}</td></tr>{{/hasInternalOffice}}
+      {{#hasScope}}<tr><td>Covers</td><td>{{scope}}</td></tr>{{/hasScope}}
+    </table>
+    {{#isOverdue}}<div class="mark">PAST DUE: ₱{{overdue}} is overdue, the oldest by {{maxDaysOverdue}} days. Please settle it at once.</div>{{/isOverdue}}
+
+    <div class="lbl">Account activity</div>
+    <table class="g">
+      <tr><th style="width: 10%">Date</th><th style="width: 11%">Transaction</th><th style="width: 15%">Reference</th><th>Particulars</th><th style="width: 12%">Charges</th><th style="width: 12%">Payments and credits</th><th style="width: 12%">Balance</th></tr>
+      <tr><td></td><td colspan="5"><b>Balance brought forward</b></td><td class="r b">{{openingBalance}}</td></tr>
+      {{#rows}}<tr><td>{{date}}</td><td>{{kind}}</td><td>{{reference}}</td><td>{{description}}{{#isConsolidated}} <i>({{account}})</i>{{/isConsolidated}}</td><td class="r">{{charges}}</td><td class="r">{{credits}}</td><td class="r">{{balance}}</td></tr>{{/rows}}
+      {{^hasActivity}}<tr><td></td><td colspan="6">No transactions in the period.</td></tr>{{/hasActivity}}
+      <tr class="tot"><td colspan="4">Totals for the period · balance carried forward</td><td class="r">{{totalCharges}}</td><td class="r">{{totalCredits}}</td><td class="r">{{closingBalance}}</td></tr>
+    </table>
+
+    <div class="lbl">Unpaid bills</div>
+    <table class="g">
+      <tr><th style="width: 14%">Bill No.</th>{{#isConsolidated}}<th style="width: 10%">Account</th>{{/isConsolidated}}<th style="width: 10%">Date</th><th style="width: 10%">Due</th><th>Particulars</th><th style="width: 11%">Amount</th><th style="width: 11%">Paid / credited</th><th style="width: 11%">Balance</th><th style="width: 7%">Days overdue</th></tr>
+      {{#openBills}}<tr><td>{{billNo}}</td>{{#isConsolidated}}<td>{{account}}</td>{{/isConsolidated}}<td>{{billDate}}</td><td>{{dueDate}}</td><td>{{particulars}}</td><td class="r">{{total}}</td><td class="r">{{paid}}</td><td class="r">{{balance}}</td><td class="ce">{{daysOverdue}}</td></tr>{{/openBills}}
+      {{^hasOpenBills}}<tr><td colspan="9">Nothing is outstanding. Thank you.</td></tr>{{/hasOpenBills}}
+    </table>
+
+    <div class="lbl">Aging of the balance</div>
+    <table class="g">
+      <tr><th>Current</th><th>1–30 days</th><th>31–60 days</th><th>61–90 days</th><th>Over 90 days</th><th>Total due</th></tr>
+      <tr><td class="r">{{agingCurrent}}</td><td class="r">{{aging1to30}}</td><td class="r">{{aging31to60}}</td><td class="r">{{aging61to90}}</td><td class="r">{{agingOver90}}</td><td class="r b">{{agingTotal}}</td></tr>
+    </table>
+
+    {{#isConsolidated}}<div class="lbl">Accounts consolidated in this statement</div>
+    <table class="g">
+      <tr><th style="width: 14%">Account</th><th>Name</th><th style="width: 12%">Brought forward</th><th style="width: 11%">Charges</th><th style="width: 11%">Payments and credits</th><th style="width: 12%">Balance</th><th style="width: 11%">Overdue</th></tr>
+      {{#accounts}}<tr><td>{{customerNo}}</td><td>{{name}}</td><td class="r">{{opening}}</td><td class="r">{{charges}}</td><td class="r">{{credits}}</td><td class="r">{{balance}}</td><td class="r">{{overdue}}</td></tr>{{/accounts}}
+    </table>{{/isConsolidated}}
+
+    {{#hasCollectionInstructions}}<div class="lbl">How to pay</div><div class="box">{{collectionInstructions}}</div>{{/hasCollectionInstructions}}
+    <div class="note">Please examine this statement. If it does not agree with your records, write to the Billing Section within 15 days of receipt with
+      the details of the difference; otherwise it is taken as correct. Payments made after the statement date are not shown.</div>
+
+    <div class="stub">
+      <table class="nb"><tr><td><b>REMITTANCE STUB</b> — return with your payment</td><td class="r">Statement date {{asOf}}</td></tr></table>
+      <table class="g"><tr><td style="width: 25%">Customer</td><td>{{customerName}} ({{customerNo}})</td><td style="width: 20%">Amount due</td><td class="r"><b>{{amountDue}}</b></td></tr>
+        <tr><td>Of which overdue</td><td class="r">{{overdue}}</td><td>Amount paid</td><td></td></tr>
+        <tr><td>Bills paid</td><td colspan="3">&nbsp;</td></tr></table>
+    </div>
+    <div class="note">{{taxpayerName}} · {{softwareName}} version {{softwareVersion}} · generated {{printedAt}} by {{printedBy}}. A statement of account is not an invoice or official receipt. Format following the Government Accounting Manual.</div>
+  </div>
+  {{/groups}}
+</div>

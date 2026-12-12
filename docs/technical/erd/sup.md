@@ -22,10 +22,17 @@ erDiagram
         bigint id PK
         bigint supplier_id FK
     }
+    sup_supplier_version {
+        bigint id PK
+        bigint supplier_id FK
+        bigint change_id FK
+    }
     iam_fas_user {
         bigint id PK
     }
     sup_supplier ||--o{ sup_supplier_bank_account : "supplier_id"
     iam_fas_user ||--o{ sup_supplier_change : "requested_by"
     sup_supplier ||--o{ sup_supplier_status_history : "supplier_id"
+    sup_supplier_change |o--o{ sup_supplier_version : "change_id"
+    sup_supplier ||--o{ sup_supplier_version : "supplier_id"
 ```

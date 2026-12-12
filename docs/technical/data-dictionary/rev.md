@@ -36,7 +36,7 @@ Created in `V3_3__revenue_receivables.sql`.
 | `name` | nvarchar(200) | no |  |  |
 | `product_line` | nvarchar(60) | yes |  |  |
 | `active` | bit | no |  |  |
-| `created_by` | bigint | no |  | User who created it. |
+| `created_by` | bigint | no |  | Who entered or imported the line (TOR 1.8); null for lines from before it was kept. |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
 
@@ -64,12 +64,15 @@ Created in `V3_4__ar_collections_employees.sql`.
 | `claim_job` | nvarchar(40) | yes |  |  |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `forfeiture_journal_id` | uniqueidentifier | yes |  |  |
+| `forfeiture_booked_on` | date | yes |  |  |
 
 - unique: uq_prize_public (public_id)
 - unique: uq_prize_ref (prize_ref)
 - check ck_prize_amount: `([amount]>(0))`
 - check ck_prize_claim: `([claimed_on] IS NULL OR [claimed_on]>=[draw_date])`
 - index ix_prize_open (draw_date) filtered
+- index ix_prize_unbooked (draw_date) filtered
 
 ## rev.reallocation
 
@@ -146,6 +149,7 @@ Created in `V3_3__revenue_receivables.sql`.
 | `recognized_on` | date | yes |  |  |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `created_by` | bigint | yes | FK → `iam.fas_user.id` | User who created it. |
 
 - unique: uq_sales_key (agent_id, game_code, business_date, draw_date)
 - unique: uq_sales_line_public (public_id)

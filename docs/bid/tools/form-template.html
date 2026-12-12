@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Section VII. Technical Specifications – Statement of Compliance</title>
+<style>
+  @page { size: A4; margin: 0; }
+  @page wide { size: A4 landscape; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, "Liberation Sans", Helvetica, sans-serif; color: #000; }
+
+  /* the bidding documents' own pages, with the bidder's entries */
+  section.form { position: relative; width: 210mm; height: 297mm; overflow: hidden; break-after: page; }
+  section.form > img { position: absolute; inset: 0; width: 210mm; height: 297mm; }
+  .tick { position: absolute; font: bold 12pt "DejaVu Sans", Arial, sans-serif; line-height: 1; color: #000; }
+  .refs { position: absolute; font: bold 6.2pt/1.15 Arial, "Liberation Sans", sans-serif; color: #000; white-space: nowrap; }
+
+  /* annex pages */
+  section.annex { padding: 16mm 16mm 14mm; break-before: page; }
+  h1 { font-size: 13pt; margin: 0 0 1.5mm; }
+  .sub { font-size: 9pt; margin-bottom: 5mm; }
+  figure { margin: 0 0 6mm; border: .7pt solid #000; break-inside: avoid; }
+  figcaption { background: #e6e6e6; border-bottom: .6pt solid #000; padding: 1.4mm 2.5mm; font-size: 9.4pt; }
+  figcaption b { margin-right: 2mm; }
+  figure.shot img { display: block; height: 98mm; width: auto; max-width: 100%; margin: 0 auto; }
+  .cites { border-top: .6pt solid #000; padding: 1.2mm 2.5mm; font-size: 7.6pt; line-height: 1.3; }
+  .hl { background: #fff27a; outline: .8pt solid #dc1e1e; padding: 0 .6mm; }
+  .tagx { background: #c81414; color: #fff; font-weight: bold; border-radius: 1mm; padding: 0 1mm; }
+  figure.diagram { break-before: page; margin: 0; }
+  figure.diagram:first-of-type { break-before: auto; }
+  .svg { padding: 4mm; display: flex; justify-content: center; align-items: flex-start; height: 238mm; }
+  .svg svg { max-width: 100% !important; max-height: 100%; width: auto; height: auto; }
+  figure.diagram.wide { page: wide; break-before: page; margin: 14mm 14mm 0; }
+  figure.diagram.wide .svg { height: 166mm; }
+  figure.diagram.wide .svg svg { width: 100% !important; height: 100% !important; }
+
+  /* Annex C: certificate */
+  .cert { font-size: 10.5pt; line-height: 1.55; }
+  .cert h2 { text-align: center; font-size: 12.5pt; margin: 0 0 1mm; }
+  .cert .center { text-align: center; }
+  .cert p { text-align: justify; margin: 0 0 3mm; }
+  .cert ol.items { font-size: 9pt; line-height: 1.35; margin: 0 0 4mm 4mm; padding-left: 4mm; }
+  .cert ol.items li { margin-bottom: 1mm; }
+  .blank { display: inline-block; border-bottom: .6pt solid #000; min-width: 45mm; }
+  .sig { margin: 12mm 0 0 auto; width: 80mm; text-align: center; border-top: .7pt solid #000; padding-top: 1mm; font-size: 9.5pt; }
+  .jurat { margin-top: 10mm; }
+  .notary { margin-top: 6mm; font-size: 9.5pt; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+{{FORM_PAGES}}
+
+<section class="annex">
+  <h1>Annex A. Screenshots of the offered system</h1>
+  <div class="sub">{{N_SHOTS}} screenshots taken from the running system with its demonstration data. On each, the part of the
+  screen that answers a Technical Specification item is <span class="hl">highlighted</span> and tagged with the item's
+  number (<span class="tagx">1.20</span>); the items and the highlighted terms are listed below the screenshot.</div>
+  {{ANNEX_A}}
+</section>
+
+<section class="annex">
+  <h1>Annex B. System diagrams (standard UML and entity-relationship)</h1>
+  <div class="sub">{{N_DIAGRAMS}} diagrams of the offered system: system architecture, deployment, data flow, use case, class,
+  sequence, activity, state, component and entity-relationship diagrams (Technical Specifications 27.7.2 and 27.7.14).</div>
+  {{ANNEX_B}}
+</section>
+
+<section class="annex cert">
+  <div class="center"><b>Annex C</b></div>
+  <h2>CERTIFICATE OF COMPLIANCE UNDER OATH</h2>
+  <div class="center" style="margin-bottom:6mm">Procurement of Implementation and Maintenance of a Financial Accounting System (Re-Bid)<br>
+  PR No. 09-08-260418</div>
+  <p>REPUBLIC OF THE PHILIPPINES )<br>CITY/MUNICIPALITY OF <span class="blank"></span> ) S.S.</p>
+  <p>I, <span class="blank" style="min-width:60mm"></span>, of legal age, <span class="blank" style="min-width:25mm"></span>
+  (civil status), Filipino, with office address at <span class="blank" style="min-width:80mm"></span>, after having been duly
+  sworn in accordance with law, hereby depose and state that:</p>
+  <p>1. I am the duly authorized representative of <span class="blank" style="min-width:70mm"></span> (the “Bidder”), with
+  authority to make this certificate on its behalf;</p>
+  <p>2. The Bidder complies, and shall comply for the duration of the contract, with the following items of Section VII.
+  Technical Specifications, which are commercial, delivery, service, warranty, licensing and hardware commitments that
+  cannot be shown by a screenshot or a diagram of the system:</p>
+  <p style="padding-left:6mm"><b>Items {{CERT_ITEMS}}</b>, as stated in Section VII of the Bidding Documents (PR No.
+  09-08-260418), covering the barcode scanning device, label printer and labels; regular regulatory updates at no cost;
+  the system manuals and data dictionary; the independent vulnerability assessment and penetration testing; patching and
+  software composition analysis; source-code obligations; unlimited perpetual licences; training; the BIR Permit to Use
+  deliverables; the eligibility of the supplier; the delivery, training, acceptance and rollout schedule; and the warranty,
+  software assurance, service levels and remedies;</p>
+  <p>3. I am executing this certificate as documentary support for the Bidder's Statement of Compliance with the Technical
+  Specifications, and I am aware that any false statement may be considered fraudulent under ITB Clause 3.1(a)(ii).</p>
+  <p>IN WITNESS WHEREOF, I have hereunto set my hand this <span class="blank" style="min-width:12mm"></span> day of
+  <span class="blank" style="min-width:30mm"></span> 2026 at <span class="blank"></span>, Philippines.</p>
+  <div class="sig">Affiant<br>(Signature over printed name)</div>
+  <p class="jurat">SUBSCRIBED AND SWORN to before me this <span class="blank" style="min-width:12mm"></span> day of
+  <span class="blank" style="min-width:30mm"></span> 2026 at <span class="blank"></span>, Philippines, affiant exhibiting to me
+  his/her <span class="blank" style="min-width:50mm"></span> (competent evidence of identity) issued on
+  <span class="blank" style="min-width:30mm"></span> at <span class="blank" style="min-width:30mm"></span>.</p>
+  <div class="sig">Notary Public</div>
+  <div class="notary">Doc. No. ______<br>Page No. ______<br>Book No. ______<br>Series of 2026.</div>
+</section>
+</body>
+</html>

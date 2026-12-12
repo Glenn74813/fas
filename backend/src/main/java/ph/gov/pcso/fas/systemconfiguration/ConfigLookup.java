@@ -1,6 +1,8 @@
 package ph.gov.pcso.fas.systemconfiguration;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -19,5 +21,15 @@ public interface ConfigLookup {
 
     default Optional<Value> effective(String key, LocalDate date) {
         return effective(key, "", date);
+    }
+
+    /** One approved version of a setting, with its effectivity and who proposed and approved it (TOR 19.10, 19.13). */
+    record Approved(String value, LocalDate effectiveFrom, LocalDate effectiveTo, java.util.UUID versionId, long proposedBy, String reason,
+            Long approvedBy, Instant approvedAt) {
+    }
+
+    /** Every approved version of the setting, oldest effectivity first. */
+    default List<Approved> approvedHistory(String key, String scopeRef) {
+        return List.of();
     }
 }

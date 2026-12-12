@@ -40,6 +40,7 @@ final class Fa {
     static final String TRANSFER_SERIES = "PROPERTY_TRANSFER";
     static final String DISPOSAL_SERIES = "PROPERTY_DISPOSAL";
     static final String COUNT_SERIES = "PROPERTY_COUNT";
+    static final String GATE_PASS_SERIES = "GATE_PASS";
 
     /** Posting-rule event; roles ASSET, ACCUMULATED_DEPRECIATION, DEPRECIATION_EXPENSE, SEMI_EXPENSE (subtype = class code), DISPOSAL_*,
      *  IMPAIRMENT_LOSS, ACCUMULATED_IMPAIRMENT. */

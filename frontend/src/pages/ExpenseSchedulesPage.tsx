@@ -4,9 +4,11 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import type { Ref, ScheduleDetail, ScheduleReport, ScheduleRow, Supplier, UnitNode, Voucher } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
-import { ACCOUNTS, AccountField } from '../app/AccountField'
+import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 const month = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-PH', { year: 'numeric', month: 'short' }) : '—')
 
@@ -30,10 +32,10 @@ export function ExpenseSchedulesPage() {
         </>} />
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
         <TextField type="date" size="small" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All</MenuItem>
           {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
+        </PickField>
       </Stack>
       <ErrorAlert error={report.error ?? post.error} />
       {post.data && <Alert severity={post.data.waiting.length ? 'warning' : 'success'} sx={{ mb: 2 }}>
@@ -52,6 +54,9 @@ export function ExpenseSchedulesPage() {
 }
 
 function Section({ title, label, rows, total, balanceLabel, onOpen }: { title: string; label: string; rows: ScheduleRow[]; total: number; balanceLabel: string; onOpen: (id: string) => void }) {
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   return (
     <>
       <Typography variant="h6" sx={{ mt: 2 }}>{title}</Typography>
@@ -61,7 +66,7 @@ function Section({ title, label, rows, total, balanceLabel, onOpen }: { title: s
           {rows.map((r) => (
             <TableRow key={r.id} hover sx={{ cursor: 'pointer' }} onClick={() => onOpen(r.id)}>
               <TableCell>{r.description}{r.reference ? ` · ${r.reference}` : ''}{r.supplierName ? <div style={{ fontSize: 12 }}>{r.supplierName}</div> : null}</TableCell>
-              <TableCell>{r.fundCode} · {r.orgUnitCode}</TableCell><TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{r.balanceAccount} / {r.expenseAccount}</TableCell>
+              <TableCell>{fundName(r.fundCode)} · {officeName(r.orgUnitCode)}</TableCell><TableCell sx={{ fontSize: 12 }}><span style={{ fontFamily: 'monospace' }}>{r.balanceAccount}</span> {accountNames.get(r.balanceAccount) ?? ''} / <span style={{ fontFamily: 'monospace' }}>{r.expenseAccount}</span> {accountNames.get(r.expenseAccount) ?? ''}</TableCell>
               <TableCell>{month(r.startMonth)} · {r.months}</TableCell><TableCell align="right">{peso(r.totalAmount)}</TableCell><TableCell align="right">{peso(r.recognized)}</TableCell>
               <TableCell align="right">{r.kind === 'ACCRUED' ? peso(r.settled) : '—'}</TableCell><TableCell align="right">{peso(r.balance)}</TableCell>
               <TableCell>{month(r.nextPeriod)}</TableCell><TableCell>{r.status.replace('_', ' ').toLowerCase()}</TableCell>
@@ -89,19 +94,19 @@ function ScheduleEditor({ onClose }: { onClose: () => void }) {
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-            <TextField select label="Kind" value={f.kind} onChange={set('kind')} sx={{ minWidth: 160 }}>
+            <PickField label="Kind" value={f.kind} onChange={set('kind')} sx={{ minWidth: 160 }}>
               <MenuItem value="PREPAID">Prepaid</MenuItem><MenuItem value="ACCRUED">Accrued</MenuItem>
-            </TextField>
-            <TextField select label="Fund" value={f.fundCode} onChange={set('fundCode')} sx={{ minWidth: 160 }}>
+            </PickField>
+            <PickField label="Fund" value={f.fundCode} onChange={set('fundCode')} sx={{ minWidth: 160 }}>
               {(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
-            </TextField>
-            <TextField select label="Office charged" value={f.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 200 }}>
+            </PickField>
+            <PickField label="Office charged" value={f.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 200 }}>
               {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-            </TextField>
-            <TextField select label="Supplier (optional)" value={f.supplierId} onChange={set('supplierId')} sx={{ minWidth: 260 }}>
+            </PickField>
+            <PickField label="Supplier (optional)" value={f.supplierId} onChange={set('supplierId')} sx={{ minWidth: 260 }}>
               <MenuItem value="">None</MenuItem>
               {(suppliers.data ?? []).map((x) => <MenuItem key={x.id} value={x.id}>{x.code} · {x.name}</MenuItem>)}
-            </TextField>
+            </PickField>
           </Stack>
           <TextField label="Description" value={f.description} onChange={set('description')} />
           <TextField label="Reference (contract, policy, voucher)" value={f.reference} onChange={set('reference')} />
@@ -125,6 +130,9 @@ function ScheduleEditor({ onClose }: { onClose: () => void }) {
 
 function ScheduleDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   const s = useQuery({ queryKey: ['schedule', id], queryFn: () => api<ScheduleDetail>(`/api/v1/ap/expense-schedules/${id}`) })
   const vouchers = useQuery({ queryKey: ['vouchers', 'settle'], enabled: s.data?.kind === 'ACCRUED' && can('ap:dv:read'),
     queryFn: async () => [...await api<Voucher[]>('/api/v1/ap/vouchers?status=APPROVED'), ...await api<Voucher[]>('/api/v1/ap/vouchers?status=PAID')] })
@@ -139,7 +147,7 @@ function ScheduleDialog({ id, onClose }: { id: string; onClose: () => void }) {
         <ErrorAlert error={s.error ?? settle.error} />
         {d && (
           <>
-            <Typography variant="body2" color="text.secondary">{d.fundCode} · {d.orgUnitCode} · {d.balanceAccount} / {d.expenseAccount} · {d.status.replace('_', ' ').toLowerCase()}
+            <Typography variant="body2" color="text.secondary">{fundName(d.fundCode)} · {officeName(d.orgUnitCode)} · {d.balanceAccount} {accountNames.get(d.balanceAccount) ?? ''} / {d.expenseAccount} {accountNames.get(d.expenseAccount) ?? ''} · {d.status.replace('_', ' ').toLowerCase()}
               {d.decisionReason ? ` · ${d.decisionReason}` : ''}</Typography>
             <Typography sx={{ my: 1 }}>{peso(d.totalAmount)} over {d.months} month(s) · recognized {peso(d.recognized)}{d.kind === 'ACCRUED' ? ` · settled ${peso(d.settled)}` : ''} · balance <b>{peso(d.balance)}</b></Typography>
             <Table size="small" aria-label="Months">
@@ -150,9 +158,9 @@ function ScheduleDialog({ id, onClose }: { id: string; onClose: () => void }) {
             </Table>
             {d.kind === 'ACCRUED' && can('ap:schedule:manage') && (d.status === 'ACTIVE' || d.status === 'COMPLETED') && (
               <Stack direction="row" sx={{ gap: 2, mt: 2, flexWrap: 'wrap' }}>
-                <TextField select size="small" label="Voucher that pays it" value={dvId} onChange={(e) => setDvId(e.target.value)} sx={{ minWidth: 280 }}>
+                <PickField size="small" label="Voucher that pays it" value={dvId} onChange={(e) => setDvId(e.target.value)} sx={{ minWidth: 280 }}>
                   {(vouchers.data ?? []).map((v) => <MenuItem key={v.id} value={v.id}>{v.dvNo} · {v.payeeName} · {peso(v.grossAmount)} · {formatDate(v.dvDate)}</MenuItem>)}
-                </TextField>
+                </PickField>
                 <TextField size="small" label="Amount settled" value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
                 <Button variant="outlined" disabled={settle.isPending || !dvId} onClick={() => settle.mutate(undefined)}>Record settlement</Button>
               </Stack>

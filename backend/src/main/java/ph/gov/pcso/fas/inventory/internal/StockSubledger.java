@@ -39,13 +39,18 @@ class StockSubledger implements SubsidiaryLedger {
     }
 
     @Override
-    public List<Balance> balances() {
+    public List<Balance> balances(java.time.LocalDate asOf) {
         var out = new TreeMap<String, BigDecimal>();
+        // the running balance after each item's last movement on or before the date
         jdbc.sql("""
-                SELECT b.fund_code, c.code, SUM(b.total_cost) FROM inv.stock_balance b JOIN inv.item i ON i.id = b.item_id
-                JOIN inv.item_category c ON c.id = i.category_id GROUP BY b.fund_code, c.code""")
+                SELECT m.fund_code, c.code, SUM(m.balance_cost)
+                FROM inv.stock_movement m
+                JOIN (SELECT item_id, warehouse_id, fund_code, MAX(id) AS last_id FROM inv.stock_movement WHERE movement_date <= :d
+                      GROUP BY item_id, warehouse_id, fund_code) last ON last.last_id = m.id
+                JOIN inv.item i ON i.id = m.item_id JOIN inv.item_category c ON c.id = i.category_id
+                GROUP BY m.fund_code, c.code""").param("d", asOf)
                 .query((rs, n) -> new Object[] {rs.getString(1), rs.getString(2), rs.getBigDecimal(3)}).list()
-                .forEach(r -> out.merge(r[0] + "|" + rules.account("INVENTORY", "STOCK", (String) r[0], (String) r[1], clock.today()), (BigDecimal) r[2],
+                .forEach(r -> out.merge(r[0] + "|" + rules.account("INVENTORY", "STOCK", (String) r[0], (String) r[1], asOf), (BigDecimal) r[2],
                         BigDecimal::add));
         return out.entrySet().stream().map(e -> new Balance(e.getKey().split("\\|")[0], e.getKey().split("\\|")[1], e.getValue())).toList();
     }

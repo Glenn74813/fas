@@ -40,9 +40,12 @@ class BillingReports {
     private final BusinessClock clock;
     private final boolean scheduling;
 
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
+
     BillingReports(CustomerRepository customers, BillingStatementRepository bills, PaymentRepository payments, EDocumentRepository edocs, BillService billing,
             PaymentService payment, NotificationApi notifications, UserDirectory users, AccessGuard access, BusinessClock clock,
-            @Value("${fas.scheduling.enabled:true}") boolean scheduling) {
+            @Value("${fas.scheduling.enabled:true}") boolean scheduling, ph.gov.pcso.fas.organization.ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.customers = customers;
         this.bills = bills;
         this.payments = payments;
@@ -100,8 +103,21 @@ class BillingReports {
     /** Unpaid bills by days past due: current, 1–30, 31–60, 61–90, over 90 (or the limits given). */
     @Transactional(readOnly = true)
     public Aging aging(LocalDate asOf, List<Integer> limits) {
+        return aging(asOf, limits, null);
+    }
+
+    /** As above, for the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Aging aging(LocalDate asOf, List<Integer> limits, java.util.UUID dimensionUnitId) {
+        return aging(asOf, limits, dimensionUnitId, null);
+    }
+
+    /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
+    @Transactional(readOnly = true)
+    public Aging aging(LocalDate asOf, List<Integer> limits, java.util.UUID dimensionUnitId, String dimensionAsOf) {
         access.require(Bill.READ);
         var date = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, date);
         var bounds = limits == null || limits.isEmpty() ? List.of(30, 60, 90) : limits.stream().sorted().toList();
         var totals = new LinkedHashMap<String, BigDecimal>();
         totals.put("current", BigDecimal.ZERO);
@@ -113,7 +129,7 @@ class BillingReports {
         totals.put("over " + bounds.get(bounds.size() - 1), BigDecimal.ZERO);
         var rows = new ArrayList<AgingRow>();
         for (var b : bills.open()) {
-            if (b.getBillDate().isAfter(date)) {
+            if (b.getBillDate().isAfter(date) || !by.includes(b.getOrgUnitId())) {
                 continue;
             }
             var days = Math.max(0, ChronoUnit.DAYS.between(b.getDueDate(), date));

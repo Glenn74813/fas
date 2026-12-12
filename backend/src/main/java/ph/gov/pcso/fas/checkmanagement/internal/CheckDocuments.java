@@ -36,6 +36,43 @@ class CheckDocuments extends ReportDocuments {
         this.clock = clock;
     }
 
+    /** Readers of the checks screens see the history of these documents (TOR 1.8); pseudo-types without a workflow show the audit trail. */
+    @Override
+    public Map<String, String> timelinePermissions() {
+        return Map.of("CHK_CANCEL", "chk:check:read", "CHK_STALE", "chk:check:read", "CHK_CHECK", "chk:check:read", "CHK_SIGN", "chk:check:read",
+                "CHK_RELEASED_VOID", "chk:check:read", "CHK_FORM_VOID", "chk:check:read", "CHK_REPRINT", "chk:check:read", "CHK_OUTSIDE_PAY",
+                "chk:check:read");
+    }
+
+    /**
+     * Increment 131 (TOR 15.10): approvals of a check that are kept under their own request's ID appear in the check's
+     * history: its void after release, its reprints, and a spoiled-form void of the same number on the same account.
+     */
+    @Override
+    public List<String> relatedRefs(String workflowType, List<String> refs) {
+        var checkIds = refs.stream().map(CheckDocuments::uuid).filter(java.util.Objects::nonNull).toList();
+        if (checkIds.isEmpty()) {
+            return List.of();
+        }
+        var sql = switch (workflowType) {
+            case "CHK_RELEASED_VOID" -> "SELECT v.public_id FROM chk.released_check_void v JOIN chk.[check] c ON c.id = v.check_id WHERE c.public_id IN (:ids)";
+            case "CHK_REPRINT" -> "SELECT r.public_id FROM chk.reprint_request r JOIN chk.[check] c ON c.id = r.check_id WHERE c.public_id IN (:ids)";
+            case "CHK_FORM_VOID" -> "SELECT f.public_id FROM chk.check_form_void f JOIN chk.[check] c ON c.bank_account_id = f.bank_account_id "
+                    + "AND c.check_no = f.check_no WHERE c.public_id IN (:ids)";
+            default -> null;
+        };
+        return sql == null ? List.of() : jdbc.sql(sql).param("ids", checkIds).query(String.class).list().stream().map(r -> r.toLowerCase(java.util.Locale.ROOT))
+                .toList();
+    }
+
+    private static java.util.UUID uuid(String s) {
+        try {
+            return java.util.UUID.fromString(s.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     @Override
     protected LocalDate today() {
         return clock.today();
@@ -44,8 +81,9 @@ class CheckDocuments extends ReportDocuments {
     @Override
     protected List<Report> reports() {
         return List.of(
-                new Report("REPORT_OF_CHECKS_ISSUED", "Report of Checks Issued (RCI)", "a period (from:to); bank= the bank account code",
-                        List.of("period", "reportNo", "bankAccount", "bankName", "fundCluster", "rows[date, checkNo, dvNo, payee, particulars, amount, status]",
+                new Report("REPORT_OF_CHECKS_ISSUED", "Report of Checks Issued (RCI)",
+                        "a period (from:to); bank= the bank account code; dimensionUnitId= (and dimensionAsOf=REPORT_DATE or CURRENT) for the vouchers of the offices under a sector, region, branch …",
+                        List.of("period", "coverage", "reportNo", "bankAccount", "bankName", "fundCluster", "rows[date, checkNo, dvNo, payee, particulars, amount, status]",
                                 "total", "count", "cancelled", "copyLabel", "printedBy", "printedAt"),
                         this::checksIssued),
                 new Report("ACCOUNTABLE_FORMS", "Report of Accountability for Accountable Forms (RAAF)", "a period (from:to): the check booklets",
@@ -61,11 +99,13 @@ class CheckDocuments extends ReportDocuments {
             throw new Errors.RuleViolation("REQUIRED", "Give the bank account code (bank=)");
         }
         var bank = banks.findByCode(code).orElseThrow(() -> new Errors.NotFound("Bank account " + code));
-        var rec = treasury.checkDisbursementRecord(bank.publicId(), p[0], p[1]);
+        var rec = treasury.checkDisbursementRecord(bank.publicId(), p[0], p[1],
+                ph.gov.pcso.fas.organization.ReportingDimensions.By.of(r.param("dimensionUnitId"), r.param("dimensionAsOf")));
         var rows = rec.rows().stream().map(x -> row("date", date(x.checkDate()), "checkNo", x.checkNo(), "dvNo", x.dvNo(), "payee", x.payee(),
                 "particulars", x.particulars(), "amount", "CANCELLED".equals(x.status()) ? "Cancelled" : amount(x.amount()), "status", words(x.status()))).toList();
         var m = new HashMap<String, Object>();
-        m.put("period", periodLabel(p));
+        m.put("period", rec.coverage().isEmpty() ? periodLabel(p) : periodLabel(p) + " · " + rec.coverage());
+        m.put("coverage", rec.coverage());
         m.put("reportNo", bank.code() + "-" + p[0].getYear() + "-" + String.format("%02d", p[0].getMonthValue()));
         m.put("bankAccount", bank.code());
         m.put("bankName", bank.bankName());

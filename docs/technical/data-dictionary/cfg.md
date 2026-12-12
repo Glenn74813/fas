@@ -16,6 +16,7 @@ Created in `V1_4__systemconfiguration.sql`.
 | `scope_type` | nvarchar(10) | no |  | Allowed values: FUND, GLOBAL, ORG_UNIT |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `created_by` | bigint | yes |  | User who created it. |
+| `account_fields` | nvarchar(400) | yes |  | The parts of the value that are account codes (TOR 1.10), e.g. =ACCOUNTS; null when none. See V8_9. |
 
 - check ck_ck_scope: `([scope_type]='FUND' OR [scope_type]='ORG_UNIT' OR [scope_type]='GLOBAL')`
 - check ck_ck_type: `([value_type]='JSON' OR [value_type]='DATE' OR [value_type]='BOOLEAN' OR [value_type]='DECIMAL' OR [value_type]='INTEGER' OR [value_type]='STRING')`
@@ -110,7 +111,7 @@ Created in `V1_4__systemconfiguration.sql`.
 | `name` | nvarchar(200) | no |  |  |
 | `document_type` | nvarchar(60) | no |  |  |
 | `scope_dimensions` | nvarchar(100) | no |  | Comma-separated, upper-case dimension names; empty = one counter for the whole series. |
-| `reset_policy` | nvarchar(10) | no |  | Allowed values: NEVER, YEARLY |
+| `reset_policy` | nvarchar(10) | no |  | Allowed values: MONTHLY, NEVER, YEARLY |
 | `active` | bit | no |  |  |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `created_by` | bigint | yes |  | User who created it. |
@@ -118,5 +119,5 @@ Created in `V1_4__systemconfiguration.sql`.
 
 - unique: uq_number_series_code (code)
 - unique: uq_number_series_public (public_id)
-- check ck_ns_reset: `([reset_policy]='YEARLY' OR [reset_policy]='NEVER')`
+- check ck_ns_reset: `([reset_policy]='MONTHLY' OR [reset_policy]='YEARLY' OR [reset_policy]='NEVER')`
 

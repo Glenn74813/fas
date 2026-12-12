@@ -26,19 +26,26 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router'
+import { VoucherFunding } from './PaymentProcessingPage'
 import { api } from '../api/client'
 import type { AgingRow, Ref, Supplier, UnitNode, Voucher, VoucherPreview } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, formatDateTime, today, useAction } from '../app/components'
-import { ACCOUNTS, AccountField } from '../app/AccountField'
-import { DocumentHistory } from '../app/DocumentHistory'
+import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
+import { DocumentHistory, manilaTime, postedText } from '../app/DocumentHistory'
 import { type Page, Pager, SortCell, pageQuery, usePaging } from '../app/paging'
 import { PrintButton, PrintDialog } from '../app/PrintDocument'
 import { SupportingDocuments } from '../app/SupportingDocuments'
 import { useSession } from '../app/session'
 import { draftTotals, peso } from './JournalsPage'
 import { Bir2307Tab } from './Bir2307'
+import { ByFund, FundFilter, ScanField, VoucherBarcode } from './PayablesScan'
 import { BillingAge, MatchExceptions, SupplierInvoices } from './SupplierInvoices'
 import { RequestOverrideButton } from './BudgetPage'
+import { PickField } from '../app/PickField'
+import { useReportBy } from '../app/ReportBy'
+import { ForeignCurrencyFields, PESOS, foreignBody } from '../app/ForeignCurrencyFields'
+import { foreignAmount, rateText } from './ForeignCurrencyPage'
 
 const STATUS_COLOR: Record<string, 'default' | 'info' | 'success' | 'warning' | 'error'> = {
   DRAFT: 'default', PENDING_APPROVAL: 'info', APPROVED: 'success', PAID: 'success', CANCEL_PENDING: 'warning', CANCELLED: 'default', REJECTED: 'error',
@@ -70,6 +77,7 @@ export function PayablesPage() {
         <Tab value="billings" label="Billing age" />
         <Tab value="aging" label="Aging" />
         <Tab value="ledger" label="Supplier ledger" />
+        <Tab value="byfund" label="By fund" />
         <Tab value="bir2307" label="BIR 2307" />
       </Tabs>
       {tab === 'bir2307' && <Bir2307Tab />}
@@ -79,12 +87,14 @@ export function PayablesPage() {
       {tab === 'billings' && <BillingAge />}
       {tab === 'aging' && <Aging />}
       {tab === 'ledger' && <SupplierLedger />}
+      {tab === 'byfund' && <ByFund />}
     </>
   )
 }
 
 function Vouchers({ openId, onOpen }: { openId: string | null; onOpen: (id: string | null) => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
   const [status, setStatus] = useState('')
   const { paging, setPaging, sortBy, reset } = usePaging('dvDate')
   const page = useQuery({ queryKey: ['vouchers', status, paging], queryFn: () => api<Page<Voucher>>(`/api/v1/ap/vouchers/page?${status ? `status=${status}&` : ''}${pageQuery(paging)}`) })
@@ -96,10 +106,11 @@ function Vouchers({ openId, onOpen }: { openId: string | null; onOpen: (id: stri
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
         {can('ap:dv:create') && <Button variant="contained" onClick={() => setEditing('new')}>New voucher</Button>}
         <Button onClick={() => setTransmitting(true)}>Transmittal slip</Button>
-        <TextField select size="small" label="Status" value={status} onChange={(e) => { setStatus(e.target.value); reset() }} sx={{ minWidth: 180 }}>
+        <ScanField />
+        <PickField size="small" label="Status" value={status} onChange={(e) => { setStatus(e.target.value); reset() }} sx={{ minWidth: 180 }}>
           <MenuItem value="">Any</MenuItem>
           {Object.keys(STATUS_COLOR).map((s) => <MenuItem key={s} value={s}>{s.replace('_', ' ').toLowerCase()}</MenuItem>)}
-        </TextField>
+        </PickField>
       </Stack>
       <ErrorAlert error={list.error} />
       <Table size="small" aria-label="Disbursement vouchers">
@@ -108,17 +119,21 @@ function Vouchers({ openId, onOpen }: { openId: string | null; onOpen: (id: stri
           <SortCell label="Payee" sortKey="payee" paging={paging} onSort={sortBy} /><SortCell label="Fund" sortKey="fund" paging={paging} onSort={sortBy} /><TableCell>Particulars</TableCell>
           <SortCell label="Gross" sortKey="grossAmount" paging={paging} onSort={sortBy} align="right" /><SortCell label="Net" sortKey="netAmount" paging={paging} onSort={sortBy} align="right" />
           <SortCell label="Status" sortKey="status" paging={paging} onSort={sortBy} />
+          <TableCell>Approved on</TableCell><TableCell>Posted on</TableCell>
         </TableRow></TableHead>
         <TableBody>
           {(list.data ?? []).map((v) => (
             <TableRow key={v.id} hover sx={{ cursor: 'pointer' }} onClick={() => onOpen(v.id)}>
               <TableCell sx={{ fontFamily: 'monospace' }}>{v.dvNo ?? '(draft)'}</TableCell><TableCell>{formatDate(v.dvDate)}</TableCell>
-              <TableCell>{v.payeeName}</TableCell><TableCell>{v.fundCode}</TableCell><TableCell>{v.particulars}</TableCell>
-              <TableCell align="right">{peso(v.grossAmount)}</TableCell><TableCell align="right">{peso(v.netAmount)}</TableCell>
+              <TableCell>{v.payeeName}</TableCell><TableCell>{fundName(v.fundCode)}</TableCell><TableCell>{v.particulars}</TableCell>
+              <TableCell align="right">{peso(v.grossAmount)}{v.foreign?.gross != null && <Typography variant="caption" component="div" color="text.secondary">{foreignAmount(v.foreign.gross, v.foreign.currency)}</Typography>}</TableCell>
+              <TableCell align="right">{peso(v.netAmount)}</TableCell>
               <TableCell><StatusChip status={v.status} /></TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{v.approvedAt ? manilaTime(v.approvedAt) : ''}</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{postedText(v.journalNo, v.postedAt)}</TableCell>
             </TableRow>
           ))}
-          {list.data?.length === 0 && <TableRow><TableCell colSpan={8}>No vouchers.</TableCell></TableRow>}
+          {list.data?.length === 0 && <TableRow><TableCell colSpan={10}>No vouchers.</TableCell></TableRow>}
         </TableBody>
       </Table>
       <Pager page={page.data} paging={paging} onChange={setPaging} />
@@ -151,10 +166,10 @@ function TransmittalDialog({ onClose }: { onClose: () => void }) {
         <Stack direction="row" sx={{ gap: 2, mt: 1, mb: 2, flexWrap: 'wrap' }}>
           <TextField label="To (receiving office)" value={to} onChange={(e) => setTo(e.target.value)} sx={{ minWidth: 300 }} />
           <TextField label="Purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
-          <TextField select label="Status" value={status} onChange={(e) => { setStatus(e.target.value); reset() }} sx={{ minWidth: 180 }}>
+          <PickField label="Status" value={status} onChange={(e) => { setStatus(e.target.value); reset() }} sx={{ minWidth: 180 }}>
             <MenuItem value="">Any</MenuItem>
             {Object.keys(STATUS_COLOR).filter((s) => s !== 'DRAFT').map((s) => <MenuItem key={s} value={s}>{s.replace('_', ' ').toLowerCase()}</MenuItem>)}
-          </TextField>
+          </PickField>
         </Stack>
         <ErrorAlert error={page.error} />
         <Table size="small" aria-label="Vouchers to transmit">
@@ -182,7 +197,7 @@ function TransmittalDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-interface DocumentCheck { checklistInForce: boolean; claimType: string | null; claimName: string | null; required: string[]; missing: string[] }
+interface DocumentCheck { checklistInForce: boolean; claimType: string | null; claimName: string | null; required: string[]; missing: string[]; builtIn?: boolean }
 interface ClaimType { code: string; name: string; documents: string[] }
 
 /**
@@ -202,15 +217,15 @@ function ClaimDocuments({ voucherId, claimType, open }: { voucherId: string; cla
       {c?.checklistInForce && (
         <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
           {open && can('ap:dv:create') ? (
-            <TextField select size="small" label="Kind of claim" value={claimType ?? ''} onChange={(e) => setType.mutate(e.target.value)} sx={{ minWidth: 280 }}>
+            <PickField size="small" label="Kind of claim" value={claimType ?? ''} onChange={(e) => setType.mutate(e.target.value)} sx={{ minWidth: 280 }}>
               <MenuItem value="">Not chosen</MenuItem>
               {(types.data ?? []).map((t) => <MenuItem key={t.code} value={t.code}>{t.name}</MenuItem>)}
-            </TextField>
+            </PickField>
           ) : <Typography variant="body2">Kind of claim: {c.claimName ?? 'not chosen'}</Typography>}
           {c.claimName && (c.missing.length === 0
             ? <Chip size="small" color="success" label="All required documents filed" />
             : <Chip size="small" color="warning" label={`Missing: ${c.missing.join(', ')}`} />)}
-          {!c.claimName && open && <Chip size="small" color="warning" label="Choose the kind of claim before it can be approved" />}
+          {!c.claimName && open && <Chip size="small" color="warning" label={c.builtIn ? 'Choose the kind of claim to see the documents it needs (COA Circular 2012-001)' : 'Choose the kind of claim before it can be approved'} />}
         </Stack>
       )}
       <SupportingDocuments ownerType="DISBURSEMENT_VOUCHER" ownerRef={voucherId} suggested={c?.missing ?? []} />
@@ -220,6 +235,9 @@ function ClaimDocuments({ voucherId, claimType, open }: { voucherId: string; cla
 
 function VoucherDialog({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (v: Voucher) => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   const voucher = useQuery({ queryKey: ['voucher', id], queryFn: () => api<Voucher>(`/api/v1/ap/vouchers/${id}`) })
   const v = voucher.data
   const draft = v?.status === 'DRAFT'
@@ -238,13 +256,21 @@ function VoucherDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
         <ErrorAlert error={voucher.error ?? preview.error ?? submit.error} />
         {v && (
           <>
+            {v.dvNo && <VoucherBarcode dvNo={v.dvNo} />}
             <Typography sx={{ mb: 1 }}>{v.particulars}</Typography>
-            <Typography variant="body2" color="text.secondary">{v.fundCode} · {v.orgUnitCode} · supplier {v.supplierCode}</Typography>
+            <Typography variant="body2" color="text.secondary">{fundName(v.fundCode)} · {officeName(v.orgUnitCode)} · supplier {v.supplierCode}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} aria-label="Voucher dates">
               Voucher date {formatDate(v.dvDate)} · prepared {formatDateTime(v.preparedAt)}
               {v.approvedAt && ` · approved ${formatDateTime(v.approvedAt)}`}{v.paidAt && ` · paid ${formatDateTime(v.paidAt)}`}
             </Typography>
             {v.decisionReason && <Alert severity="warning" sx={{ mb: 2 }}>{v.decisionReason}</Alert>}
+            {v.foreign && (
+              <Alert severity="info" sx={{ mb: 2 }} aria-label="Foreign currency">
+                Billed in {v.foreign.currency}: {foreignAmount(v.foreign.gross ?? 0, v.foreign.currency)} gross, {foreignAmount(v.foreign.net ?? 0, v.foreign.currency)} payable,
+                booked at {rateText(v.foreign.rate)} {v.foreign.rateReason ? `(own rate: ${v.foreign.rateReason})` : `(approved rate of ${formatDate(v.foreign.rateDate)})`}.
+                The peso amounts below are what is posted; the check pays the {v.foreign.currency} amount at the rate on its date, and any difference is a realized exchange gain or loss.
+              </Alert>
+            )}
             {v.invoiceId && (
               <Alert severity="info" sx={{ mb: 2 }}>
                 Pays a matched supplier invoice (<Link component={RouterLink} to={`/payables?tab=invoices&invoice=${v.invoiceId}`}>open the match</Link>). Its lines clear the AP clearing account; the budget was charged when the goods were accepted and is not charged again.
@@ -257,7 +283,7 @@ function VoucherDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
             </Table>
             <Typography variant="subtitle2">Charged to</Typography>
             <Table size="small" sx={{ mb: 2 }}>
-              <TableBody>{v.lines.map((l) => <TableRow key={l.lineNo}><TableCell sx={{ fontFamily: 'monospace' }}>{l.accountCode}</TableCell><TableCell>{l.description}</TableCell><TableCell align="right">{peso(l.amount)}</TableCell></TableRow>)}</TableBody>
+              <TableBody>{v.lines.map((l) => <TableRow key={l.lineNo}><TableCell><span style={{ fontFamily: 'monospace' }}>{l.accountCode}</span> {accountNames.get(l.accountCode) ?? ''}</TableCell><TableCell>{l.description}</TableCell><TableCell align="right">{peso(l.amount)}</TableCell></TableRow>)}</TableBody>
             </Table>
             {(draft ? preview.data?.taxes : v.taxes)?.map((t) => (
               <Typography key={t.taxCode} variant="body2">Withholding {t.taxCode} {t.description}: {(t.rate * 100).toFixed(2)}% of {peso(t.baseAmount)} = {peso(t.amount)}</Typography>
@@ -270,7 +296,7 @@ function VoucherDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
                 <Typography variant="subtitle2" sx={{ mt: 2 }}>Budget check</Typography>
                 {preview.data.budget.map((b) => (
                   <Typography key={b.lineNo} variant="body2" color={b.exceeds ? 'error' : 'text.secondary'}>
-                    Line {b.lineNo} {b.accountCode}: {peso(b.amount)}{b.problem ? ` — ${b.problem}` : b.controlMode === 'EXEMPT' ? ' — not budget-controlled' : b.controlMode === 'CHARGED_AT_RECEIPT' ? ' — charged to the budget when the goods were accepted' : ` of ${peso(b.available ?? 0)} available${b.controlMode ? ` (${b.controlMode.toLowerCase()} control)` : ''}`}
+                    Line {b.lineNo} {b.accountCode} {accountNames.get(b.accountCode ?? '') ?? ''}: {peso(b.amount)}{b.problem ? ` — ${b.problem}` : b.controlMode === 'EXEMPT' ? ' — not budget-controlled' : b.controlMode === 'CHARGED_AT_RECEIPT' ? ' — charged to the budget when the goods were accepted' : ` of ${peso(b.available ?? 0)} available${b.controlMode ? ` (${b.controlMode.toLowerCase()} control)` : ''}`}
                   </Typography>
                 ))}
                 {draft && softExceeded && <TextField label="Reason for exceeding the budget (soft control)" value={ack} onChange={(e) => setAck(e.target.value)} fullWidth sx={{ mt: 1 }} />}
@@ -286,6 +312,7 @@ function VoucherDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
               </>
             )}
             <ClaimDocuments voucherId={v.id} claimType={v.claimType ?? null} open={draft || pending} />
+            <VoucherFunding voucherId={v.id} />
             <DocumentHistory types={['AP_DV', 'AP_DV_CANCEL']} refs={[v.id, v.dvNo]} />
           </>
         )}
@@ -297,6 +324,9 @@ function VoucherDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
         {/* Any preparer may ask to cancel an approved, unpaid voucher (it still goes through approval), so one who leaves strands none. */}
         {v && v.status === 'APPROVED' && can('ap:dv:create') && <Button color="error" onClick={() => setCancelling(true)}>Request cancellation</Button>}
         {v && <PrintButton type="DISBURSEMENT_VOUCHER" docRef={v.id} label="Print DV" title={`Disbursement Voucher ${v.dvNo ?? ''}`} />}
+        {v && ['APPROVED', 'PAID'].includes(v.status) && <PrintButton type="DV_WITH_CHECK" docRef={`dv:${v.id}`} label="Print DV with check" title={`Disbursement Voucher ${v.dvNo ?? ''} with its check`} />}
+        {v && ['APPROVED', 'PAID', 'CANCEL_PENDING'].includes(v.status) && v.taxes.some((t) => t.amount > 0) &&
+          <PrintButton type="BIR_2307" docRef={`dv:${v.id}`} label="BIR 2307 for this voucher" title={`BIR Form 2307 for voucher ${v.dvNo ?? ''}`} />}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
       {cancelling && (
@@ -319,19 +349,25 @@ function VoucherEditor({ voucher, onClose, onSaved }: { voucher: Voucher | null;
     fundCode: voucher?.fundCode ?? '', orgUnitId: voucher?.orgUnitId ?? '', supplierId: voucher?.supplierId ?? '',
     dvDate: voucher?.dvDate ?? today(), particulars: voucher?.particulars ?? '',
   })
+  const [fx, setFx] = useState(voucher?.foreign
+    ? { currency: voucher.foreign.currency, fxRate: voucher.foreign.rateReason ? String(voucher.foreign.rate) : '', fxRateReason: voucher.foreign.rateReason ?? '' }
+    : PESOS)
+  const fb = voucher?.foreign?.billingAmounts
+  const fl = voucher?.foreign?.lineAmounts
   const [billings, setBillings] = useState<Billing[]>(voucher
-    ? voucher.billings.map((b) => ({ invoiceNo: b.invoiceNo, invoiceDate: b.invoiceDate, amount: String(b.amount), description: b.description ?? '' }))
+    ? voucher.billings.map((b, i) => ({ invoiceNo: b.invoiceNo, invoiceDate: b.invoiceDate, amount: String(fb?.[i] ?? b.amount), description: b.description ?? '' }))
     : [{ invoiceNo: '', invoiceDate: today(), amount: '', description: '' }])
   const [charges, setCharges] = useState<Charge[]>(voucher
-    ? voucher.lines.map((l) => ({ accountCode: l.accountCode, description: l.description ?? '', amount: String(l.amount) }))
+    ? voucher.lines.map((l, i) => ({ accountCode: l.accountCode, description: l.description ?? '', amount: String(fl?.[i] ?? l.amount) }))
     : [{ accountCode: '', description: '', amount: '' }])
   const set = (k: keyof typeof h) => (e: { target: { value: string } }) => setH({ ...h, [k]: e.target.value })
   const save = useAction(() => {
-    const body = { ...h, billings, lines: charges }
+    const body = { ...h, billings, lines: charges, ...foreignBody(fx) }
     return voucher ? api<Voucher>(`/api/v1/ap/vouchers/${voucher.id}`, { method: 'PUT', body }) : api<Voucher>('/api/v1/ap/vouchers', { method: 'POST', body })
   }, [['vouchers']])
   const billed = draftTotals(billings.map((b) => ({ debit: b.amount, credit: '' }))).debit
   const charged = draftTotals(charges.map((c) => ({ debit: c.amount, credit: '' }))).debit
+  const money = (n: number) => (fx.currency ? foreignAmount(n, fx.currency) : peso(n))
   const setB = (i: number, p: Partial<Billing>) => setBillings(billings.map((b, j) => (j === i ? { ...b, ...p } : b)))
   const setC = (i: number, p: Partial<Charge>) => setCharges(charges.map((c, j) => (j === i ? { ...c, ...p } : c)))
   return (
@@ -340,19 +376,20 @@ function VoucherEditor({ voucher, onClose, onSaved }: { voucher: Voucher | null;
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack direction="row" sx={{ gap: 2, mt: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Fund" value={h.fundCode} onChange={set('fundCode')} sx={{ minWidth: 160 }} required>
+          <PickField label="Fund" value={h.fundCode} onChange={set('fundCode')} sx={{ minWidth: 160 }} required>
             {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Office charged" value={h.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 200 }} required>
+          </PickField>
+          <PickField label="Office charged" value={h.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 200 }} required>
             {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Payee (supplier)" value={h.supplierId} onChange={set('supplierId')} sx={{ minWidth: 280 }} required>
+          </PickField>
+          <PickField label="Payee (supplier)" value={h.supplierId} onChange={set('supplierId')} sx={{ minWidth: 280 }} required>
             {(suppliers.data ?? []).map((s) => <MenuItem key={s.id} value={s.id}>{s.code} {s.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Voucher date" value={h.dvDate} onChange={set('dvDate')} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
-        <TextField label="Particulars" value={h.particulars} onChange={set('particulars')} fullWidth multiline required sx={{ my: 2 }} />
-        <Typography variant="subtitle2">Billings (supplier invoices)</Typography>
+        <TextField label="Particulars" value={h.particulars} onChange={set('particulars')} fullWidth multiline required sx={{ mt: 2 }} />
+        <ForeignCurrencyFields value={fx} onChange={setFx} date={h.dvDate} amount={billed ? billed.toFixed(2) : ''} label="Billed in" disabled={!!voucher?.invoiceId} />
+        <Typography variant="subtitle2" sx={{ mt: 1 }}>Billings (supplier invoices){fx.currency ? ` in ${fx.currency}` : ''}</Typography>
         <Table size="small">
           <TableBody>
             {billings.map((b, i) => (
@@ -365,7 +402,7 @@ function VoucherEditor({ voucher, onClose, onSaved }: { voucher: Voucher | null;
               </TableRow>
             ))}
           </TableBody>
-          <TableFooter><TableRow><TableCell colSpan={3}><Button size="small" onClick={() => setBillings([...billings, { invoiceNo: '', invoiceDate: today(), amount: '', description: '' }])}>Add billing</Button></TableCell><TableCell>{peso(billed)}</TableCell><TableCell /></TableRow></TableFooter>
+          <TableFooter><TableRow><TableCell colSpan={3}><Button size="small" onClick={() => setBillings([...billings, { invoiceNo: '', invoiceDate: today(), amount: '', description: '' }])}>Add billing</Button></TableCell><TableCell>{money(billed)}</TableCell><TableCell /></TableRow></TableFooter>
         </Table>
         <Typography variant="subtitle2" sx={{ mt: 2 }}>Charged to (accounts)</Typography>
         <Table size="small">
@@ -379,9 +416,9 @@ function VoucherEditor({ voucher, onClose, onSaved }: { voucher: Voucher | null;
               </TableRow>
             ))}
           </TableBody>
-          <TableFooter><TableRow><TableCell colSpan={2}><Button size="small" onClick={() => setCharges([...charges, { accountCode: '', description: '', amount: '' }])}>Add charge</Button></TableCell><TableCell>{peso(charged)}</TableCell><TableCell /></TableRow></TableFooter>
+          <TableFooter><TableRow><TableCell colSpan={2}><Button size="small" onClick={() => setCharges([...charges, { accountCode: '', description: '', amount: '' }])}>Add charge</Button></TableCell><TableCell>{money(charged)}</TableCell><TableCell /></TableRow></TableFooter>
         </Table>
-        {billed !== charged && <Alert severity="warning" sx={{ mt: 1 }}>Billings ({peso(billed)}) and charges ({peso(charged)}) must be equal.</Alert>}
+        {billed !== charged && <Alert severity="warning" sx={{ mt: 1 }}>Billings ({money(billed)}) and charges ({money(charged)}) must be equal.</Alert>}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
@@ -392,11 +429,19 @@ function VoucherEditor({ voucher, onClose, onSaved }: { voucher: Voucher | null;
 }
 
 function Aging() {
+  const fundName = useFundNames()
   const [asOf, setAsOf] = useState(today())
-  const rows = useQuery({ queryKey: ['ap-aging', asOf], queryFn: () => api<AgingRow[]>(`/api/v1/ap/reports/aging?asOf=${asOf}`) })
+  const by = useReportBy()
+  const [fund, setFund] = useState('')
+  const all = useQuery({ queryKey: ['ap-aging', asOf, by.unitId], queryFn: () => api<AgingRow[]>(`/api/v1/ap/reports/aging?asOf=${asOf}${by.param}`) })
+  const rows = { ...all, data: all.data?.filter((r) => !fund || r.fundCode === fund) }
   return (
     <>
-      <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ mb: 2 }} />
+      <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        {by.field}
+        <FundFilter value={fund} onChange={setFund} />
+      </Stack>
       <ErrorAlert error={rows.error} />
       <Stack direction="row" sx={{ gap: 1, mb: 2 }}>{agingTotals(rows.data ?? []).map((t) => <Chip key={t.bucket} label={`${t.bucket} days: ${peso(t.total)}`} />)}</Stack>
       <Table size="small" aria-label="Accounts payable aging">
@@ -404,7 +449,7 @@ function Aging() {
         <TableBody>
           {(rows.data ?? []).map((r) => (
             <TableRow key={r.dvNo}><TableCell>{r.supplierCode} {r.payeeName}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{r.dvNo}</TableCell><TableCell>{formatDate(r.dvDate)}</TableCell>
-              <TableCell>{r.fundCode}</TableCell><TableCell align="right">{r.days}</TableCell><TableCell>{r.bucket}</TableCell><TableCell align="right">{peso(r.netAmount)}</TableCell></TableRow>
+              <TableCell>{fundName(r.fundCode)}</TableCell><TableCell align="right">{r.days}</TableCell><TableCell>{r.bucket}</TableCell><TableCell align="right">{peso(r.netAmount)}</TableCell></TableRow>
           ))}
           {rows.data?.length === 0 && <TableRow><TableCell colSpan={7}>Nothing unpaid.</TableCell></TableRow>}
         </TableBody>
@@ -417,17 +462,20 @@ function SupplierLedger() {
   const suppliers = useQuery({ queryKey: ['suppliers', '', ''], queryFn: () => api<Supplier[]>('/api/v1/suppliers?q=&status=') })
   const [supplierId, setSupplierId] = useState('')
   const [asOf, setAsOf] = useState(today())
-  const rows = useQuery({ queryKey: ['ap-ledger', supplierId], enabled: !!supplierId,
-    queryFn: () => api<{ dvNo: string; dvDate: string; particulars: string; status: string; grossAmount: number; taxAmount: number; netAmount: number; paidAt: string | null }[]>(`/api/v1/ap/reports/supplier-ledger?supplierId=${supplierId}`) })
+  const [fund, setFund] = useState('')
+  const all = useQuery({ queryKey: ['ap-ledger', supplierId], enabled: !!supplierId,
+    queryFn: () => api<{ dvNo: string; dvDate: string; particulars: string; status: string; grossAmount: number; taxAmount: number; netAmount: number; paidAt: string | null; fundCode: string }[]>(`/api/v1/ap/reports/supplier-ledger?supplierId=${supplierId}`) })
+  const rows = { ...all, data: all.data?.filter((r) => !fund || r.fundCode === fund) }
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <TextField select label="Supplier" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} sx={{ minWidth: 320 }}>
+        <PickField label="Supplier" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} sx={{ minWidth: 320 }}>
           {(suppliers.data ?? []).map((s) => <MenuItem key={s.id} value={s.id}>{s.code} {s.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         {supplierId && <>
           <TextField type="date" label="Balance as of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <PrintButton type="SUPPLIER_CONFIRMATION" docRef={supplierId} params={{ asOf }} label="Confirmation letter" title="Supplier confirmation letter" />
+          <FundFilter value={fund} onChange={setFund} />
         </>}
       </Stack>
       <ErrorAlert error={rows.error} />

@@ -8,7 +8,10 @@ import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ph.gov.pcso.fas.accounting.AccountDetermination;
+import ph.gov.pcso.fas.accounting.JournalDrafts;
 import ph.gov.pcso.fas.accounting.LedgerApi;
+import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
 import ph.gov.pcso.fas.cashmanagement.BankAccountDirectory;
@@ -31,22 +34,39 @@ class ReconService {
 
     static final String READ = "brec:recon:read";
     static final String MATCH = "brec:recon:match";
+    /** Posting rules of the adjusting journal: roles BANK_CHARGES and INTEREST_INCOME. */
+    static final String EVENT = "BANK_RECON";
+    static final String PREPARE_JOURNAL = "acct:journal:create";
 
     private final StatementLineRepository lines;
     private final BankAccountDirectory banks;
     private final CheckClearing checks;
     private final DepositClearing deposits;
     private final LedgerApi ledger;
+    private final ph.gov.pcso.fas.accounting.ForeignExchangeApi fx;
     private final AccessGuard access;
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
     private final ReconRecords records;
     private final WorkflowApi workflow;
+    private final JournalDrafts drafts;
+    private final AccountDetermination rules;
+    private final OrgDirectory org;
+    private ReconAdjustments adjustments;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setAdjustments(ReconAdjustments adjustments) {
+        this.adjustments = adjustments;
+    }
 
     ReconService(StatementLineRepository lines, BankAccountDirectory banks, CheckClearing checks, DepositClearing deposits,
             LedgerApi ledger, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, ReconRecords records,
-            WorkflowApi workflow) {
+            WorkflowApi workflow, JournalDrafts drafts, AccountDetermination rules, OrgDirectory org, ph.gov.pcso.fas.accounting.ForeignExchangeApi fx) {
+        this.fx = fx;
+        this.drafts = drafts;
+        this.rules = rules;
+        this.org = org;
         this.records = records;
         this.workflow = workflow;
         this.lines = lines;
@@ -61,7 +81,15 @@ class ReconService {
     }
 
     record LineView(UUID id, LocalDate txnDate, String description, String reference, BigDecimal debit, BigDecimal credit,
-            BigDecimal balance, String bankRef, String status, String matchKind, String matchRef, String matchNote) {
+            BigDecimal balance, String bankRef, String status, String matchKind, String matchRef, String matchNote, String adjustingKind,
+            String adjustingAccount, UUID adjustingJournalId, String adjustingJournalStatus, String adjustingJournalNo) {
+    }
+
+    /** One bank-side item to book: BANK_CHARGE (a debit), INTEREST (a credit) or ERROR (either, against {@code accountCode}). */
+    record AdjustmentItem(UUID lineId, String kind, String accountCode) {
+    }
+
+    record AdjustmentInput(UUID bankAccountId, LocalDate date, List<AdjustmentItem> items) {
     }
 
     record Reconciliation(String bankAccountCode, String fundCode, LocalDate asOf, BigDecimal bankBalance, LocalDate bankBalanceDate,
@@ -88,7 +116,7 @@ class ReconService {
         access.require(READ);
         var bank = bank(bankAccountId);
         return lines.search(bank.id(), from == null ? LocalDate.of(2000, 1, 1) : from, to == null ? clock.today() : to,
-                status == null || status.isBlank() ? null : status).stream().map(ReconService::view).toList();
+                status == null || status.isBlank() ? null : status).stream().map(this::view).toList();
     }
 
     /**
@@ -160,18 +188,24 @@ class ReconService {
     @Transactional(readOnly = true)
     public Reconciliation reconcile(UUID bankAccountId, LocalDate asOf) {
         access.require(READ);
-        var bank = bank(bankAccountId);
-        var date = asOf == null ? clock.today() : asOf;
+        return compute(bank(bankAccountId), asOf == null ? clock.today() : asOf);
+    }
+
+    /** The reconciliation of an account as of a date, without the permission check (the daily run, TOR 18.4). */
+    Reconciliation compute(BankAccountDirectory.BankAccountRef bank, LocalDate date) {
         var last = lines.withBalance(bank.id(), date, PageRequest.of(0, 1)).stream().findFirst();
         var bankBalance = last.map(StatementLine::getBalance).orElse(null);
         var outstanding = checks.outstanding(bank.id(), date);
         var outstandingTotal = outstanding.stream().map(CheckClearing.Outstanding::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         var transit = deposits.inTransit(bank.id(), date);
         var transitTotal = transit.stream().map(DepositClearing.InTransit::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        var unmatched = lines.unmatched(bank.id(), date);
-        var debits = unmatched.stream().filter(StatementLine::isDebit).map(ReconService::view).toList();
-        var credits = unmatched.stream().filter(l -> !l.isDebit()).map(ReconService::view).toList();
-        var book = ledger.bookBalanceAsOf(bank.glAccountCode(), bank.fundCode(), date);
+        // items whose adjusting journal is posted by the date are in the book balance already
+        var unmatched = lines.unmatched(bank.id(), date).stream().filter(l -> !bookedBy(l, date)).toList();
+        var debits = unmatched.stream().filter(StatementLine::isDebit).map(this::view).toList();
+        var credits = unmatched.stream().filter(l -> !l.isDebit()).map(this::view).toList();
+        // a foreign-currency account is reconciled in its own currency, as its statement is (TOR 1.14)
+        var book = bank.foreign() ? fx.foreignBalanceAsOf(bank.glAccountCode(), bank.fundCode(), bank.currency(), date)
+                : ledger.bookBalanceAsOf(bank.glAccountCode(), bank.fundCode(), date);
         var adjustedBook = book.subtract(debits.stream().map(LineView::debit).reduce(BigDecimal.ZERO, BigDecimal::add))
                 .add(credits.stream().map(LineView::credit).reduce(BigDecimal.ZERO, BigDecimal::add));
         var adjustedBank = bankBalance == null ? null : bankBalance.subtract(outstandingTotal).add(transitTotal);
@@ -225,9 +259,102 @@ class ReconService {
         return banks.find(id).orElseThrow(() -> new Errors.NotFound("Bank account"));
     }
 
-    static LineView view(StatementLine l) {
+    LineView view(StatementLine l) {
+        var j = drafts.status(l.getAdjustingJournalId());
+        if (l.getAdjustingJournalId() == null && l.getId() != null && adjustments != null) {
+            // an adjustment waiting for approval (TOR 2.1.16): shown as pending until the approval posts it
+            var pending = adjustments.pendingFor(l.getId());
+            if (pending.isPresent()) {
+                return new LineView(l.getPublicId(), l.getTxnDate(), l.getDescription(), l.getReference(), l.getDebit(), l.getCredit(),
+                        l.getBalance(), l.getBankRef(), l.getStatus(), l.getMatchKind(), l.getMatchRef(), l.getMatchNote(), pending.get()[0],
+                        pending.get()[1], null, "PENDING_APPROVAL", null);
+            }
+        }
         return new LineView(l.getPublicId(), l.getTxnDate(), l.getDescription(), l.getReference(), l.getDebit(), l.getCredit(),
-                l.getBalance(), l.getBankRef(), l.getStatus(), l.getMatchKind(), l.getMatchRef(), l.getMatchNote());
+                l.getBalance(), l.getBankRef(), l.getStatus(), l.getMatchKind(), l.getMatchRef(), l.getMatchNote(), l.getAdjustingKind(),
+                l.getAdjustingAccount(), l.getAdjustingJournalId(), j.map(JournalDrafts.DraftStatus::status).orElse(null),
+                j.map(JournalDrafts.DraftStatus::journalNo).orElse(null));
+    }
+
+    /** Whether the line's adjusting journal is posted on or before the date (the item is then in the book balance). */
+    private boolean bookedBy(StatementLine l, LocalDate date) {
+        return drafts.status(l.getAdjustingJournalId()).filter(j -> "POSTED".equals(j.status()) && !j.postingDate().isAfter(date)).isPresent();
+    }
+
+    /**
+     * Prepares the adjustment for bank-side items not yet in the books (GAM: bank charges, interest earned, bank
+     * errors): Dr Bank charges / Cr Cash in bank for a charge, Dr Cash in bank / Cr Interest income for interest (the
+     * accounts from the approved BANK_RECON posting rules), the named account for an error. Someone other than the
+     * preparer approves the adjustment ({@value ReconAdjustments#WORKFLOW}) and the approval posts its journal at once
+     * (TOR 2.1.16); once posted, its items count as booked in the reconciliation.
+     */
+    @Transactional
+    public ReconAdjustments.AdjustmentView prepareAdjustment(AdjustmentInput in) {
+        access.require(MATCH);
+        access.require(PREPARE_JOURNAL); // an adjusting entry is prepared by someone who may prepare journals
+        if (in == null || in.items() == null || in.items().isEmpty()) {
+            throw new Errors.RuleViolation("NO_ITEMS", "Choose the bank items to book");
+        }
+        var bank = bank(in.bankAccountId());
+        // a foreign-currency account's items are booked at the approved rate of the statement date: the journal is dated
+        // with the latest statement line chosen unless a date is given (TOR 1.14)
+        var date = in.date() != null ? in.date() : bank.foreign() ? in.items().stream().map(i -> i == null ? null : lines.findByPublicId(i.lineId())
+                .map(StatementLine::getTxnDate).orElse(null)).filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder()).orElse(clock.today())
+                : clock.today();
+        var fund = bank.fundCode();
+        var chosen = new java.util.ArrayList<ReconAdjustments.Item>();
+        for (var item : in.items()) {
+            var l = lines.lockByPublicId(item.lineId()).orElseThrow(() -> new Errors.NotFound("Statement line"));
+            if (l.getBankAccountId() != bank.id()) {
+                throw new Errors.RuleViolation("OTHER_BANK", "Line " + l.getBankRef() + " is on another bank account");
+            }
+            if (!"UNMATCHED".equals(l.getStatus())) {
+                throw new Errors.Conflict("LINE_MATCHED", "Line " + l.getBankRef() + " is already matched");
+            }
+            if (l.getTxnDate().isAfter(date)) {
+                throw new Errors.RuleViolation("LINE_AFTER_DATE", "Line " + l.getBankRef() + " is dated after the journal");
+            }
+            if (adjustments.pendingFor(l.getId()).isPresent()) {
+                throw new Errors.Conflict("ADJUSTMENT_PREPARED", "Line " + l.getBankRef() + " already has an adjustment waiting for approval");
+            }
+            var pending = drafts.status(l.getAdjustingJournalId()).map(JournalDrafts.DraftStatus::status).orElse(null);
+            if (pending != null && !"REJECTED".equals(pending) && !"CANCELLED".equals(pending)) {
+                throw new Errors.Conflict("ADJUSTMENT_PREPARED", "Line " + l.getBankRef() + " already has an adjusting journal ("
+                        + pending.toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + ")");
+            }
+            var kind = item.kind() == null ? "" : item.kind().trim().toUpperCase(java.util.Locale.ROOT);
+            var text = switch (kind) {
+                case "BANK_CHARGE" -> "Bank charge";
+                case "INTEREST" -> "Interest earned";
+                case "ERROR" -> "Bank error";
+                default -> throw new Errors.RuleViolation("ADJUSTMENT_KIND", "Kind must be BANK_CHARGE, INTEREST or ERROR");
+            };
+            if ("BANK_CHARGE".equals(kind) && !l.isDebit() || "INTEREST".equals(kind) && l.isDebit()) {
+                throw new Errors.RuleViolation("ADJUSTMENT_KIND", "A bank charge is a debit on the statement and interest a credit (line " + l.getBankRef() + ")");
+            }
+            var account = switch (kind) {
+                case "BANK_CHARGE" -> rules.account(EVENT, "BANK_CHARGES", fund, null, date);
+                case "INTEREST" -> rules.account(EVENT, "INTEREST_INCOME", fund, null, date);
+                default -> {
+                    if (item.accountCode() == null || item.accountCode().isBlank()) {
+                        throw new Errors.RuleViolation("ACCOUNT_REQUIRED", "Name the account that corrects the bank error (line " + l.getBankRef() + ")");
+                    }
+                    yield item.accountCode().trim();
+                }
+            };
+            chosen.add(new ReconAdjustments.Item(l, kind, account));
+        }
+        if (bank.foreign()) {
+            fx.translate(bank.currency(), BigDecimal.ONE, date, null, null); // an approved rate of the date is needed to post it
+        }
+        return adjustments.request(bank, date, "Adjusting entry from the bank reconciliation of " + bank.code() + " (" + chosen.size()
+                + " bank item" + (chosen.size() == 1 ? "" : "s") + " not yet in the books)", chosen, currentUser.requireId());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReconAdjustments.AdjustmentView> adjustments(UUID bankAccountId) {
+        access.require(READ);
+        return adjustments.list(bank(bankAccountId).id());
     }
 
     private static String blank(String s) {

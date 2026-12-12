@@ -14,6 +14,8 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-quer
 import { useState, type ReactNode } from 'react'
 import { ApiError, api, describeError } from '../api/client'
 import { HelpButton } from './HelpButton'
+import { ExportMenu } from './ExportMenu'
+import { SettingsLink } from './SettingsLink'
 import { useSession } from './session'
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
@@ -24,7 +26,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
         <Stack direction="row" sx={{ alignItems: 'center' }}><Typography variant="h5" component="h2">{title}</Typography><HelpButton /></Stack>
         {subtitle && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: 900, lineHeight: 1.5 }}>{subtitle}</Typography>}
       </Box>
-      {actions && <Stack sx={{ gap: 1, flexShrink: 0, displayPrint: 'none' }} direction="row">{actions}</Stack>}
+      {/* TOR 7.8 (increment 82): every screen's tables can be saved as Excel or CSV, or printed */}
+      <Stack sx={{ gap: 1, flexShrink: 0, displayPrint: 'none', alignItems: 'flex-start' }} direction="row">{actions}<SettingsLink /><ExportMenu title={title} /></Stack>
     </Stack>
   )
 }

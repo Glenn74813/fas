@@ -186,3 +186,35 @@ Created in `V7_8__audit_extraction.sql`.
 | `id` | bigint | no |  | Internal key; never shown on screen or sent outside the database. |
 | `display_name` | nvarchar(200) | yes |  |  |
 
+## iam.v_user_master (view)
+
+Published read view of the users for the user master list (operations reads identity only through views, D §1). No credentials are kept: Entra ID authenticates, and its multi-factor settings stay in Entra ID.
+
+Created in `V8_1__gate_pass_cnas_cos.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no |  | Internal key; never shown on screen or sent outside the database. |
+| `display_name` | nvarchar(200) | yes |  |  |
+| `email` | nvarchar(256) | yes |  |  |
+| `upn` | nvarchar(256) | yes |  |  |
+| `status` | nvarchar(12) | no |  |  |
+| `account_type` | nvarchar(10) | no |  |  |
+| `created_at` | datetime2(3) | no |  | When the row was created. |
+| `last_login_at` | datetime2(3) | yes |  | Time of last login. |
+
+## iam.v_user_role (view)
+
+Published read view of the role grants by user (role name, office scope, status and dates), for the user master list.
+
+Created in `V8_1__gate_pass_cnas_cos.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `user_id` | bigint | no |  |  |
+| `role_name` | nvarchar(200) | no |  |  |
+| `org_unit_id` | bigint | yes |  | Organization unit the row belongs to. |
+| `status` | nvarchar(20) | no |  |  |
+| `valid_from` | date | no |  |  |
+| `valid_to` | date | yes |  |  |
+

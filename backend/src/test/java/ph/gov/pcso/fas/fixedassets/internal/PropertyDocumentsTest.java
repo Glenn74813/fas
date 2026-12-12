@@ -8,6 +8,6 @@ class PropertyDocumentsTest {
 
     @Test
     void everyPropertyReportHasAMatchingSampleTemplate() throws Exception {
-        TemplateFieldCheck.check(new PropertyDocuments(null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+        TemplateFieldCheck.check(new PropertyDocuments(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     }
 }

@@ -86,12 +86,39 @@ class Channels {
         this.http = HttpClient.newBuilder().connectTimeout(props.connectTimeout()).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
+    /** Simulated partners answered inside the FAS (only with {@code fas.integrations.allow-simulators}). */
+    private org.springframework.beans.factory.ObjectProvider<ph.gov.pcso.fas.integration.LocalChannel> localProvider;
+    private volatile Map<String, ph.gov.pcso.fas.integration.LocalChannel> localMap;
+
+    /** Looked up on first use: a simulator depends on services that depend on the outbox, and so on these channels. */
+    @org.springframework.beans.factory.annotation.Autowired
+    void localChannels(org.springframework.beans.factory.ObjectProvider<ph.gov.pcso.fas.integration.LocalChannel> provider) {
+        this.localProvider = provider;
+    }
+
+    private Map<String, ph.gov.pcso.fas.integration.LocalChannel> locals() {
+        var m = localMap;
+        if (m == null) {
+            m = new TreeMap<>();
+            if (allowPlainHttp && localProvider != null) { // the same switch that allows simulators
+                for (var c : localProvider.orderedStream().toList()) {
+                    m.put(normalise(c.channel()), c);
+                }
+            }
+            localMap = m;
+        }
+        return m;
+    }
+
     static String normalise(String channel) {
         return channel == null ? "" : channel.trim().toUpperCase(Locale.ROOT);
     }
 
     /** Why the channel cannot be used, or empty when it can. */
     Optional<String> problem(String channel) {
+        if (locals().containsKey(normalise(channel))) {
+            return Optional.empty();
+        }
         var c = configured.get(normalise(channel));
         if (c == null) {
             return Optional.of("No connection is configured for channel " + normalise(channel));
@@ -112,6 +139,13 @@ class Channels {
     }
 
     Optional<ChannelTransport> transport(String channel) {
+        var local = locals().get(normalise(channel));
+        if (local != null) {
+            return Optional.of(m -> {
+                var a = local.receive(m.getMessageType(), m.getIdempotencyKey(), m.getPayload());
+                return new ChannelTransport.Result(a.accepted() ? ChannelTransport.Outcome.DELIVERED : ChannelTransport.Outcome.REJECTED, null, a.detail());
+            });
+        }
         if (problem(channel).isPresent()) {
             return Optional.empty();
         }
@@ -138,6 +172,8 @@ class Channels {
 
     Map<String, ChannelView> views(Instant now) {
         var out = new LinkedHashMap<String, ChannelView>();
+        locals().keySet().forEach(name -> out.put(name, new ChannelView(name, "simulator (in the FAS)", true, null, openUntil(name, now).isPresent(),
+                openUntil(name, now).orElse(null), 0)));
         configured.forEach((name, c) -> {
             var problem = problem(name).orElse(null);
             String host = null;

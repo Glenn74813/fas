@@ -219,7 +219,8 @@ class PenaltyService {
                                 new PostingApi.Line(rules.account(ReceivablesApi.RECEIVABLE_EVENT, ReceivablesApi.RECEIVABLE_ROLE, f.getFundCode(),
                                         f.getCategory(), d), f.getFundCode(), unit, f.getAmount(), null, text, ReceivablesApi.SUBLEDGER, agent.getAgencyCode()),
                                 new PostingApi.Line(rules.account("AR_FEE", "INCOME", f.getFundCode(), f.getRuleCode(), d), f.getFundCode(), unit, null,
-                                        f.getAmount(), text, null, null))));
+                                        f.getAmount(), text, null, null)))
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now()));
                 f.decide("POSTED", e.actorUserId(), clock.now(), posted.journalId());
             }
             case REJECTED, RETURNED -> f.decide("REJECTED", e.actorUserId(), clock.now(), null);

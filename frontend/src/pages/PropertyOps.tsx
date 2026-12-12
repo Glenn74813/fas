@@ -6,13 +6,16 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
 import type {
-  Asset, EmployeeAccountability, Impairment, InactiveRow, PropertyCount, Ref, Repair, RepairReport, ScanResult, TagHistoryEntry, TagLabel,
+  Asset, EmployeeAccountability, GatePass, Impairment, InactiveRow, PropertyCount, Ref, Repair, RepairReport, ScanResult, TagHistoryEntry, TagLabel,
 } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
-import { PrintButton } from '../app/PrintDocument'
+import { CoaReports, PrintButton } from '../app/PrintDocument'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 import { StatusChip, useUnits } from './PropertyPage'
+import { PickField } from '../app/PickField'
+import { PropertyNoField } from '../app/lookups'
 
 // Tags, physical counts, impairment, repairs and the employee's own accountability (TOR 22.3.3, 22.4.11, 22.4.12,
 // 22.4.17-18, 22.9.1).
@@ -120,6 +123,7 @@ function ScanField({ label, onScan, busy }: { label: string; onScan: (code: stri
 }
 
 export function ScanTab({ onOpen }: { onOpen: (id: string) => void }) {
+  const officeName = useOfficeNames()
   const [scanned, setScanned] = useState<string | null>(null)
   const result = useQuery({ queryKey: ['fa-scan', scanned], enabled: !!scanned, retry: false,
     queryFn: () => api<ScanResult>(`/api/v1/property/scan?code=${encodeURIComponent(scanned!)}`) })
@@ -136,7 +140,7 @@ export function ScanTab({ onOpen }: { onOpen: (id: string) => void }) {
           <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>{a.propertyNo}</Typography>
           <Typography>{a.description}{a.serialNo ? ` · SN ${a.serialNo}` : ''}</Typography>
           <Stack direction="row" sx={{ gap: 1, my: 1, flexWrap: 'wrap' }}>
-            <StatusChip status={a.status} /><Chip label={`Office ${a.orgUnitCode}`} />{a.location && <Chip label={a.location} />}
+            <StatusChip status={a.status} /><Chip label={officeName(a.orgUnitCode)} />{a.location && <Chip label={a.location} />}
             {a.custodianName && <Chip label={`Custodian ${a.custodianName}`} />}<Chip label={`Book value ${peso(a.bookValue)}`} />
           </Stack>
           <Button onClick={() => onOpen(a.id)}>Open property card</Button>
@@ -150,6 +154,8 @@ export function ScanTab({ onOpen }: { onOpen: (id: string) => void }) {
 
 export function CountsTab() {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const counts = useQuery({ queryKey: ['fa-counts'], queryFn: () => api<PropertyCount[]>('/api/v1/property/counts') })
   const [opening, setOpening] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
@@ -162,7 +168,7 @@ export function CountsTab() {
         <TableBody>
           {(counts.data ?? []).map((c) => (
             <TableRow key={c.id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpen(c.id)}>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{c.docNo}</TableCell><TableCell>{c.report}</TableCell><TableCell>{c.orgUnitCode} · {c.fundCode}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{c.docNo}</TableCell><TableCell>{c.report}</TableCell><TableCell>{officeName(c.orgUnitCode)} · {fundName(c.fundCode)}</TableCell>
               <TableCell>{formatDate(c.countDate)}</TableCell><TableCell align="right">{c.expected}</TableCell><TableCell align="right">{c.found}</TableCell>
               <TableCell align="right">{c.missing}</TableCell><TableCell align="right">{c.foundElsewhere + c.unknownTags}</TableCell><TableCell><Chip size="small" label={c.status.toLowerCase()} /></TableCell>
             </TableRow>
@@ -188,15 +194,15 @@ function OpenCountDialog({ onClose, onOpened }: { onClose: () => void; onOpened:
       <DialogContent>
         <ErrorAlert error={create.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Property" value={f.kind} onChange={set('kind')}>
+          <PickField label="Property" value={f.kind} onChange={set('kind')}>
             <MenuItem value="PPE">PPE (RPCPPE)</MenuItem><MenuItem value="SEMI_EXPENDABLE">Semi-expendable (RPCSP)</MenuItem>
-          </TextField>
-          <TextField select label="Office" value={f.orgUnitId} onChange={set('orgUnitId')} required>
+          </PickField>
+          <PickField label="Office" value={f.orgUnitId} onChange={set('orgUnitId')} required>
             {units.map((u) => <MenuItem key={u.id} value={u.id}>{u.code} · {u.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={f.fundCode} onChange={set('fundCode')} required>
+          </PickField>
+          <PickField label="Fund" value={f.fundCode} onChange={set('fundCode')} required>
             {funds.map((x) => <MenuItem key={x.code} value={x.code}>{x.code} · {x.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Count date" value={f.countDate} onChange={set('countDate')} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label="Inventory committee" value={f.committee} onChange={set('committee')} multiline minRows={2} />
           <Typography variant="body2" color="text.secondary">The count lists the items on the office's records today; anything else scanned is reported as found from elsewhere.</Typography>
@@ -214,6 +220,8 @@ const RESULT_LABEL: Record<string, string> = { NOT_YET: 'not yet counted', FOUND
 
 function CountDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const count = useQuery({ queryKey: ['fa-count', id], queryFn: () => api<PropertyCount>(`/api/v1/property/counts/${id}`) })
   const [where, setWhere] = useState({ condition: '', location: '' })
   const [cancelling, setCancelling] = useState(false)
@@ -230,7 +238,7 @@ function CountDialog({ id, onClose }: { id: string; onClose: () => void }) {
         <ErrorAlert error={count.error ?? scan.error ?? submit.error} />
         {c && (
           <>
-            <Typography sx={{ mb: 1 }}>Office {c.orgUnitCode} · fund {c.fundCode} · as of {formatDate(c.countDate)}{c.committee ? ` · committee: ${c.committee}` : ''}</Typography>
+            <Typography sx={{ mb: 1 }}>{officeName(c.orgUnitCode)} · {fundName(c.fundCode)} · as of {formatDate(c.countDate)}{c.committee ? ` · committee: ${c.committee}` : ''}</Typography>
             <Stack direction="row" sx={{ gap: 1, mb: 2, flexWrap: 'wrap' }}>
               <Chip label={`${c.found} of ${c.expected} found`} color={c.found === c.expected ? 'success' : 'default'} />
               {c.missing > 0 && <Chip color="error" label={`${c.missing} missing · ${peso(c.missingValue)}`} />}
@@ -322,7 +330,7 @@ export function ImpairmentDialog({ asset, onClose }: { asset?: Asset; onClose: (
       <DialogContent>
         <ErrorAlert error={request.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          {!asset && <TextField label="Property number" value={propertyNo} onChange={(e) => setPropertyNo(e.target.value.trim())} />}
+          {!asset && <PropertyNoField label="Property" value={propertyNo} onChange={(e) => setPropertyNo(e.target.value.trim())} />}
           {target && <Alert severity="info">{target.propertyNo} · {target.description} · carrying amount {peso(target.bookValue)} · residual {peso(target.residualValue)}</Alert>}
           <TextField type="date" label="Date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label="Recoverable amount" value={f.recoverableAmount} onChange={(e) => setF({ ...f, recoverableAmount: e.target.value })} required />
@@ -377,6 +385,98 @@ export function RepairsTab() {
   )
 }
 
+// --- gate passes ---
+
+/** Property out of the premises on a gate pass (GAM Vol. I ch. 10); items go out from their property card. */
+export function GatePassesTab() {
+  const { can } = useSession()
+  const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`)
+  const [to, setTo] = useState(today())
+  const [status, setStatus] = useState('')
+  const list = useQuery({ queryKey: ['fa-gate-passes', from, to, status], queryFn: () => api<GatePass[]>(`/api/v1/property/gate-passes?from=${from}&to=${to}&status=${status}`) })
+  const [returning, setReturning] = useState<GatePass | null>(null)
+  const rows = list.data ?? []
+  return (
+    <>
+      <CoaReports reports={[{ type: 'GATE_PASS_REGISTER', label: 'Gate passes issued', dates: 'period' }]} />
+      <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <TextField type="date" size="small" label="From" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" size="small" label="To" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">All</MenuItem><MenuItem value="RELEASED">Still out</MenuItem><MenuItem value="RETURNED">Returned</MenuItem>
+        </PickField>
+      </Stack>
+      <ErrorAlert error={list.error} />
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Items go out on a gate pass from their property card; they stay with their accountable officer.</Typography>
+      <Table size="small" aria-label="Gate passes">
+        <TableHead><TableRow><TableCell>Gate pass no.</TableCell><TableCell>Released</TableCell><TableCell>Property no.</TableCell><TableCell>Description</TableCell><TableCell>Carried out by</TableCell><TableCell>Purpose</TableCell><TableCell>Expected back</TableCell><TableCell>Returned</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
+        <TableBody>
+          {rows.map((g) => (
+            <TableRow key={g.id}>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{g.passNo}</TableCell><TableCell>{formatDate(g.releasedOn)}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{g.propertyNo}</TableCell><TableCell>{g.description}</TableCell><TableCell>{g.carriedBy}</TableCell>
+              <TableCell>{g.purpose}</TableCell><TableCell>{g.expectedBack ? formatDate(g.expectedBack) : 'Not coming back on this pass'}</TableCell><TableCell>{formatDate(g.returnedOn)}</TableCell>
+              <TableCell>{g.status === 'RETURNED' ? <Chip size="small" label="Returned" /> : <Chip size="small" color={g.overdue ? 'error' : 'warning'} label={g.overdue ? 'Overdue' : 'Out'} />}</TableCell>
+              <TableCell>{g.status === 'RELEASED' && can('fa:asset:manage') && <Button size="small" onClick={() => setReturning(g)}>Returned</Button>}</TableCell>
+            </TableRow>
+          ))}
+          {list.data && rows.length === 0 && <TableRow><TableCell colSpan={10}>No gate passes in the period.</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+      {list.data && <Typography sx={{ mt: 1 }}>{rows.length} gate pass(es), {rows.filter((g) => g.status === 'RELEASED').length} still out, {rows.filter((g) => g.overdue).length} overdue</Typography>}
+      {returning && <GatePassReturnDialog pass={returning} onClose={() => setReturning(null)} />}
+    </>
+  )
+}
+
+export function GatePassDialog({ asset, onClose }: { asset: Asset; onClose: () => void }) {
+  const [f, setF] = useState({ releasedOn: today(), carriedBy: '', purpose: '', expectedBack: '', remarks: '' })
+  const release = useAction(() => api('/api/v1/property/gate-passes', { method: 'POST', body: { assetId: asset.id, ...f, carriedBy: f.carriedBy || null,
+    expectedBack: f.expectedBack || null, remarks: f.remarks || null } }), [['fa-card', asset.id], ['fa-gate-passes']])
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Gate pass · {asset.propertyNo}</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={release.error} />
+        <Stack sx={{ gap: 2, mt: 1 }}>
+          <TextField type="date" label="Released" value={f.releasedOn} onChange={set('releasedOn')} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label="Carried out by" value={f.carriedBy} onChange={set('carriedBy')} helperText={`Leave blank for the accountable officer${asset.custodianName ? ` (${asset.custodianName})` : ''}`} />
+          <TextField label="Purpose" value={f.purpose} onChange={set('purpose')} required multiline minRows={2} />
+          <TextField type="date" label="Expected back" value={f.expectedBack} onChange={set('expectedBack')} slotProps={{ inputLabel: { shrink: true } }}
+            helperText="Leave blank if the item does not come back on this pass" />
+          <TextField label="Remarks" value={f.remarks} onChange={set('remarks')} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={release.isPending || !f.purpose.trim()} onClick={() => release.mutate(undefined, { onSuccess: onClose })}>Issue gate pass</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function GatePassReturnDialog({ pass, onClose }: { pass: GatePass; onClose: () => void }) {
+  const [f, setF] = useState({ returnedOn: today(), remarks: '' })
+  const back = useAction(() => api(`/api/v1/property/gate-passes/${pass.id}/return`, { method: 'POST', body: { ...f, remarks: f.remarks || null } }), [['fa-gate-passes']])
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Back from gate pass {pass.passNo} · {pass.propertyNo}</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={back.error} />
+        <Stack sx={{ gap: 2, mt: 1 }}>
+          <TextField type="date" label="Returned" value={f.returnedOn} onChange={(e) => setF({ ...f, returnedOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label="Remarks" value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={back.isPending} onClick={() => back.mutate(undefined, { onSuccess: onClose })}>Record</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
 export function SendForRepairDialog({ asset, onClose }: { asset: Asset; onClose: () => void }) {
   const [f, setF] = useState({ sentDate: today(), repairer: '', problem: '', reference: '', estimatedCost: '' })
   const send = useAction(() => api('/api/v1/property/repairs', { method: 'POST', body: { assetId: asset.id, ...f, estimatedCost: f.estimatedCost || null, reference: f.reference || null } }),
@@ -414,9 +514,9 @@ function ReturnDialog({ repair, onClose }: { repair: Repair; onClose: () => void
         <ErrorAlert error={back.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           <TextField type="date" label="Returned" value={f.returnedDate} onChange={set('returnedDate')} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField select label="Outcome" value={f.outcome} onChange={set('outcome')}>
+          <PickField label="Outcome" value={f.outcome} onChange={set('outcome')}>
             <MenuItem value="REPAIRED">Repaired: back in service</MenuItem><MenuItem value="BEYOND_REPAIR">Beyond repair: unserviceable</MenuItem>
-          </TextField>
+          </PickField>
           <TextField label="Cost" value={f.actualCost} onChange={set('actualCost')} />
           <TextField label={f.outcome === 'BEYOND_REPAIR' ? "Repairer's finding" : 'Remarks'} required={f.outcome === 'BEYOND_REPAIR'} value={f.remarks} onChange={set('remarks')} multiline minRows={2} />
         </Stack>
@@ -433,6 +533,7 @@ function ReturnDialog({ repair, onClose }: { repair: Repair; onClose: () => void
 
 /** Property without movement since a date (TOR 22.4.12). */
 export function InactiveReport() {
+  const officeName = useOfficeNames()
   const [since, setSince] = useState(`${Number(today().slice(0, 4)) - 1}${today().slice(4)}`)
   const rows = useQuery({ queryKey: ['fa-inactive', since], queryFn: () => api<InactiveRow[]>(`/api/v1/property/reports/inactive?since=${since}`) })
   return (
@@ -444,7 +545,7 @@ export function InactiveReport() {
         <TableBody>
           {(rows.data ?? []).map((r) => (
             <TableRow key={r.asset.id}><TableCell sx={{ fontFamily: 'monospace' }}>{r.asset.propertyNo}</TableCell><TableCell>{r.asset.description}</TableCell>
-              <TableCell>{r.asset.orgUnitCode}</TableCell><TableCell>{r.asset.custodianName}</TableCell><TableCell>last moved {formatDate(r.lastMovement)}</TableCell></TableRow>
+              <TableCell>{officeName(r.asset.orgUnitCode)}</TableCell><TableCell>{r.asset.custodianName}</TableCell><TableCell>last moved {formatDate(r.lastMovement)}</TableCell></TableRow>
           ))}
           {rows.data?.length === 0 && <TableRow><TableCell>None.</TableCell></TableRow>}
         </TableBody>

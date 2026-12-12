@@ -212,6 +212,13 @@ final class ExcelHtml {
         private final Map<Long, Boolean> covered = new HashMap<>();
         private final Map<Integer, Double> rowHeight = new HashMap<>();
         private final List<Line> lines = new ArrayList<>();
+        /** Cells whose text would not fit on the printed page as the sheet sets it: the smaller size or the wrapping that shows it whole. */
+        private final Map<Long, Fit> fits = new HashMap<>();
+        /** What a row gains in height so that the wrapped text of its cells shows whole. */
+        private final Map<Integer, Double> grown = new HashMap<>();
+
+        private record Fit(double fontPt, boolean wrap) {
+        }
 
         SheetWriter(XSSFSheet sheet, CellRangeAddress area, Paper paper, FormulaEvaluator evaluator, DataFormatter formatter, Map<String, String> css) {
             this.sheet = sheet;
@@ -247,6 +254,7 @@ final class ExcelHtml {
 
         String html() {
             var sb = new StringBuilder();
+            fit(); // first: it settles the columns' widths and the rows' heights
             double width = cols.stream().mapToDouble(colPt::get).sum() * scale;
             sb.append(String.format(Locale.ROOT, "<div class=\"xl-sheet\" style=\"width:%.2fpt\">", width));
             header(sb, true);
@@ -263,7 +271,7 @@ final class ExcelHtml {
                     continue;
                 }
                 rowTop.put(r, y);
-                var h = (row == null ? sheet.getDefaultRowHeightInPoints() : row.getHeightInPoints()) * scale;
+                var h = height(r) + grown.getOrDefault(r, 0.0);
                 rowHeight.put(r, h);
                 y += h;
                 sb.append(String.format(Locale.ROOT, "<tr style=\"height:%.2fpt\">", h));
@@ -312,8 +320,13 @@ final class ExcelHtml {
                 sb.append(" class=\"").append(styleClass(style, numeric)).append('"');
             }
             var css = borders(r, c, mr);
-            if (!text.isEmpty() && (mr != null || style == null || !style.getWrapText() && neighbourHasText(r, c))) {
-                css += "overflow:hidden;"; // as in Excel: text runs on only over empty cells, and never out of a merged cell
+            var fit = fits.get(key(r, c));
+            if (fit != null) {
+                // Excel cuts text that is longer than its cell; a printed copy shows it whole, smaller or on more lines
+                css += String.format(Locale.ROOT, "font-size:%.2fpt;", fit.fontPt());
+                if (fit.wrap()) {
+                    css += "white-space:pre-wrap;overflow-wrap:anywhere;";
+                }
             }
             if (!css.isEmpty()) {
                 sb.append(" style=\"").append(css).append('"');
@@ -321,22 +334,238 @@ final class ExcelHtml {
             sb.append('>').append(escape(text)).append("</td>");
         }
 
-        private boolean neighbourHasText(int r, int c) {
+        private double height(int r) {
             var row = sheet.getRow(r);
-            if (row == null) {
-                return false;
+            return (row == null ? sheet.getDefaultRowHeightInPoints() : row.getHeightInPoints()) * scale;
+        }
+
+        /** A cell's text as measured for fitting. */
+        private record Entry(int r, int c, String text, XSSFCellStyle style, XSSFFont font, double fontPt, double widest, double token, double pad,
+                boolean numeric, boolean wraps, boolean words, String[] parts) {
+        }
+
+        private Entry entry(int r, int c) {
+            var row = sheet.getRow(r);
+            var cell = row == null || row.getZeroHeight() ? null : row.getCell(c);
+            if (cell == null || covered.containsKey(key(r, c))) {
+                return null;
             }
+            var text = text(cell);
+            var style = (XSSFCellStyle) cell.getCellStyle();
+            if (text.isBlank() || style.getRotation() != 0) {
+                return null;
+            }
+            var h = style.getAlignment();
+            var numeric = cell.getCellType() == CellType.NUMERIC || cell.getCellType() == CellType.FORMULA && cell.getCachedFormulaResultType() == CellType.NUMERIC
+                    || h == HorizontalAlignment.RIGHT;
+            var wraps = style.getWrapText() || h == HorizontalAlignment.JUSTIFY || h == HorizontalAlignment.DISTRIBUTED;
+            var parts = text.split("\n", -1);
+            var font = style.getFont();
+            var fontPt = (font == null ? 11 : font.getFontHeightInPoints()) * scale;
+            double widest = 0;
+            double token = 0;
+            for (var part : parts) {
+                widest = Math.max(widest, TextWidth.of(part, font, fontPt));
+                for (var piece : part.trim().split("\\s+|(?<=-)")) { // a line breaks at a space and after a hyphen
+                    token = Math.max(token, TextWidth.of(piece, font, fontPt));
+                }
+            }
+            // text set in place with runs of spaces (beside a drawn box, under a heading) is one line: wrapped, it would lose its place
+            var words = text.trim().chars().anyMatch(Character::isWhitespace) && !text.stripTrailing().matches("(?s).*\\S {3,}\\S.*");
+            return new Entry(r, c, text, style, font, fontPt, widest, token, 3 + style.getIndention() * 7.5 * scale, numeric, wraps, words, parts);
+        }
+
+        private double width(int first, int last) {
+            double w = 0;
+            for (int i = first; i <= Math.min(last, area.getLastColumn()); i++) {
+                w += colPt.getOrDefault(i, 0.0) * scale;
+            }
+            return w;
+        }
+
+        private double height(int first, int last) {
+            double h = 0;
+            for (int i = first; i <= Math.min(last, area.getLastRow()); i++) {
+                h += sheet.getRow(i) != null && sheet.getRow(i).getZeroHeight() ? 0 : height(i);
+            }
+            return h;
+        }
+
+        /** The lines a text takes in a box that wide, broken as a browser breaks it: at a space, after a hyphen, and inside a word longer than the line. */
+        private static int lines(String text, XSSFFont font, double fontPt, double room) {
+            int lines = 1;
+            double used = 0;
+            var space = TextWidth.of(" ", font, fontPt);
+            for (var word : text.trim().split("\\s+")) {
+                var first = true;
+                for (var piece : word.split("(?<=-)")) {
+                    var w = TextWidth.of(piece, font, fontPt) * 1.05;
+                    var gap = first && used > 0 ? space : 0;
+                    first = false;
+                    if (used > 0 && used + gap + w > room) {
+                        lines++;
+                        used = 0;
+                        gap = 0;
+                    }
+                    if (w > room) {
+                        lines += (int) Math.ceil(w / room) - 1;
+                        used = w % room;
+                    } else {
+                        used += gap + w;
+                    }
+                }
+            }
+            return lines;
+        }
+
+        /**
+         * The last column of the box a text sits in: its cell and the empty cells beside it up to the next ruled line or entry
+         * (a list's row under a heading of several columns, a heading line).
+         */
+        private int boxEnd(int r, int c) {
+            var row = sheet.getRow(r);
+            int end = c;
             for (int n = c + 1; n <= area.getLastColumn(); n++) {
                 if (!colPt.containsKey(n)) {
                     continue;
                 }
-                if (covered.containsKey(key(r, n))) {
-                    return true;
-                }
                 var next = row.getCell(n);
-                return next != null && !text(next).isEmpty();
+                if (covered.containsKey(key(r, n)) || mergeAt.containsKey(key(r, n)) || next != null && !text(next).isBlank()
+                        || !edge(r, n, Side.LEFT).isEmpty() || !edge(r, end, Side.RIGHT).isEmpty()) {
+                    break;
+                }
+                end = n;
             }
-            return false;
+            return end;
+        }
+
+        /**
+         * Gives a column whose entries are too long for it some width from the columns that have width to spare, so the entry
+         * prints on two or three lines, not as a tall strip. The page stays as wide as it was.
+         */
+        private void balance() {
+            var keep = new HashMap<Integer, Double>(); // what a column's entries need to print as they do now
+            var want = new HashMap<Integer, Double>(); // what a column with too long an entry would need
+            var spare = new HashMap<Integer, Double>(); // what a column under an entry of several columns can give up
+            for (int r = area.getFirstRow(); r <= area.getLastRow(); r++) {
+                for (var c : cols) {
+                    var e = entry(r, c);
+                    if (e == null) {
+                        continue;
+                    }
+                    var mr = mergeAt.get(key(r, c));
+                    int end = mr != null ? mr.getLastColumn() : !e.numeric() && e.widest() > width(c, c) - e.pad() ? boxEnd(r, c) : c;
+                    var room = width(c, end);
+                    var lines = Math.max(1, Math.floor(height(r, mr == null ? r : mr.getLastRow()) / (e.fontPt() * 1.12)));
+                    var asNow = (e.wraps() ? Math.max(e.token(), e.widest() * 1.1 / lines) : e.widest()) + e.pad();
+                    if (end > c) {
+                        int n = 0;
+                        for (int i = c; i <= end; i++) {
+                            n += colPt.containsKey(i) ? 1 : 0;
+                        }
+                        for (int i = c; i <= end; i++) {
+                            spare.merge(i, Math.max(room - asNow, 0) / Math.max(n, 1), Math::min);
+                        }
+                    } else if (asNow <= room) {
+                        keep.merge(c, asNow, Math::max);
+                    } else {
+                        var over = e.numeric() ? e.widest() : Math.max(e.token(), e.widest() * 1.1 / (e.words() ? 3 : 2));
+                        want.merge(c, Math.min(over + e.pad(), room * 2.5), Math::max);
+                    }
+                }
+            }
+            var give = new HashMap<Integer, Double>();
+            double asked = 0;
+            double offered = 0;
+            for (var c : cols) {
+                var w = width(c, c);
+                if (want.containsKey(c)) {
+                    asked += Math.max(want.get(c) - w, 0);
+                } else {
+                    var g = Math.max(Math.min(Math.min(w - keep.getOrDefault(c, 0.0), w * 0.4), spare.getOrDefault(c, w)), 0);
+                    give.put(c, g);
+                    offered += g;
+                }
+            }
+            var moved = Math.min(asked, offered);
+            if (moved < 2) {
+                return;
+            }
+            for (var c : cols) {
+                var w = width(c, c);
+                var to = want.containsKey(c) ? w + Math.max(want.get(c) - w, 0) * moved / asked : w - give.get(c) * moved / offered;
+                colPt.put(c, to / scale);
+            }
+        }
+
+        /**
+         * Finds the cells whose text is longer than the room the sheet gives it, and decides how each prints whole: at a
+         * smaller size on its line when that is enough, else wrapped, with its row made as high as the lines need. The
+         * rows' heights are settled here, before anything is placed, so the drawn lines and boxes stay where they belong.
+         */
+        private void fit() {
+            balance();
+            for (int r = area.getFirstRow(); r <= area.getLastRow(); r++) {
+                for (var c : cols) {
+                    var e = entry(r, c);
+                    if (e == null) {
+                        continue;
+                    }
+                    var mr = mergeAt.get(key(r, c));
+                    if (mr == null && !e.numeric() && e.widest() > width(c, c) - e.pad()) {
+                        int end = boxEnd(r, c);
+                        if (end > c) { // the box prints as one cell, so the text has all its room
+                            mr = new CellRangeAddress(r, r, c, end);
+                            mergeAt.put(key(r, c), mr);
+                            for (int i = c + 1; i <= end; i++) {
+                                covered.put(key(r, i), true);
+                            }
+                        }
+                    }
+                    var room = Math.max(width(c, mr == null ? c : mr.getLastColumn()) - e.pad(), 1);
+                    var size = 1.0;
+                    var wrap = e.wraps();
+                    if (!wrap && e.widest() > room) {
+                        var shrink = room / e.widest();
+                        if (shrink >= (e.words() ? 0.88 : 0.6) && e.fontPt() * shrink >= 5.5) { // words wrap; a number or a code is kept on its line while it stays readable
+                            fits.put(key(r, c), new Fit(e.fontPt() * shrink, false));
+                            continue;
+                        }
+                        wrap = true;
+                        size = e.words() ? 1.0 : 0.9;
+                        // a narrow column: smaller (not under 6 pt), so the text does not stand as a tall strip
+                        while (size > 0.7 && e.fontPt() * (size - 0.05) >= 6 && e.widest() * size * 1.12 / room > 3) {
+                            size -= 0.05;
+                        }
+                    }
+                    if (!wrap) {
+                        // a line of type higher than its row (a name in bold on a signature line): the row makes room for it
+                        var tall = e.parts().length * e.fontPt() * 1.12 + 1 - height(r, mr == null ? r : mr.getLastRow());
+                        if (tall > 0) {
+                            grown.merge(mr == null ? r : Math.min(mr.getLastRow(), area.getLastRow()), tall, Math::max);
+                        }
+                        continue;
+                    }
+                    // no word is broken in two while a smaller size (not under 5 pt) keeps it whole
+                    if (e.token() * size > room) {
+                        size = Math.max(Math.min(size, room / e.token()), Math.min(size, Math.max(0.6, 5 / e.fontPt())));
+                    }
+                    var fontPt = e.fontPt() * size;
+                    if (size < 1 || !e.wraps()) {
+                        fits.put(key(r, c), new Fit(fontPt, true));
+                    }
+                    var count = 0;
+                    for (var part : e.parts()) {
+                        count += lines(part, e.font(), fontPt, room);
+                    }
+                    var need = count * fontPt * 1.12 + 1.5;
+                    int last = mr == null ? r : Math.min(mr.getLastRow(), area.getLastRow());
+                    var have = height(r, last);
+                    if (need > have) {
+                        grown.merge(last, need - have, Math::max);
+                    }
+                }
+            }
         }
 
         /** A missing cell keeps the style of its row or column. */
@@ -725,6 +954,122 @@ final class ExcelHtml {
                 return "";
             }
             return s.replaceAll("&\"[^\"]*\"", "").replaceAll("&[0-9]+", "").replaceAll("&[PNDTAFZGBIUESXY]", "").replace("&&", "&").trim();
+        }
+    }
+
+    /** The printed width of a text in points, measured with the sheet's font or the nearest one installed. */
+    static final class TextWidth {
+
+        private static final java.awt.font.FontRenderContext CONTEXT = new java.awt.font.FontRenderContext(null, true, true);
+        private static final java.util.Set<String> INSTALLED = installed();
+        private static final Map<String, java.awt.Font> FONTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+        private static java.util.Set<String> installed() {
+            try {
+                return java.util.Set.of(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
+            } catch (RuntimeException | Error e) {
+                return java.util.Set.of();
+            }
+        }
+
+        static double of(String text, XSSFFont font, double pt) {
+            return of(text, font == null || font.getFontName() == null ? "Calibri" : font.getFontName(), font != null && font.getBold(), pt);
+        }
+
+        static double of(String text, String name, boolean bold, double pt) {
+            if (text.isEmpty()) {
+                return 0;
+            }
+            var base = FONTS.computeIfAbsent(name + (bold ? "|b" : ""), k -> new java.awt.Font(family(name), bold ? java.awt.Font.BOLD : java.awt.Font.PLAIN, 100));
+            try {
+                return base.getStringBounds(text, CONTEXT).getWidth() * pt / 100 * 1.04; // a little over, as the reader's font may be wider
+            } catch (RuntimeException | Error e) {
+                return text.length() * pt * 0.55;
+            }
+        }
+
+        private static String family(String name) {
+            if (INSTALLED.contains(name)) {
+                return name;
+            }
+            // the stand-ins a browser without the font prints with: the ones of the same widths first
+            var n = name.toLowerCase(Locale.ROOT);
+            var serif = n.matches(".*(times|serif|georgia|cambria|garamond|book).*") && !n.contains("sans");
+            var like = n.contains("courier") || n.contains("mono") ? List.of("Liberation Mono", "Cousine", "Nimbus Mono PS", "DejaVu Sans Mono")
+                    : serif ? List.of("Liberation Serif", "Tinos", "Nimbus Roman", "DejaVu Serif")
+                    : n.contains("calibri") ? List.of("Carlito", "Liberation Sans", "Arimo", "Nimbus Sans", "DejaVu Sans")
+                    : List.of("Liberation Sans", "Arimo", "Nimbus Sans", "DejaVu Sans", "Carlito");
+            for (var f : like) {
+                if (INSTALLED.contains(f)) {
+                    return f;
+                }
+            }
+            return serif ? java.awt.Font.SERIF : java.awt.Font.SANS_SERIF;
+        }
+    }
+
+    /**
+     * Makes the entries of a form printed over a fixed page (the BIR's own form) show whole. A box of such a form cannot
+     * grow, so an entry longer than its box prints smaller, on one line while that stays readable, else on the lines the
+     * box holds. A template marks such a box with {@code data-fit="width,height,size,font"}: the box and the size of its
+     * type in millimetres, and its font (c for Courier, a for Arial).
+     */
+    static final class FitHtml {
+
+        private static final java.util.regex.Pattern BOX = java.util.regex.Pattern
+                .compile("<(td|span)\\b([^>]*?)\\sdata-fit=\"([0-9.]+),([0-9.]+),([0-9.]+),([ac])\"([^>]*)>([^<]*)</\\1>");
+        private static final java.util.regex.Pattern STYLE = java.util.regex.Pattern.compile("style=\"([^\"]*)\"");
+        private static final double PAD_MM = 2.0;
+        private static final double MIN_MM = 1.3;
+
+        private FitHtml() {
+        }
+
+        static String apply(String html) {
+            if (html == null || !html.contains("data-fit=")) {
+                return html;
+            }
+            var m = BOX.matcher(html);
+            var out = new StringBuilder();
+            while (m.find()) {
+                var css = css(unescape(m.group(8)), Double.parseDouble(m.group(3)), Double.parseDouble(m.group(4)), Double.parseDouble(m.group(5)),
+                        m.group(6).equals("c"));
+                var attrs = m.group(2) + m.group(7);
+                if (!css.isEmpty()) {
+                    var st = STYLE.matcher(attrs);
+                    attrs = st.find() ? st.replaceFirst(java.util.regex.Matcher.quoteReplacement("style=\"" + st.group(1) + ";" + css + "\""))
+                            : attrs + " style=\"" + css + "\"";
+                }
+                m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement("<" + m.group(1) + attrs + ">" + m.group(8) + "</" + m.group(1) + ">"));
+            }
+            m.appendTail(out);
+            return out.toString();
+        }
+
+        private static String css(String text, double w, double h, double size, boolean courier) {
+            var room = Math.max(w - PAD_MM, 1);
+            var width = mm(text, size, courier);
+            if (text.isBlank() || width <= room) {
+                return "";
+            }
+            var shrink = room / width;
+            if (shrink >= 0.72) {
+                return String.format(Locale.ROOT, "font-size:%.2fmm", size * shrink);
+            }
+            var s = size;
+            while (s > MIN_MM && Math.ceil(mm(text, s, courier) * 1.15 / room) * s * 1.05 > h) {
+                s *= 0.95;
+            }
+            return String.format(Locale.ROOT, "font-size:%.2fmm;line-height:1.05;white-space:normal;overflow-wrap:anywhere;overflow:visible", s);
+        }
+
+        private static double mm(String text, double sizeMm, boolean courier) {
+            // Courier gives every letter six tenths of its size
+            return courier ? text.length() * 0.6 * sizeMm * 1.02 : TextWidth.of(text, "Arial", false, sizeMm * 72 / 25.4) * 25.4 / 72;
+        }
+
+        private static String unescape(String s) {
+            return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").strip();
         }
     }
 

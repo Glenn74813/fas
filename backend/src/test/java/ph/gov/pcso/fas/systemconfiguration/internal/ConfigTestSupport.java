@@ -41,6 +41,11 @@ public final class ConfigTestSupport {
         approved(maker, approver, key, rulesJson, from);
     }
 
+    /** Increment 102: the gap report of a series per scope, as "scope key|last number|missing" (read as {@code user}). */
+    public List<String> scopes(long user, String code) {
+        return Actors.as(user, () -> numbering.scopes(code)).stream().map(s -> s.scopeKey() + "|" + s.lastNumber() + "|" + s.missing()).toList();
+    }
+
     /** A series without scope dimensions, reset yearly, with an approved format. */
     public void series(long maker, long approver, String code, String name, String documentType, String format, LocalDate from) {
         series(maker, approver, code, name, documentType, List.of(), format, from);
@@ -50,6 +55,13 @@ public final class ConfigTestSupport {
     public void series(long maker, long approver, String code, String name, String documentType, List<String> dimensions,
             String format, LocalDate from) {
         Actors.as(maker, () -> numbering.create(code, name, documentType, dimensions, "YEARLY"));
+        approved(maker, approver, NumberSeries.formatKey(code), format, from);
+    }
+
+    /** As above with the reset policy, NEVER (one running series, e.g. supplier codes) or YEARLY. */
+    public void series(long maker, long approver, String code, String name, String documentType, List<String> dimensions,
+            String format, LocalDate from, String resetPolicy) {
+        Actors.as(maker, () -> numbering.create(code, name, documentType, dimensions, resetPolicy));
         approved(maker, approver, NumberSeries.formatKey(code), format, from);
     }
 }

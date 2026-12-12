@@ -62,7 +62,7 @@ class InventoryDocuments extends ReportDocuments {
 
     @Override
     public Map<String, String> timelinePermissions() {
-        return Map.of(ReceivingService.WORKFLOW, MasterDataService.READ);
+        return Map.of(ReceivingService.WORKFLOW, MasterDataService.READ, IssueService.WORKFLOW, MasterDataService.READ);
     }
 
     @Override
@@ -74,8 +74,8 @@ class InventoryDocuments extends ReportDocuments {
                 new Report("REQUISITION_ISSUE_SLIP", "Requisition and Issue Slip (RIS)", "the RIS's ID",
                         with("risNo", "date", "fundCluster", "division", "office", "rcCode", "purpose", "status", "issuedOn",
                                 "lines[stockNo, unit, description, requested, isAvailable, isUnavailable, issued, remarks]"), this::ris),
-                new Report("RSMI", "Report of Supplies and Materials Issued (RSMI)", PERIOD + " (usually a month)",
-                        with("periodLabel", "monthLabel", "rows[risNo, rcCode, stockNo, item, unit, quantity, unitCost, amount]", "recap[stockNo, quantity, unitCost, totalCost]",
+                new Report("RSMI", "Report of Supplies and Materials Issued (RSMI)", PERIOD + " (usually a month); dimensionUnitId= (and dimensionAsOf=REPORT_DATE or CURRENT) for the offices under a sector, region, branch …",
+                        with("periodLabel", "coverage", "monthLabel", "rows[risNo, rcCode, stockNo, item, unit, quantity, unitCost, amount]", "recap[stockNo, quantity, unitCost, totalCost]",
                                 "total"), this::rsmi),
                 new Report("STOCK_CARD", "Stock Card", "the item code; asOf=",
                         with("item", "description", "stockNo", "unit", "reorderPoint", "asOf", "lines[date, reference, receiptQty, issueQty, office, balanceQty, days]"),
@@ -84,8 +84,9 @@ class InventoryDocuments extends ReportDocuments {
                         with("item", "description", "stockNo", "unit", "reorderPoint", "asOf",
                                 "lines[date, reference, receiptQty, receiptUnitCost, receiptCost, issueQty, issueUnitCost, issueCost, balanceQty, balanceUnitCost, balanceCost, days]"),
                         r -> card(r, true)),
-                new Report("RPCI", "Report on the Physical Count of Inventories (RPCI)", "the inventory count's ID",
-                        with("countNo", "asOf", "fundCluster", "warehouse", "status",
+                new Report("RPCI", "Report on the Physical Count of Inventories (RPCI)",
+                        "the inventory count's ID; accountable=, designation=, assumed= the accountable officer, position and date of assumption",
+                        with("countNo", "asOf", "fundCluster", "warehouse", "status", "inventoryType", "accountableOfficer", "designation", "assumedOn",
                                 "rows[article, description, stockNo, unit, unitValue, perCard, perCount, shortageQty, shortageValue, remarks]"), this::rpci),
                 new Report("ITEM_MASTER_LIST", "Supplies and Materials (Item) Master List", "an as-of date (e.g. 2026-11-10)",
                         with("asOf", "rows[itemCode, name, category, costing, unit, reorderPoint, criticalLevel, onHand, unitCost, value, stockLevel]", "count", "total"),
@@ -223,6 +224,12 @@ class InventoryDocuments extends ReportDocuments {
         m.put("fundCluster", text(c.fundCode()));
         m.put("warehouse", text(c.warehouseCode()));
         m.put("status", words(c.status()));
+        // the type of inventory counted is its categories; the accountable officer and assumption date are not held, so they come with the print request
+        m.put("inventoryType", rows.stream().map(x -> String.valueOf(x.get("article"))).filter(t -> !t.isBlank()).distinct().reduce((a, b) -> a + ", " + b)
+                .orElse("Inventories"));
+        m.put("accountableOfficer", r.param("accountable") == null ? "______________________" : r.param("accountable"));
+        m.put("designation", r.param("designation") == null ? "______________________" : r.param("designation"));
+        m.put("assumedOn", r.param("assumed") == null ? "______________" : r.param("assumed"));
         m.put("rows", padded(rows, 10));
         return trail(m, List.of(CountService.WORKFLOW), c.id(), c.countNo());
     }
@@ -231,7 +238,7 @@ class InventoryDocuments extends ReportDocuments {
 
     private Map<String, Object> rsmi(Request r) {
         var p = r.period();
-        var x = reports.rsmi(p[0], p[1]);
+        var x = reports.rsmi(p[0], p[1], ph.gov.pcso.fas.organization.ReportingDimensions.By.of(r.param("dimensionUnitId"), r.param("dimensionAsOf")));
         var rows = x.rows().stream().map(i -> row("risNo", i.risNo(), "rcCode", i.office(), "stockNo", i.itemCode(), "item", i.itemName(), "unit", i.unit(),
                 "quantity", qty(i.quantity()), "unitCost", amount(i.unitCost()), "amount", amount(i.amount()))).toList();
         var qtyByItem = new TreeMap<String, BigDecimal>();
@@ -242,7 +249,9 @@ class InventoryDocuments extends ReportDocuments {
                     RoundingMode.HALF_UP)), "totalCost", amount(total));
         }).toList();
         var m = new HashMap<String, Object>();
-        m.put("periodLabel", periodLabel(p));
+        // the heading names the reporting dimension covered (TOR 1.2)
+        m.put("periodLabel", x.coverage().isEmpty() ? periodLabel(p) : periodLabel(p) + " · " + x.coverage());
+        m.put("coverage", x.coverage());
         m.put("monthLabel", p[1].getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH) + " " + p[1].getYear());
         m.put("rows", padded(rows, 18));
         m.put("recap", padded(recap, 8));

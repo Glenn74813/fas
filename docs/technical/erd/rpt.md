@@ -14,6 +14,86 @@ erDiagram
         bigint report_id FK
         bigint saved_by FK
     }
+    rpt_adhoc_schedule {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint report_id FK
+        bigint user_id FK
+    }
+    rpt_adhoc_schedule_output {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint schedule_id FK
+    }
+    rpt_cash_forecast_assumption {
+        bigint id PK
+        bigint scenario_id FK
+        nvarchar_30 fund_code FK
+    }
+    rpt_cash_forecast_baseline {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint scenario_id FK
+        nvarchar_30 fund_code FK
+        bigint saved_by FK
+    }
+    rpt_cash_forecast_baseline_period {
+        bigint id PK
+        bigint baseline_id FK
+        nvarchar_30 fund_code FK
+    }
+    rpt_cash_forecast_scenario {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint prepared_by FK
+        bigint decided_by FK
+    }
+    rpt_disclosure {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
+    rpt_grant_award {
+        bigint id PK
+        uniqueidentifier public_id UK
+        nvarchar_30 fund_code FK
+        bigint org_unit_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
+    rpt_grant_recognition {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint grant_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
+    rpt_income_tax {
+        bigint id PK
+        uniqueidentifier public_id UK
+        nvarchar_30 fund_code FK
+        bigint org_unit_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
+    rpt_income_tax_item {
+        bigint id PK
+        bigint income_tax_id FK
+    }
+    rpt_leave_accrual {
+        bigint id PK
+        uniqueidentifier public_id UK
+        nvarchar_30 fund_code FK
+        bigint org_unit_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
+    rpt_leave_balance {
+        bigint id PK
+        bigint employee_id FK
+        bigint loaded_by FK
+    }
     rpt_statement {
         bigint id PK
         uniqueidentifier public_id UK
@@ -30,14 +110,69 @@ erDiagram
         bigint statement_id FK
         bigint requested_by FK
     }
+    rpt_tax_carryover {
+        bigint id PK
+        bigint income_tax_id FK
+        nvarchar_30 fund_code FK
+    }
+    rpt_tax_carryover_use {
+        bigint id PK
+        bigint carryover_id FK
+        bigint income_tax_id FK
+    }
+    ar_employee {
+        bigint id PK
+    }
     iam_fas_user {
+        bigint id PK
+    }
+    org_fund {
+        nvarchar_30 code PK
+    }
+    org_org_unit {
         bigint id PK
     }
     iam_fas_user ||--o{ rpt_adhoc_report : "owner_id"
     rpt_adhoc_report ||--o{ rpt_adhoc_report_version : "report_id"
     iam_fas_user ||--o{ rpt_adhoc_report_version : "saved_by"
+    rpt_adhoc_report ||--o{ rpt_adhoc_schedule : "report_id"
+    iam_fas_user ||--o{ rpt_adhoc_schedule : "user_id"
+    rpt_adhoc_schedule ||--o{ rpt_adhoc_schedule_output : "schedule_id"
+    org_fund ||--o{ rpt_cash_forecast_assumption : "fund_code"
+    rpt_cash_forecast_scenario ||--o{ rpt_cash_forecast_assumption : "scenario_id"
+    org_fund |o--o{ rpt_cash_forecast_baseline : "fund_code"
+    rpt_cash_forecast_scenario |o--o{ rpt_cash_forecast_baseline : "scenario_id"
+    iam_fas_user ||--o{ rpt_cash_forecast_baseline : "saved_by"
+    rpt_cash_forecast_baseline ||--o{ rpt_cash_forecast_baseline_period : "baseline_id"
+    org_fund ||--o{ rpt_cash_forecast_baseline_period : "fund_code"
+    iam_fas_user |o--o{ rpt_cash_forecast_scenario : "decided_by"
+    iam_fas_user ||--o{ rpt_cash_forecast_scenario : "prepared_by"
+    iam_fas_user |o--o{ rpt_disclosure : "approved_by"
+    iam_fas_user ||--o{ rpt_disclosure : "prepared_by"
+    iam_fas_user |o--o{ rpt_grant_award : "approved_by"
+    org_fund ||--o{ rpt_grant_award : "fund_code"
+    iam_fas_user ||--o{ rpt_grant_award : "prepared_by"
+    org_org_unit ||--o{ rpt_grant_award : "org_unit_id"
+    iam_fas_user |o--o{ rpt_grant_recognition : "approved_by"
+    rpt_grant_award ||--o{ rpt_grant_recognition : "grant_id"
+    iam_fas_user ||--o{ rpt_grant_recognition : "prepared_by"
+    iam_fas_user |o--o{ rpt_income_tax : "approved_by"
+    org_fund ||--o{ rpt_income_tax : "fund_code"
+    iam_fas_user ||--o{ rpt_income_tax : "prepared_by"
+    org_org_unit ||--o{ rpt_income_tax : "org_unit_id"
+    rpt_income_tax ||--o{ rpt_income_tax_item : "income_tax_id"
+    iam_fas_user |o--o{ rpt_leave_accrual : "approved_by"
+    org_fund ||--o{ rpt_leave_accrual : "fund_code"
+    iam_fas_user ||--o{ rpt_leave_accrual : "prepared_by"
+    org_org_unit ||--o{ rpt_leave_accrual : "org_unit_id"
+    ar_employee ||--o{ rpt_leave_balance : "employee_id"
+    iam_fas_user ||--o{ rpt_leave_balance : "loaded_by"
     iam_fas_user |o--o{ rpt_statement_note : "approved_by"
     iam_fas_user ||--o{ rpt_statement_note : "prepared_by"
     iam_fas_user ||--o{ rpt_statement_version : "requested_by"
     rpt_statement ||--o{ rpt_statement_version : "statement_id"
+    org_fund ||--o{ rpt_tax_carryover : "fund_code"
+    rpt_income_tax ||--o{ rpt_tax_carryover : "income_tax_id"
+    rpt_tax_carryover ||--o{ rpt_tax_carryover_use : "carryover_id"
+    rpt_income_tax ||--o{ rpt_tax_carryover_use : "income_tax_id"
 ```

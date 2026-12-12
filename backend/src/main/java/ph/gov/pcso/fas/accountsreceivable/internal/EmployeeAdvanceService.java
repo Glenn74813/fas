@@ -71,10 +71,13 @@ class EmployeeAdvanceService {
     private final AuditTrail audit;
     private final FidelityBondService bonds;
 
-    EmployeeAdvanceService(EmployeeRepository employees, CashAdvanceRepository advances, LiquidationRepository liquidations,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    EmployeeAdvanceService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, EmployeeRepository employees, CashAdvanceRepository advances, LiquidationRepository liquidations,
             DisbursementApi disbursements, SupplierDirectory suppliers, BudgetApi budget, ChartApi chart, PostingApi posting, AccountDetermination rules,
             NumberingApi numbering, OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock,
             AuditTrail audit, UserDirectory users, FidelityBondService bonds) {
+        this.validation = validation;
         this.users = users;
         this.bonds = bonds;
         this.employees = employees;
@@ -97,14 +100,19 @@ class EmployeeAdvanceService {
 
     // --- employees ---
 
-    /** {@code userId}: the employee's FAS sign-in (public ID), so they can see their own records (TOR 22.3.3); null for none. */
+    /**
+     * {@code userId}: the employee's FAS sign-in (public ID), so they can see their own records (TOR 22.3.3); null for none.
+     * {@code employmentType}: PLANTILLA (the default), CONTRACT_OF_SERVICE or JOB_ORDER.
+     */
     record EmployeeInput(String employeeNo, String name, UUID orgUnitId, String position, String email, UUID payeeSupplierId, Boolean active,
-            UUID userId) {
+            UUID userId, String employmentType) {
     }
 
     record EmployeeView(UUID id, String employeeNo, String name, String orgUnitCode, String position, String email, String payeeCode,
-            String status, BigDecimal unliquidated, UUID userId, String userName) {
+            String status, BigDecimal unliquidated, UUID userId, String userName, String employmentType) {
     }
+
+    static final java.util.Set<String> EMPLOYMENT_TYPES = java.util.Set.of("PLANTILLA", "CONTRACT_OF_SERVICE", "JOB_ORDER");
 
     record SignIn(UUID userId, String displayName) {
     }
@@ -162,7 +170,11 @@ class EmployeeAdvanceService {
             }
             user = u.id();
         }
-        e.update(in.name().trim(), unit.get().id(), blank(in.position()), blank(in.email()), payee, in.active() == null || in.active(), clock.now());
+        var type = in.employmentType() == null || in.employmentType().isBlank() ? "PLANTILLA" : in.employmentType().trim().toUpperCase(Locale.ROOT);
+        if (!EMPLOYMENT_TYPES.contains(type)) {
+            throw new Errors.RuleViolation("INVALID_EMPLOYMENT_TYPE", "The employment type is plantilla, contract of service or job order");
+        }
+        e.update(in.name().trim(), unit.get().id(), blank(in.position()), blank(in.email()), payee, in.active() == null || in.active(), type, clock.now());
         e.linkUser(user);
         e = employees.save(e);
         audit.record(AuditEntry.of(AgentService.MODULE, "employees", before == null ? "EMPLOYEE_CREATED" : "EMPLOYEE_UPDATED")
@@ -177,7 +189,8 @@ class EmployeeAdvanceService {
 
     record AdvanceView(UUID id, String caNo, String employeeNo, String employeeName, String fundCode, String orgUnitCode, String purpose,
             BigDecimal amount, LocalDate caDate, LocalDate liquidationDue, String status, BigDecimal liquidated, BigDecimal refunded,
-            BigDecimal unliquidated, long daysOverdue, UUID dvId, boolean liquidationPending) {
+            BigDecimal unliquidated, long daysOverdue, UUID dvId, boolean liquidationPending, String dvNo, java.time.Instant approvedAt, String journalNo,
+            java.time.Instant postedAt) {
     }
 
     /** Numbers the advance and submits its voucher to the employee; the advance is outstanding once the voucher is paid. */
@@ -215,6 +228,10 @@ class EmployeeAdvanceService {
         }
         var unit = (in.orgUnitId() == null ? Optional.<OrgDirectory.UnitRef>empty() : org.unitOn(in.orgUnitId(), today)).or(() -> org.unit(emp.getOrgUnitId()))
                 .orElseThrow();
+        // TOR 1.11, 1.12: the user-defined rules for cash advances
+        validation.enforce(ArValidationTargets.ADVANCE, today, ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject.of(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("employeeNo", emp.getEmployeeNo(), "employeeName",
+                emp.getName(), "fund", fund, "officeCode", unit.code(), "purpose", in.purpose().trim(), "amount", in.amount(), "caDate", today,
+                "liquidationDue", in.liquidationDue())), "cash advance");
         var account = rules.account(EVENT, "RECEIVABLE", fund, null, today);
         var id = UUID.randomUUID();
         var number = numbering.allocate(SERIES, Map.of("FUND", fund, "ORG_UNIT", unit.code()), today, "CASH_ADVANCE", id.toString());
@@ -310,6 +327,12 @@ class EmployeeAdvanceService {
             problems.add(v("lines", "LIQUIDATION_EXCEEDS_ADVANCE", "Expenses and refund (" + money(expenses.add(refund)) + ") exceed the unliquidated "
                     + money(ca.unliquidated()) + "; claim any excess through a separate voucher"));
         }
+        // TOR 1.11, 1.12: the user-defined rules for liquidations
+        problems.addAll(validation.check(ArValidationTargets.LIQUIDATION, d, new ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("caNo", ca.getCaNo(), "employeeNo",
+                employees.findById(ca.getEmployeeId()).map(Employee::getEmployeeNo).orElse(null), "liquidationDate", d, "expenses", expenses,
+                "refundAmount", refund, "refundReference", blank(in.refundReference())), input.stream().map(l -> ph.gov.pcso.fas.systemconfiguration.DataValidation.values("accountCode",
+                        l.accountCode() == null ? null : l.accountCode().trim(), "description", blank(l.description()), "documentRef", blank(l.documentRef()),
+                        "amount", l.amount())).toList())));
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_LIQUIDATION", "The liquidation has errors", problems);
         }
@@ -353,7 +376,8 @@ class EmployeeAdvanceService {
                 lines.add(new PostingApi.Line(ca.getAdvanceAccount(), ca.getFundCode(), unit, null, liq.expenses().add(liq.getRefundAmount()), text, null,
                         null));
                 var posted = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "LIQUIDATION", liq.getPublicId().toString(), "APPROVED",
-                        "liquidation:" + liq.getPublicId(), d, d, false, text, lines));
+                        "liquidation:" + liq.getPublicId(), d, d, false, text, lines)
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now()));
                 liq.decide("POSTED", e.actorUserId(), clock.now(), posted.journalId());
             }
             case REJECTED, RETURNED -> liq.decide("REJECTED", e.actorUserId(), clock.now(), null);
@@ -491,16 +515,22 @@ class EmployeeAdvanceService {
                 e.getEmail(), e.getPayeeSupplierId() == null ? null : suppliers.findById(e.getPayeeSupplierId()).map(SupplierDirectory.SupplierRef::code)
                         .orElse(null), e.active() ? "ACTIVE" : "INACTIVE", open,
                 e.getFasUserId() == null ? null : users.find(e.getFasUserId()).map(UserDirectory.UserRef::publicId).orElse(null),
-                e.getFasUserId() == null ? null : users.find(e.getFasUserId()).map(UserDirectory.UserRef::displayName).orElse(null));
+                e.getFasUserId() == null ? null : users.find(e.getFasUserId()).map(UserDirectory.UserRef::displayName).orElse(null),
+                e.getEmploymentType());
     }
 
     private AdvanceView view(CashAdvance ca, LocalDate today) {
+        // the advance is granted by its disbursement voucher: approved on and posted on are the voucher's (TOR 1.8)
+        var dv = ca.getDvId() == null ? java.util.Optional.<DisbursementApi.Payable>empty() : disbursements.find(ca.getDvId());
+        var journal = dv.map(DisbursementApi.Payable::journalId).orElse(null);
+        var posted = journal == null ? null : posting.posted(List.of(journal)).get(journal);
         var emp = employees.findById(ca.getEmployeeId()).orElseThrow();
         return new AdvanceView(ca.getPublicId(), ca.getCaNo(), emp.getEmployeeNo(), emp.getName(), ca.getFundCode(),
                 org.unit(ca.getOrgUnitId()).orElseThrow().code(), ca.getPurpose(), ca.getAmount(), ca.getCaDate(), ca.getLiquidationDue(), ca.getStatus(),
                 ca.getLiquidatedAmount(), ca.getRefundedAmount(), "CANCELLED".equals(ca.getStatus()) ? BigDecimal.ZERO : ca.unliquidated(),
                 "OUTSTANDING".equals(ca.getStatus()) ? overdueDays(ca, today) : 0, ca.getDvId(),
-                liquidations.existsByCashAdvanceIdAndStatus(ca.getId(), "PENDING"));
+                liquidations.existsByCashAdvanceIdAndStatus(ca.getId(), "PENDING"), dv.map(DisbursementApi.Payable::dvNo).orElse(null),
+                dv.map(DisbursementApi.Payable::approvedAt).orElse(null), posted == null ? null : posted.journalNo(), posted == null ? null : posted.postedAt());
     }
 
     private LiquidationView view(Liquidation l, CashAdvance ca) {
@@ -518,6 +548,7 @@ class EmployeeAdvanceService {
         m.put("payeeSupplierId", String.valueOf(e.getPayeeSupplierId()));
         m.put("fasUserId", String.valueOf(e.getFasUserId()));
         m.put("active", e.active());
+        m.put("employmentType", e.getEmploymentType());
         return m;
     }
 

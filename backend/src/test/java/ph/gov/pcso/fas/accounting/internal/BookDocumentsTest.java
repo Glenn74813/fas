@@ -8,6 +8,6 @@ class BookDocumentsTest {
 
     @Test
     void theJournalAndLedgerBooksHaveMatchingSampleTemplates() throws Exception {
-        TemplateFieldCheck.check(new BookDocuments(null, null, null));
+        TemplateFieldCheck.check(new BookDocuments(null, null, null, null));
     }
 }

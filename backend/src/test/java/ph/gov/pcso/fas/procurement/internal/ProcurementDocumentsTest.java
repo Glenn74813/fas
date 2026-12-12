@@ -8,6 +8,6 @@ class ProcurementDocumentsTest {
 
     @Test
     void thePoSummaryHasAMatchingSampleTemplate() throws Exception {
-        TemplateFieldCheck.check(new ProcurementDocuments(null, null));
+        TemplateFieldCheck.check(new ProcurementDocuments(null, null, null));
     }
 }

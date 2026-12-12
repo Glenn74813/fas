@@ -64,6 +64,83 @@ public interface ImportType {
         return Optional.empty();
     }
 
+    /**
+     * Whether the file carries money: the uploader must then declare the row count and the control total, and the
+     * amount read back after commit must equal the file's. True when the type has a control total column.
+     */
+    default boolean financial() {
+        return controlTotalColumn().isPresent();
+    }
+
+    /**
+     * For uploads that update master data (e.g. the agent master file): the values on file now for the record the row's
+     * key names, by template column name, or empty when the record is new. A row equal to what is on file is a
+     * duplicate; one that differs is an update whose before values are kept with the upload.
+     */
+    default Optional<Map<String, String>> onFile(Map<String, String> row) {
+        return Optional.empty();
+    }
+
+    /** What a committed upload actually wrote, read back from the target tables or journals. */
+    record Reconciliation(long rows, java.math.BigDecimal amount) {
+    }
+
+    /**
+     * Reads back, after commit and in the same transaction, the records the upload {@code jobId} wrote: how many and,
+     * for financial uploads, the total of the control column. The pipeline compares them with the file's figures and
+     * flags any difference as an exception (TOR 1.19). Empty only for a type that cannot read back.
+     */
+    default Optional<Reconciliation> reconcile(String jobId) {
+        return Optional.empty();
+    }
+
+    /**
+     * Names for the codes in the rows, for the preview (TOR 2.1.10: the account name beside the account code, the office
+     * name beside the office code): one map per row, in order, from column name to the name to show; empty when the
+     * type has none. Called on stored rows, so values are those of {@link #validate}; a code with no name is left out.
+     */
+    default List<Map<String, String>> describe(List<Map<String, String>> rows) {
+        return List.of();
+    }
+
+    /**
+     * For {@link #describe}: each row's names, from the columns given and the function that names a value of that column
+     * (null for none).
+     */
+    static List<Map<String, String>> describeColumns(List<Map<String, String>> rows,
+            Map<String, java.util.function.Function<String, String>> namers) {
+        var out = new java.util.ArrayList<Map<String, String>>(rows.size());
+        for (var row : rows) {
+            var names = new java.util.LinkedHashMap<String, String>();
+            namers.forEach((column, namer) -> {
+                var v = row.get(column);
+                var name = v == null || v.isBlank() ? null : namer.apply(v.trim());
+                if (name != null && !name.isBlank()) {
+                    names.put(column, name);
+                }
+            });
+            out.add(names);
+        }
+        return out;
+    }
+
     /** Writes all rows, in file order, or throws. */
     void commit(List<Map<String, String>> rows, CommitContext context);
+
+    /**
+     * Sample rows for the template and the published format (TOR 9.3), by column name. Empty: the pipeline shows an
+     * illustrative row made from the column types and code lists.
+     */
+    default List<Map<String, String>> sampleRows() {
+        return List.of();
+    }
+
+    /**
+     * The DATE column that says which period a row belongs to, checked against the period stated with an upload (TOR 9.3):
+     * by default the first required date column that is not an effectivity date.
+     */
+    default Optional<String> periodColumn() {
+        return columns().stream().filter(c -> c.required() && c.type() == ColumnType.DATE && !c.name().startsWith("effective"))
+                .map(Column::name).findFirst();
+    }
 }

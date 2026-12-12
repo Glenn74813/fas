@@ -31,7 +31,7 @@ class RevConfigValidator implements ConfigValueValidator {
     public List<String> validate(String key, String value) {
         var problems = new ArrayList<String>();
         for (var r : AllocationRules.parse(value, mapper, problems)) {
-            if (r.game() != null && games.findByCode(r.game().trim().toUpperCase(Locale.ROOT)).isEmpty()) {
+            if (r.game() != null && !AllocationRules.ANY_GAME.equals(r.game().trim()) && games.findByCode(r.game().trim().toUpperCase(Locale.ROOT)).isEmpty()) {
                 problems.add(r.game() + ": no such game; add the game first");
             }
             if (r.shares() != null) {

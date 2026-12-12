@@ -43,7 +43,7 @@ class GameService {
     }
 
     record GameView(UUID id, String code, String name, String productLine, boolean active, String rounding, String deductionsBorneBy,
-            List<ShareView> shares) {
+            List<ShareView> shares, String basis, boolean defaultRatios) {
     }
 
     @Transactional(readOnly = true)
@@ -51,10 +51,11 @@ class GameService {
         access.require(READ);
         var rules = settings.rules(clock.today());
         return games.findAllByOrderByCodeAsc().stream().map(g -> {
-            var r = rules.stream().filter(x -> x.game().trim().equalsIgnoreCase(g.getCode())).findFirst();
+            var r = RevSettings.ruleFor(rules, g.getCode());
             return new GameView(g.getPublicId(), g.getCode(), g.getName(), g.getProductLine(), g.isActive(),
                     r.map(AllocationRules.Rule::rounding).orElse(null), r.map(AllocationRules.Rule::deductionsBorneBy).orElse(null),
-                    r.map(x -> x.shares().stream().map(s -> new ShareView(s.fund(), s.category(), s.rate())).toList()).orElse(List.of()));
+                    r.map(x -> x.shares().stream().map(s -> new ShareView(s.fund(), s.category(), s.rate())).toList()).orElse(List.of()),
+                    r.map(AllocationRules.Rule::basis).orElse(null), r.map(x -> AllocationRules.ANY_GAME.equals(x.game().trim())).orElse(false));
         }).toList();
     }
 

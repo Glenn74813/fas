@@ -1,0 +1,55 @@
+[
+  {
+    "fund": "CHARITY",
+    "basis": "PLACEHOLDER: mandated contributions first, the rest to PCSO's charity programs",
+    "parts": [
+      {
+        "code": "MANDATED",
+        "name": "Mandated contributions under special laws (placeholder)",
+        "rate": 0.3
+      },
+      {
+        "code": "MEDICAL",
+        "name": "Medical assistance program (placeholder)",
+        "rate": 0.5
+      },
+      {
+        "code": "OTHER_PROGRAMS",
+        "name": "Other charity programs and services (placeholder)",
+        "rate": 0.2
+      }
+    ]
+  },
+  {
+    "fund": "OPERATING",
+    "basis": "PLACEHOLDER: the operating fund's approved budget split",
+    "parts": [
+      {
+        "code": "PERSONNEL",
+        "name": "Personnel services (placeholder)",
+        "rate": 0.4
+      },
+      {
+        "code": "MOOE",
+        "name": "Maintenance and other operating expenses (placeholder)",
+        "rate": 0.5
+      },
+      {
+        "code": "CAPITAL",
+        "name": "Capital outlay (placeholder)",
+        "rate": 0.1
+      }
+    ]
+  },
+  {
+    "fund": "PRIZE",
+    "basis": "RA 1169 Sec. 6: the prize fund pays the prizes",
+    "parts": [
+      {
+        "code": "PRIZE_PAYOUT",
+        "name": "Prizes and the prize reserve",
+        "rate": 1
+      }
+    ]
+  }
+]

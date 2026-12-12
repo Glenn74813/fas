@@ -1,0 +1,8 @@
+bank_account_code,file,frequency,weekdays,day_of_month,grace_working_days,note
+HO-DSB-01,Bank statement,DAILY,,,1,DEMO: every working day of the approved calendar
+HO-OPR-01,Bank statement,DAILY,,,1,DEMO: host-to-host daily file
+NCR-OPR-01,Bank statement,DAILY,,,1,DEMO: branch operating account
+HO-COL-01,Bank statement,WEEKLY,MON WED FRI,,1,DEMO: three times a week
+HO-SAV-01,Bank statement,MONTHLY,,31,5,DEMO: month-end (the last day of a shorter month)
+HO-OPR-01,Investment statement,MONTHLY,,31,5,DEMO: custodian's monthly holdings report
+HO-PRZ-01,Bank statement,DAILY,,,2,DEMO: left waiting for the Treasurer's approval

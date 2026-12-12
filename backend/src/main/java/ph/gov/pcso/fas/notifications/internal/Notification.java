@@ -18,7 +18,7 @@ class Notification extends BaseEntity {
 
     enum Channel { IN_APP, EMAIL, SMS }
 
-    enum Status { UNREAD, READ, PENDING, SENDING, SENT, FAILED }
+    enum Status { UNREAD, READ, PENDING, SENDING, SENT, FAILED, CANCELLED }
 
     @Column(name = "recipient_user_id", nullable = false, updatable = false)
     private long recipientUserId;
@@ -65,6 +65,37 @@ class Notification extends BaseEntity {
     @Column(name = "read_at")
     private Instant readAt;
 
+    /** The office the message is charged to (SMS usage by department, TOR 8.2). */
+    @Column(name = "org_unit_id", updatable = false)
+    private Long orgUnitId;
+
+    @Column(name = "provider", length = 40)
+    private String provider;
+
+    @Column(name = "provider_message_id", length = 100)
+    private String providerMessageId;
+
+    @Column(name = "segments")
+    private Integer segments;
+
+    @Column(name = "unit_cost", precision = 19, scale = 4)
+    private java.math.BigDecimal unitCost;
+
+    @Column(name = "delivery_status", length = 12)
+    private String deliveryStatus;
+
+    @Column(name = "delivery_detail", length = 200)
+    private String deliveryDetail;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
+    @Column(name = "cancelled_by")
+    private Long cancelledBy;
+
+    @Column(name = "cancel_reason", length = 500)
+    private String cancelReason;
+
     protected Notification() {
     }
 
@@ -93,6 +124,52 @@ class Notification extends BaseEntity {
         status = Status.SENT;
         sentAt = now;
         lastError = null;
+    }
+
+    /** Sent through {@code provider}; an SMS records its segments and the price per segment in force (TOR 8.2). */
+    void sent(Instant now, String provider, String providerMessageId, java.math.BigDecimal unitCost) {
+        sent(now);
+        this.provider = provider == null ? null : provider.length() > 40 ? provider.substring(0, 40) : provider;
+        this.providerMessageId = providerMessageId == null ? null : providerMessageId.length() > 100 ? providerMessageId.substring(0, 100) : providerMessageId;
+        this.unitCost = unitCost;
+    }
+
+    /** Held for later (quiet hours): stays PENDING until {@code at}. */
+    void holdUntil(Instant at) {
+        status = Status.PENDING;
+        nextAttemptAt = at;
+    }
+
+    /** Not sent: cancelled by an administrator or a rule (the monthly SMS quota); {@code by} is null for a rule. */
+    void cancel(Long by, String reason, Instant now) {
+        status = Status.CANCELLED;
+        nextAttemptAt = null;
+        cancelledBy = by;
+        cancelReason = reason == null ? null : reason.length() > 500 ? reason.substring(0, 500) : reason;
+    }
+
+    /** Sent again by an administrator: a fresh round of attempts from now. */
+    void resend(Instant now) {
+        status = Status.PENDING;
+        attempts = 0;
+        nextAttemptAt = now;
+        lastError = null;
+        deliveryStatus = null;
+        deliveryDetail = null;
+        deliveredAt = null;
+        providerMessageId = null;
+    }
+
+    /** The gateway's delivery report. */
+    void delivery(String status, String detail, Instant at) {
+        deliveryStatus = status;
+        deliveryDetail = detail == null ? null : detail.length() > 200 ? detail.substring(0, 200) : detail;
+        deliveredAt = at;
+    }
+
+    void chargeTo(Long orgUnitId, Integer segments) {
+        this.orgUnitId = orgUnitId;
+        this.segments = segments;
     }
 
     /** Records a failed attempt; returns true if the notice gave up (FAILED). */
@@ -156,5 +233,17 @@ class Notification extends BaseEntity {
 
     Instant getReadAt() {
         return readAt;
+    }
+
+    Instant getNextAttemptAt() {
+        return nextAttemptAt;
+    }
+
+    Integer getSegments() {
+        return segments;
+    }
+
+    Long getOrgUnitId() {
+        return orgUnitId;
     }
 }

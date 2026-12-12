@@ -1,0 +1,25 @@
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; width: 190mm; margin: 0 auto; }
+  .f table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 5px; }
+  .f th { text-align: center; background: #eee; } .f .r { text-align: right; }
+  .f .head { text-align: center; margin-bottom: 10px; }
+  .f h3 { font-size: 12px; margin: 10px 0 2px; }
+  .f .note { font-size: 8px; color: #444; margin-top: 10px; }
+</style>
+<div class="f">
+  <div class="head"><b>{{taxpayerName}}</b><br>{{taxpayerAddress}}<br><b>SUMMARY OF GENERAL LEDGER POSTINGS</b><br>{{period}}<br>Fund: {{fund}} · {{coverage}}<br>Source: {{sourceLabel}}</div>
+  <h3>By account</h3>
+  <table><tr><th>Account code</th><th>Account title</th><th>Debit</th><th>Credit</th><th>Net</th></tr>
+    {{#accounts}}<tr><td>{{accountCode}}</td><td>{{accountName}}</td><td class="r">{{debit}}</td><td class="r">{{credit}}</td><td class="r">{{net}}</td></tr>{{/accounts}}
+    <tr><th colspan="2" class="r">Total</th><th class="r">{{totalDebit}}</th><th class="r">{{totalCredit}}</th><th class="r">{{totalNet}}</th></tr></table>
+  <h3>By day</h3>
+  <table><tr><th>Posting date</th><th>Journals</th><th>Debit</th><th>Credit</th></tr>
+    {{#days}}<tr><td>{{date}}</td><td class="r">{{journals}}</td><td class="r">{{debit}}</td><td class="r">{{credit}}</td></tr>{{/days}}</table>
+  <h3>By source document</h3>
+  <table><tr><th>Source document</th><th>Journals</th><th>Debit</th><th>Credit</th></tr>
+    {{#sources}}<tr><td>{{sourceName}}</td><td class="r">{{journals}}</td><td class="r">{{debit}}</td><td class="r">{{credit}}</td></tr>{{/sources}}</table>
+  <p>{{journalCount}} journal(s). {{balanced}}.</p>
+  <p>Prepared by: {{preparedBy}} &nbsp; · &nbsp; Printed {{printedAt}} by {{printedBy}}</p>
+  <div class="note">Sample layout for TOR 14.2 (summary of GL postings); format for PCSO Accounting to confirm.</div>
+</div>

@@ -45,10 +45,24 @@ erDiagram
         uniqueidentifier public_id UK
         bigint asset_id FK
     }
+    fa_asset_measure {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint asset_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
     fa_asset_tag {
         bigint id PK
         bigint asset_id FK
         bigint created_by FK
+    }
+    fa_class_measurement_change {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint class_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
     }
     fa_depreciation_line {
         bigint id PK
@@ -69,6 +83,12 @@ erDiagram
         bigint id PK
         bigint disposal_id FK
         bigint asset_id FK
+    }
+    fa_gate_pass {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint asset_id FK
+        bigint created_by FK
     }
     fa_impairment {
         bigint id PK
@@ -155,14 +175,22 @@ erDiagram
     iam_fas_user ||--o{ fa_asset_class : "requested_by"
     fa_asset ||--o{ fa_asset_event : "asset_id"
     fa_asset ||--o{ fa_asset_image : "asset_id"
+    iam_fas_user |o--o{ fa_asset_measure : "approved_by"
+    fa_asset ||--o{ fa_asset_measure : "asset_id"
+    iam_fas_user ||--o{ fa_asset_measure : "prepared_by"
     fa_asset ||--o{ fa_asset_tag : "asset_id"
     iam_fas_user ||--o{ fa_asset_tag : "created_by"
+    iam_fas_user |o--o{ fa_class_measurement_change : "approved_by"
+    fa_asset_class ||--o{ fa_class_measurement_change : "class_id"
+    iam_fas_user ||--o{ fa_class_measurement_change : "prepared_by"
     fa_asset ||--o{ fa_depreciation_line : "asset_id"
     fa_depreciation_run ||--o{ fa_depreciation_line : "run_id"
     iam_fas_user ||--o{ fa_depreciation_run : "prepared_by"
     iam_fas_user ||--o{ fa_disposal : "prepared_by"
     fa_asset ||--o{ fa_disposal_line : "asset_id"
     fa_disposal ||--o{ fa_disposal_line : "disposal_id"
+    fa_asset ||--o{ fa_gate_pass : "asset_id"
+    iam_fas_user ||--o{ fa_gate_pass : "created_by"
     fa_asset ||--o{ fa_impairment : "asset_id"
     iam_fas_user ||--o{ fa_impairment : "prepared_by"
     fa_asset |o--o{ fa_lease : "asset_id"

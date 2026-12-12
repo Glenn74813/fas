@@ -9,6 +9,7 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -128,6 +129,15 @@ class AdjustmentService {
         if (to == null || !to.ppe()) {
             throw new Errors.RuleViolation("INVALID_CLASS", "Choose another PPE class; semi-expendable items are not reclassified to or from PPE");
         }
+        // a transfer to or from investment property only when there is a change in use, with evidence (PAS 40 ¶57)
+        var changeOfUse = (from.getKind() == AssetClass.Kind.INVESTMENT_PROP) != (to.getKind() == AssetClass.Kind.INVESTMENT_PROP);
+        if (changeOfUse && (from.getKind() == AssetClass.Kind.INTANGIBLE || to.getKind() == AssetClass.Kind.INTANGIBLE)) {
+            throw new Errors.RuleViolation("INVALID_CLASS", "An intangible asset is not investment property");
+        }
+        if (changeOfUse && (in.reason() == null || !in.reason().toLowerCase(Locale.ROOT).contains("use"))) {
+            throw new Errors.RuleViolation("CHANGE_IN_USE", "A transfer to or from investment property needs evidence of a change in use (PAS 40 ¶57), "
+                    + "e.g. \"change in use: owner-occupation ended, lease to a third party signed\"");
+        }
         if (to.getId().equals(from.getId())) {
             throw new Errors.RuleViolation("SAME_CLASS", a.getPropertyNo() + " is already in " + from.getCode());
         }
@@ -237,7 +247,8 @@ class AdjustmentService {
             if (a.getClassId() != from.getId()) {
                 throw new Errors.Conflict("CLASS_CHANGED", a.getPropertyNo() + " is no longer in " + from.getCode() + "; reject this");
             }
-            text = "Reclassification of " + a.getPropertyNo() + " from " + from.getCode() + " to " + to.getCode();
+            var ip = (from.getKind() == AssetClass.Kind.INVESTMENT_PROP) != (to.getKind() == AssetClass.Kind.INVESTMENT_PROP);
+            text = (ip ? "Transfer on change in use (PAS 40 ¶57) of " : "Reclassification of ") + a.getPropertyNo() + " from " + from.getCode() + " to " + to.getCode();
             move(lines, "ASSET", fund, unit, from.getCode(), to.getCode(), a.getAcquisitionCost(), true, date, text);
             move(lines, "ACCUMULATED_DEPRECIATION", fund, unit, from.getCode(), to.getCode(), a.getAccumulatedDepreciation(), false, date, text);
             move(lines, "ACCUMULATED_IMPAIRMENT", fund, unit, from.getCode(), to.getCode(), a.getAccumulatedImpairment(), false, date, text);
@@ -246,7 +257,8 @@ class AdjustmentService {
                     e.actorUserId());
         }
         var journal = posting.post(new PostingApi.PostingRequest(Fa.MODULE, "ASSET_ADJUSTMENT", id.toString(), "POSTED", "fa-adj:" + id, date, clock.today(),
-                false, text, lines)).journalId();
+                false, text, lines)
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now())).journalId();
         decide((long) row[0], "APPROVED", journal, e);
         audit.record(AuditEntry.of(Fa.MODULE, "adjustments", row[2] + "_APPROVED").object("Asset", a.getPropertyNo()).severity(AuditEntry.Severity.HIGH)
                 .reason(e.reason()).build());
@@ -301,6 +313,9 @@ class AdjustmentService {
         }
         if (Set.of(Asset.Status.PENDING, Asset.Status.REJECTED, Asset.Status.DISPOSED).contains(a.getStatus())) {
             throw new Errors.Conflict("ASSET_STATUS", a.getPropertyNo() + " is " + a.getStatus());
+        }
+        if (a.isHeldForSale()) {
+            throw new Errors.Conflict("HELD_FOR_SALE", a.getPropertyNo() + " is held for sale (PFRS 5); declassify it first");
         }
         if (jdbc.sql("SELECT COUNT(*) FROM fa.asset_adjustment WHERE asset_id = :a AND status = 'PENDING'").param("a", a.getId()).query(Long.class).single() > 0) {
             throw new Errors.Conflict("ADJUSTMENT_PENDING", "An improvement or reclassification of " + a.getPropertyNo() + " is already waiting for approval");

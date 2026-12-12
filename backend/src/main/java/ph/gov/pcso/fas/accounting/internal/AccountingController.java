@@ -176,8 +176,15 @@ class AccountingController {
             @RequestParam(required = false) String type, @RequestParam(required = false) String sourceModule,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String text, @RequestParam(required = false) String account) {
-        return journals.search(new JournalService.SearchFilter(status, type, sourceModule, from, to, text, account));
+            @RequestParam(required = false) String text, @RequestParam(required = false) String account,
+            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID orgUnitId,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf,
+            @RequestParam(required = false) String preparedBy, @RequestParam(required = false) String approvedBy,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate documentFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate documentTo,
+            @RequestParam(required = false) String entryKind, @RequestParam(required = false) String tag) {
+        return journals.search(new JournalService.SearchFilter(status, type, sourceModule, from, to, text, account, fund, orgUnitId,
+                dimensionUnitId, dimensionAsOf, preparedBy, approvedBy, documentFrom, documentTo, entryKind, tag));
     }
 
     /** The same search, a page at a time and sorted (MP 17-03): sort by postingDate, journalNo, amount, status, type or preparedAt. */
@@ -187,9 +194,16 @@ class AccountingController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String text, @RequestParam(required = false) String account,
+            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID orgUnitId,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf,
+            @RequestParam(required = false) String preparedBy, @RequestParam(required = false) String approvedBy,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate documentFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate documentTo,
             @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort, @RequestParam(required = false) String direction) {
-        return journals.searchPage(new JournalService.SearchFilter(status, type, sourceModule, from, to, text, account),
+            @RequestParam(required = false) String sort, @RequestParam(required = false) String direction,
+            @RequestParam(required = false) String entryKind, @RequestParam(required = false) String tag) {
+        return journals.searchPage(new JournalService.SearchFilter(status, type, sourceModule, from, to, text, account, fund, orgUnitId,
+                dimensionUnitId, dimensionAsOf, preparedBy, approvedBy, documentFrom, documentTo, entryKind, tag),
                 ph.gov.pcso.fas.shared.web.PageView.request(page, size, sort, direction, JournalService.SORTABLE, "postingDate"));
     }
 
@@ -238,14 +252,16 @@ class AccountingController {
 
     @GetMapping("/reports/trial-balance")
     public LedgerReports.TrialBalance trialBalance(@RequestParam UUID periodId, @RequestParam(required = false) String fund,
-            @RequestParam(required = false) UUID orgUnitId, @RequestParam(defaultValue = "false") boolean includeSubUnits) {
-        return reports.trialBalance(periodId, fund, orgUnitId, includeSubUnits);
+            @RequestParam(required = false) UUID orgUnitId, @RequestParam(defaultValue = "false") boolean includeSubUnits,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return reports.trialBalance(periodId, fund, orgUnitId, includeSubUnits, dimensionUnitId, dimensionAsOf);
     }
 
     @GetMapping(value = "/reports/trial-balance.csv", produces = "text/csv")
     public ResponseEntity<byte[]> trialBalanceCsv(@RequestParam UUID periodId, @RequestParam(required = false) String fund,
-            @RequestParam(required = false) UUID orgUnitId, @RequestParam(defaultValue = "false") boolean includeSubUnits) throws IOException {
-        var tb = reports.trialBalance(periodId, fund, orgUnitId, includeSubUnits);
+            @RequestParam(required = false) UUID orgUnitId, @RequestParam(defaultValue = "false") boolean includeSubUnits,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) throws IOException {
+        var tb = reports.trialBalance(periodId, fund, orgUnitId, includeSubUnits, dimensionUnitId, dimensionAsOf);
         var out = new StringWriter();
         try (var csv = new CSVPrinter(out, CSVFormat.DEFAULT.builder().setHeader("Account", "Title", "Type", "Opening",
                 "Period debit", "Period credit", "Closing").get())) {
@@ -254,6 +270,9 @@ class AccountingController {
                         r.periodDebit().toPlainString(), r.periodCredit().toPlainString(), r.closing().toPlainString());
             }
             csv.printRecord("", "Totals", "", "", tb.periodDebit().toPlainString(), tb.periodCredit().toPlainString(), "");
+            if (!tb.coverage().isEmpty()) {
+                csv.printRecord("", "Covering " + tb.coverage(), "", "", "", "", ""); // the reporting dimension (TOR 1.2)
+            }
         }
         return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"trial-balance-" + tb.startDate() + ".csv\"")
@@ -264,8 +283,49 @@ class AccountingController {
     public LedgerReports.GeneralLedger generalLedger(@RequestParam String account,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID orgUnitId) {
-        return reports.generalLedger(account, from, to, fund, orgUnitId);
+            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID orgUnitId,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return reports.generalLedger(account, from, to, fund, orgUnitId, new ph.gov.pcso.fas.organization.ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
+    }
+
+    /**
+     * The general ledger report as a spreadsheet with its trail (TOR 2.1.7, 2.1.8): document and posting dates, the source,
+     * who prepared and approved each entry and when, and when it was posted (Philippine time).
+     */
+    @GetMapping(value = "/reports/general-ledger.csv", produces = "text/csv")
+    public ResponseEntity<byte[]> generalLedgerCsv(@RequestParam String account,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String fund, @RequestParam(required = false) UUID orgUnitId,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) throws IOException {
+        var gl = reports.generalLedger(account, from, to, fund, orgUnitId, new ph.gov.pcso.fas.organization.ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
+        var manila = java.time.ZoneId.of("Asia/Manila");
+        java.util.function.Function<java.time.Instant, String> at = t -> t == null ? ""
+                : java.time.LocalDateTime.ofInstant(t, manila).withNano(0).toString().replace('T', ' ');
+        var out = new StringWriter();
+        try (var csv = new CSVPrinter(out, CSVFormat.DEFAULT.builder().setHeader("Posting date", "Document date", "Journal", "Particulars",
+                "Fund", "Office code", "Office", "Source", "Source document", "Prepared by", "Prepared at", "Approved by", "Approved at",
+                "Posted at", "Debit", "Credit", "Balance").get())) {
+            csv.printRecord(cell(gl.accountCode()), cell(gl.accountName()), "", "", "", "", "", "", "", "", "", "", "", "", "", "", "");
+            csv.printRecord(from, "", "", "Opening balance", "", "", "", "", "", "", "", "", "", "", "", "", gl.opening().toPlainString());
+            for (var l : gl.lines()) {
+                csv.printRecord(l.postingDate(), l.documentDate() == null ? "" : l.documentDate(), cell(l.journalNo()), cell(l.description()),
+                        cell(l.fundCode()), cell(l.orgUnitCode()), cell(l.orgUnitName()), cell(l.sourceModule()), cell(l.sourceRef()),
+                        cell(l.preparedBy()), at.apply(l.preparedAt()), cell(l.approvedBy()), at.apply(l.approvedAt()), at.apply(l.postedAt()),
+                        l.debit().toPlainString(), l.credit().toPlainString(), l.balance().toPlainString());
+            }
+            csv.printRecord(to, "", "", "Totals / closing", "", "", "", "", "", "", "", "", "", "", gl.totalDebit().toPlainString(),
+                    gl.totalCredit().toPlainString(), gl.closing().toPlainString());
+            if (!gl.coverage().isEmpty()) {
+                csv.printRecord("", "", "", "Covering " + gl.coverage(), "", "", "", "", "", "", "", "", "", "", "", "", ""); // TOR 1.2
+            }
+            if (gl.truncated()) {
+                csv.printRecord("", "", "", "Cut short: narrow the dates", "", "", "", "", "", "", "", "", "", "", "", "", "");
+            }
+        }
+        return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"general-ledger-" + gl.accountCode().replaceAll("[^A-Za-z0-9-]", "") + "-" + from + ".csv\"")
+                .body(("\uFEFF" + out).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Spreadsheet formula injection guard (the same neutralization the import error report uses). */

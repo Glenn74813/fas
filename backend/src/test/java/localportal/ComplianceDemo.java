@@ -245,7 +245,7 @@ final class ComplianceDemo implements DemoArea {
         var first = cash.dishonor(noel, receipts.get(0), payors[0][1], d.today(), "Drawn against insufficient funds (DAIF) (demo)");
         cash.dishonor(noel, receipts.get(1), payors[1][1], d.today(), "Account closed (demo)");
         var redeemOp = cash.order(kim, "OPERATING", d.ho(), payors[0][0], "Demo address", null, "Redemption of dishonored check (demo)", "DISHONORED_CHECK",
-                "Replacement of dishonored check " + payors[0][1], payors[0][2]);
+                "Replacement of dishonored check " + payors[0][1], payors[0][2], "kiosk.lessee.a@demo.invalid"); // e-mailed as an e-invoice (simulator)
         cash.redeem(noel, first, cash.receipt(leo, redeemOp, d.today(), List.of(new CashDemoSupport.Payment("CASH", payors[0][2], null, null))));
 
         // the cashier's count: a shortage restituted the next day, and an overage taken up as income

@@ -7,6 +7,23 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
     who: 'Collecting and billing officers issue orders of payment, cashiers collect and deposit, treasury officers request bank accounts and transfers, and the Treasurer approves the sensitive steps. You see only the tabs your role allows.',
     tasks: [
       {
+        title: 'Set a transfer limit',
+        steps: [
+          'Open the **Transfer controls** tab and choose **Propose a limit** (Treasurer).',
+          'Choose what it **Applies to**: one bank account, every account of a fund, or every bank account.',
+          'Enter any of: the **Most per transfer**, the **Most per day out of one account**, the **Accounts allowed to receive**, and the **Cut-off time** after which transfers dated today are refused.',
+          'Set **Effective from** and give the **Reason**, then **Submit for approval**. The limit applies only after another person (the Controller) approves it; the earlier limit stays on record.',
+        ],
+      },
+      {
+        title: 'Review refused transfers',
+        steps: [
+          'Every transfer request that was refused (over a limit, to an account not allowed, after the cut-off, or any other rule) is listed under **Refused transfers** on the **Transfer controls** tab.',
+          'Filter by status, transfer kind, rule broken, account or dates, and use **Export CSV** or **Export Excel** for the auditors.',
+          'Click **Resolve** and say what was done. Your name and the time are kept; entries are never deleted.',
+        ],
+      },
+      {
         title: 'Issue an order of payment',
         steps: [
           'Open the **Orders of payment** tab and choose **New order of payment**.',
@@ -17,12 +34,21 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Open a foreign-currency bank account',
+        steps: [
+          'On the **Bank accounts** tab choose **Open bank account** and fill it in as usual.',
+          'Choose its **Currency**, e.g. US dollar, and a GL account kept only for it (e.g. 10103020 Cash in Bank-Foreign Currency, Current Account).',
+          'Fund it with a journal whose bank line is in that currency. Checks drawn on it are in that currency; fund transfers and deposits of collections stay in pesos.',
+          'At period end its balance is revalued under **Foreign currency**.',
+        ],
+      },
+      {
         title: 'Collect a payment and issue the official receipt',
         steps: [
           'Open the **Cashier** tab.',
           'Type the **Order of payment number** and choose **Find**.',
           'For each payment, choose **Cash** or **Check** and enter the **Amount**. For a check, also enter the **Check no.**, the **Bank** and the **Check date**. Use **Add payment** for a mixed payment.',
-          'Make sure the amounts received add up exactly to the order total.',
+          'Make sure the amounts received add up exactly to the order total. When the payor hands over more cash, enter it in **Cash tendered**: the change is shown.',
           'Choose **Issue receipt**. The receipt then appears under **Undeposited receipts**.',
         ],
       },
@@ -80,6 +106,9 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'Under **Deposits**, the register and the printed Report of Collections and Deposits can be run by a unit: receipts by the collecting office, deposits by the bank account\'s office.',
       'The **Investments** tab keeps time deposits, treasury bills and bonds: a placement is approved by the treasurer, interest is accrued at each month-end, and **Record maturity** enters the proceeds.',
       'Under **Deposits and register**, print the COA **Report of Collections and Deposits** for a period.',
       'The person who issued an order of payment cannot collect it; another person must.',
@@ -94,7 +123,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
   '/checks': {
     purpose:
       'Pays approved disbursement vouchers by check, or in cash through the disbursing officer, and controls check signing, release, cancellation, stale checks, booklets and the treasury reports.',
-    who: 'Check preparers, the two check signatories, disbursing officers, bank reconcilers, accountants, the Treasurer and auditors. You see only the actions your role allows.',
+    who: 'Check preparers, the check signatories (a third signatory above the amount PCSO sets), disbursing officers, bank reconcilers, accountants, the Treasurer and auditors. You see only the actions your role allows.',
     tasks: [
       {
         title: 'Register a check booklet',
@@ -116,6 +145,24 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Sign a check',
+        steps: [
+          'Signatures come in the order of the check-signing routing under **Approval workflows**: the countersignature, the principal signature and, above the amount PCSO sets, a third signature.',
+          'The check shows only the button of the signature it needs next: **Countersign**, **Sign (principal)** or **Sign (third signatory)**. Signatories may also sign from **Approvals**.',
+          'Each signature is by a different person, never the preparer. The check becomes available for release automatically when it is fully signed with the principal signature; without the principal signature it never becomes available.',
+        ],
+      },
+      {
+        title: 'Pay a voucher in a foreign currency',
+        steps: [
+          'Choose **Prepare check** on the voucher; the list shows its amount in the currency under the pesos.',
+          'Choose a peso bank account, or one in the voucher\'s currency (shown with its currency).',
+          'The approved rate on the check date is used; type the **Bank\'s own rate** with its reason if the bank converted at another rate.',
+          'The window shows what the check costs in pesos. The difference from the voucher\'s booked amount is posted as a realized exchange gain or loss with the check.',
+          'A check on a foreign-currency account is drawn, cleared and reconciled in that currency.',
+        ],
+      },
+      {
         title: 'Pay a voucher in cash',
         steps: [
           'On the **To prepare** tab, choose **Pay in cash** on the voucher.',
@@ -130,7 +177,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           'Open the **Checks** tab and use the **Status** filter to find prepared or partly signed checks.',
           'Choose **Countersign** or **Sign (principal)** on the check. The **Signatures** column shows a tick for each signature.',
           'When both signatures are given the check is available. A disbursing officer chooses **Release**.',
-          'Enter **Received by** and choose **Release**.',
+          'Enter **Received by**, the **ID presented** and its **ID number** (and the representative\'s authority, if any). The payee\'s official receipt can be entered now or later. Choose **Release**: the check is tagged released and its voucher paid.',
         ],
       },
       {
@@ -139,6 +186,93 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           'On the **Checks** tab, choose **Cancel** on a check that has not been released, or **Tag stale** on a released check.',
           'Enter the reason and choose **Submit for approval**.',
           'The Treasurer decides under **Approvals**. A cancelled check returns its voucher to **To prepare**.',
+          'The Journal Entry Voucher is generated the moment you submit and posts only when the Treasurer approves: open **Life cycle and tags** > **Journal entry vouchers** to see its lines. A refusal posts nothing.',
+          'To void a check already prepared (misprinted, written wrongly), choose **Cancel…** > **Void**: its entry is reversed on approval.',
+        ],
+      },
+      {
+        title: 'Follow checks from preparation to release',
+        steps: [
+          'Open **Life cycle and tags** > **Monitor**, set **As of** (any past date) and the **Bank account**.',
+          'Read the checks per stage and how many days each has been in it, with the tags on hand, reported as disbursed, stale and over the target time.',
+          'Choose **Timeline** on a check (also on the **Checks** tab) to see every step, who did it and how long each stage took. **Export (CSV)** saves the list.',
+        ],
+      },
+      {
+        title: 'List and tag stale checks as of a date',
+        steps: [
+          'Open **Life cycle and tags** > **Stale checks** and set **Stale as of**.',
+          'The list shows the released checks not paid by the bank by that date whose stale period (six months, as approved) had run, and whether each was tagged.',
+          'Tick the checks to tag and choose **Tag N selected as stale**, with the reason. Each check\'s JEV is generated and waits for the Treasurer\'s approval.',
+          'Choose **Print (PDF)** beside **Export (CSV)** for the printed list, with the certification and signature blocks. The first print is the original; later prints say reprint.',
+        ],
+      },
+      {
+        title: 'Tag checks on hand and report checks disbursed',
+        steps: [
+          'Open **Life cycle and tags** > **On hand and reported**.',
+          'Tick the checks in your custody, enter the **Custodian** and **Place**, and choose **Tag N on hand**.',
+          'To report released checks, choose the **Bank account** and the period and choose **Report the released checks**. They are tagged reported as disbursed.',
+          'In accounting, another person chooses **Receive**, or **Return** with the reason (the checks can then be reported again).',
+          'Choose **Print (PDF)** on a report for the printed report of checks disbursed, signed by the disbursing officer and by accounting on receipt.',
+        ],
+      },
+      {
+        title: 'Void a spoiled blank check form',
+        steps: [
+          'Open **Life cycle and tags** > **Spoiled forms**, choose the **Bank account** and **Void the next blank form**, with the reason.',
+          'The next number of the booklet is voided and never used; nothing is posted. The Treasurer approves under **Approvals** on receiving the spoiled form.',
+        ],
+      },
+      {
+        title: 'Void a released check that came back uncashed',
+        steps: [
+          'On the **Checks** tab, choose **Void after release** on the released check.',
+          'Say whether it was returned to the cashier or reported by the bank (with the bank\'s reference), the date it came back and the reason, and choose **Void and submit for approval**.',
+          'The reversing Journal Entry Voucher is generated now. Another person (the Treasurer) approves under **Approvals**; you cannot approve your own request.',
+          'On approval the entry posts, the payable is owed again, the voucher goes back to **To prepare** and its paid tag is lifted (kept in **Paid tags** with who and why). The check number stays voided.',
+          'A check the bank has paid (cleared, or on a bank statement) cannot be voided. Follow requests in **Life cycle and tags** > **Voided after release**.',
+        ],
+      },
+      {
+        title: 'Tag a voucher paid outside FAS (ADA, auto-debit)',
+        steps: [
+          'Open **Life cycle and tags** > **Paid outside FAS**.',
+          'Under **Bank statement debits to match**, each unmatched debit of the uploaded bank statements lists the vouchers it may pay (same amount, payee or reference). Choose **Confirm** on the right one.',
+          'Or choose **Tag a payment by hand**: pick the voucher, the bank account, how it was paid, the bank\'s reference and the date.',
+          'Each voucher is tagged on its own and waits for another person\'s approval. The approval posts the payment (payable against cash in bank), tags the voucher paid and matches the statement line.',
+        ],
+      },
+      {
+        title: 'Link a payment tagged by hand to its bank statement line',
+        steps: [
+          'Nothing to do in most cases: when the bank statement arrives, a payment tagged by hand is linked to its debit automatically when exactly one line has the same bank account and amount, its bank reference, and a date within the days of the setting **checks.outside-payment-link-days** (placeholder 5).',
+          'Otherwise open **Life cycle and tags** > **Paid outside FAS**. **Statement lines to link to payments tagged by hand** lists each payment with the lines that fit it. Choose **Link** on the right line.',
+          'Linking matches the line to the payment\'s journal in the bank reconciliation; nothing is posted again. **Payments tagged** shows how each line was linked and by whom.',
+        ],
+      },
+      {
+        title: 'Tag a foreign-currency voucher paid in pesos by ADA or bank debit',
+        steps: [
+          'Tag it as any payment outside FAS. When the voucher is payable in a foreign currency, the dialog asks for the **Bank\'s rate** (pesos per unit), optional, with where it comes from.',
+          'Left blank, the day\'s approved rate is used, or, when you confirm from a statement line, the rate the bank\'s peso debit implies.',
+          'On approval the payable is cleared at its booked amount and the difference is posted as a realized exchange gain or loss, as for a check. **Payments tagged** shows the foreign amount, the rate and the gain or loss.',
+        ],
+      },
+      {
+        title: 'Choose how a check returned uncashed is handled',
+        steps: [
+          'The default way is the setting **checks.returned-uncashed-handling**: **Void after release** (reverse and reopen the voucher; the placeholder) or **Tag lost or stale, then replace**.',
+          'On the **Checks** tab the default way\'s button comes first and is outlined; the other way stays offered for the cases it suits.',
+          'To change the default, propose the setting under **Administration** > **Configuration**; another person approves it.',
+          'A check\'s **History** lists every approval about it: signing, cancellation, stale or lost tagging, void after release, reprints and spoiled forms.',
+        ],
+      },
+      {
+        title: 'See which vouchers are paid',
+        steps: [
+          'Open **Life cycle and tags** > **Paid tags** and set the dates.',
+          'Each voucher is tagged paid on its own payment, with its billings, who tagged it, when, how and the reference, and the payee\'s receipt. Unpaid approved vouchers are listed too.',
         ],
       },
       {
@@ -160,13 +294,16 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           '**Cash management:** takes the bank accounts and their balances, and a check is refused when the balance does not cover the voucher.',
           '**Journal entries:** posts a journal entry when a check is prepared and another when a stale check is tagged. Cancelling a check reverses its entry.',
           '**Bank reconciliation:** shows released checks as outstanding until the bank statement clears them, and clearing a check there marks it cleared here.',
-          '**Approvals:** sends check cancellations and stale-check tagging to the Treasurer for a decision.',
-          '**Configuration:** the number of days after which a check is stale is read from the settings.',
+          '**Approvals:** sends check cancellations, stale-check tagging, voids after release and payments made outside FAS to the Treasurer for a decision.',
+          '**Configuration:** the stale period (months, or days while no month count is approved) is read from the settings.',
           '**Chart of accounts:** the cash and payable accounts used in the entries come from the approved posting rules.',
         ],
       },
     ],
     tips: [
+      'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
+      'On **Reports**, the check disbursement record, checks disbursed, checks not yet available, stale checks and checks per fund can be run by a unit, by the office of each check\'s voucher. So can the printed Report of Checks Issued.',
       'A released check the payee lost: once the bank confirms the stop-payment order, click **Report lost**. After approval its amount returns to the bank balance, and **Issue replacement** prepares a new check for the same payee and amount, signed and released like any check.',
       'A stale check can be replaced the same way: **Issue replacement** on the stale check.',
       'Under **Reports**, print the COA **Report of Checks Issued** of a bank account and the **Report of Accountability for Accountable Forms** for the check booklets.',
@@ -184,6 +321,16 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       'Reconciles each bank account statement with the books, clears outstanding checks and deposits in transit, and keeps the signed-off reconciliation.',
     who: 'The bank reconciler prepares it. Reviewers such as the Treasurer or Chief Accountant approve it, and accountants and auditors can view it.',
     tasks: [
+      {
+        title: 'Book bank charges, interest and bank errors',
+        steps: [
+          'On an unmatched statement line, click **Book…**.',
+          'In **What is it**, choose **Bank charge** (a debit), **Interest earned** (a credit) or **Bank error or other item**, and for an error choose the **Account**.',
+          'Click **Prepare adjustment**. The adjustment is dated **As of** and waits for approval by someone other than you under **Approvals**; the line shows it is waiting.',
+          'When it is approved, its journal is posted at once, naming you as preparer and the approver; the line then shows the journal number.',
+          'On a foreign-currency account the bank line keeps the amount in the account\'s currency and the other side is its peso equivalent at the approved rate of the date.',
+        ],
+      },
       {
         title: 'Load a bank statement',
         steps: [
@@ -230,6 +377,45 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Read the daily reconciliation of all accounts',
+        steps: [
+          'Open the **Daily reconciliation** tab. FAS runs it every night after midnight for the day just ended, over every bank account.',
+          'Choose **View** on a day. **By fund** totals the checks issued, disbursed (released to payees), cleared by the bank and still outstanding.',
+          '**By bank account** shows the same per account with the balance per bank and per books and the **Status**: **Reconciled**, **Difference**, **No statement on file**, **Bank\'s file awaited** or **Bank\'s file late** (by the account\'s schedule).',
+          'Choose **Outstanding list** for an account\'s outstanding checks of that day, or **Download outstanding checks** for all accounts.',
+          'After a late statement is loaded, choose the **Day** and **Run the daily reconciliation** again; the latest run of a day replaces the earlier one.',
+          'The Treasurer or Chief Accountant chooses **Mark reviewed**, with remarks when some accounts do not reconcile. You cannot review a run you ran yourself.',
+        ],
+      },
+      {
+        title: 'Load and check an investment statement',
+        steps: [
+          'Open **Imports**, choose the import type **Investment account statement** and upload the bank\'s report of the placements it holds.',
+          'A second person approves the upload under **Imports**; nothing is loaded before that.',
+          'On the **Investment statements** tab, choose the **Bank account** and the **As of** date.',
+          'Each placement shows **Agrees**, **Differs** (with what differs: principal, rate or maturity) or **Not on file**. Placements on file the bank did not report are listed below.',
+        ],
+      },
+      {
+        title: 'Set when the bank sends its files',
+        steps: [
+          'Open the **Statement schedules** tab and choose **Propose a schedule**.',
+          'Choose the **Bank account**, the **File** (bank statement or investment statement) and **How often**: every working day, on chosen weekdays, or monthly on a day.',
+          'Enter the **Grace** in working days, the date it applies **From** and the **Reason**, then choose **Propose**.',
+          'Someone else (the Treasurer or Chief Accountant) approves or rejects it on the same tab.',
+          'A file not received by the end of the grace period is listed at the top of the tab, flagged in the daily reconciliation and sent as the alert **Bank files not received on schedule** to subscribers.',
+        ],
+      },
+      {
+        title: 'Download bank transactions of several accounts',
+        steps: [
+          'Open the **Download transactions** tab.',
+          'Check the format in use. Until PCSO\'s format is approved under **Administration > Settings** (Download format of bank transactions), the built-in FAS layout is used.',
+          'Choose the **From** and **To** dates and tick the accounts, or **Choose all accounts**.',
+          'Choose **Download**. One file holds every account\'s transactions in the format; account numbers show only their last four digits.',
+        ],
+      },
+      {
         title: 'Look up kept reconciliations',
         steps: [
           'Open the **Reconciliations kept** tab.',
@@ -254,6 +440,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'A bank charge, interest earned or a bank error is booked with **Book…**: the adjustment is approved by someone else and posted on that approval, and the item then no longer shows as not yet booked.',
       'Checks and single-candidate deposits are matched automatically when the statement lines load. The rest you match here.',
       'You cannot review your own reconciliation.',
       'Only one reconciliation per bank account can wait for review at a time.',
@@ -263,7 +450,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
 
   '/petty-cash': {
     purpose:
-      'Runs the imprest petty cash funds. The custodian pays small expenses with numbered petty cash vouchers, and replenishment restores the fund through one disbursement voucher.',
+      'Runs the imprest petty cash funds. The custodian pays small expenses with numbered petty cash vouchers, against receipts or as cash advances liquidated later. Every receipt is recorded against its voucher\'s unique PCV number. The cash on hand can be worked out for any date and at each replenishment. Replenishment restores the fund through one disbursement voucher.',
     who: 'Petty cash custodians work on their own fund. The Treasurer sets up funds. Anyone who may view cash reports sees the cash disbursement reports.',
     tasks: [
       {
@@ -273,17 +460,42 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           'Enter the **Code** and the **Name**, and choose the **Fund** and the **Office**.',
           'Choose the **Custodian** and the **Custodian as payee (supplier master)**.',
           'Enter the **Petty cash GL account** and the **Imprest amount**.',
-          'Choose **Create**.',
+          'Choose **Create**. The fund waits for approval (Finance Head) under **Approvals**; it can be used once another person approves it, and is marked rejected if refused.',
         ],
       },
       {
-        title: 'Issue a petty cash voucher',
+        title: 'Pay an expense against its receipts',
         steps: [
-          'Open your fund from the list.',
-          'Choose **New petty cash voucher**.',
-          'Check the **Date** and enter **Paid to** and the **Purpose**.',
-          'Choose the **Account charged** and enter the **Amount**.',
-          'Choose **Issue**. The cash on hand drops by the amount.',
+          'Open your fund from the list and choose **New petty cash voucher**.',
+          'Leave **Paid against receipts** chosen. Check the **Date** and enter **Paid to** and the **Purpose**.',
+          'For each receipt, choose the kind (official receipt, sales invoice, cash invoice, or certification in lieu of a receipt). Enter its number and date, the **Supplier** and its TIN, **What was bought**, the **Account charged** and the **Amount**. Choose **Add a receipt** for more.',
+          'Choose **Issue**. The voucher\'s amount is the total of its receipts, and the cash on hand drops by it.',
+          'A receipt already matched to another live voucher, with the same kind, number and supplier, is refused with that voucher\'s PCV number.',
+        ],
+      },
+      {
+        title: 'Give a cash advance and liquidate it',
+        steps: [
+          'Choose **New petty cash voucher**, then **Cash advance, liquidated later**. Enter the payee, purpose, account to be charged and **Amount advanced**, then choose **Issue**.',
+          'When the receipts come back, choose **Liquidate** on the voucher. Record each receipt (a number is needed, except for a certification), then choose **Liquidate**. A certification in lieu of a receipt covers an expense of up to 300.00 only (COA Circular 2017-001).',
+          'Unspent cash is returned to the fund. Anything spent above the advance is paid out of the fund, within the cash on hand and PCSO\'s limit per voucher.',
+          'Advances are not replenished until they are liquidated. Once PCSO sets the days allowed to liquidate, a late one is marked **Liquidation overdue**.',
+        ],
+      },
+      {
+        title: 'Find a voucher by its PCV number',
+        steps: [
+          'Enter the number in **PCV number** at the top of the page and choose **Find voucher**. Inside a fund, you can also choose **Match** on a row.',
+          'The voucher shows its receipts, the cash returned or paid on top, the replenishment voucher that reimbursed it, how many scanned documents it has and how many days it has been open.',
+          'The **Matching by PCV number** tab lists every voucher of the fund dated in a period, with its match: advance to liquidate, liquidation overdue, matched to receipts, in a replenishment, replenished, or does not match. A voucher does not match when its receipts do not add up, or when the replenishment reimbursed a different amount.',
+        ],
+      },
+      {
+        title: 'See the balance of a fund as of a date',
+        steps: [
+          'Open the fund and choose the **Balance as of a date** tab. Choose the date.',
+          'The cash on hand per books is the imprest less the advances not yet liquidated, less the vouchers matched to receipts but not yet replenished. Vouchers count from their date until the day they are cancelled or their replenishment check is released, so a past date shows the balance as it was then.',
+          'The latest replenishment on or before the date is shown, with the balance upon it. Once PCSO sets a replenishment point, the fund is marked **Due for replenishment** when its cash falls to that point.',
         ],
       },
       {
@@ -297,8 +509,11 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       {
         title: 'Replenish the fund',
         steps: [
-          'Open your fund and choose **Replenish (N)**, where N is the number of issued vouchers.',
-          'The screen confirms that a replenishment voucher was submitted for approval.',
+          'Open your fund and choose **Replenish (N)**, where N is the number of vouchers matched to receipts that wait for replenishment.',
+          'The screen shows the computation: the cash on hand per books today, plus the replenishment, gives the balance upon replenishment. It also shows the advances left out until they are liquidated, and the accounts that will be charged.',
+          'Optionally enter the **Cash counted**. A difference from the books above PCSO\'s tolerance (any difference until PCSO sets one) needs an explanation.',
+          'Choose **Submit replenishment**. The screen confirms that a replenishment voucher was submitted for approval.',
+          'The **Replenishments** tab keeps each computation: cash on hand, amount, balance upon replenishment, the cash counted and its difference, and the balance when the check was released.',
           'Choose **Open it** to follow the voucher under **Accounts payable**.',
           'Once its check is released, the vouchers show as replenished and the fund is whole again.',
         ],
@@ -318,7 +533,8 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         intro:
           'Petty cash pays small expenses on the spot and is topped up through the normal voucher and check route.',
         items: [
-          '**Accounts payable:** replenishment creates one disbursement voucher for the issued petty cash vouchers, which follows the usual approval there.',
+          '**Accounts payable:** replenishment creates one disbursement voucher for the vouchers matched to receipts. It lists each by its PCV number and charges the accounts of their receipts, and follows the usual approval there.',
+          '**Settings:** the petty cash advances and replenishment setting holds whether advances are allowed, the days to liquidate one, the replenishment point and the cash count tolerance. Until PCSO approves a value, a marked placeholder is shown there and none applies.',
           '**Checks:** the check for the replenishment voucher is prepared and released there. Once released, the vouchers show as replenished and the fund is whole again.',
           '**Suppliers:** the custodian is paid through a supplier record, chosen as the custodian\'s payee.',
           '**Chart of accounts:** the petty cash account and the accounts charged on each petty cash voucher come from the chart.',
@@ -328,16 +544,132 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
+      'Reports with **Report by** can be run for one sector, department, division, area, region or branch: choose it, then the unit. **Offices grouped as** chooses the structure as it stood on the report date (the default) or as it stands now, which differ after a re-categorisation; the report and its printed copy name what they cover.',
       'Print each **Petty Cash Voucher** from its row, and the **Report of Paid Petty Cash Vouchers** of a fund for a period at the top of the page.',
       'Once PCSO sets its petty cash limits (cash.petty-cash-rules), a voucher above the ceiling, vouchers to the same payee for the same account that together pass it (splitting), and excluded accounts are refused; pay those through a disbursement voucher.',
       'Only the fund\'s custodian can issue, cancel or replenish. A voucher cannot exceed the cash on hand.',
-      'A voucher can be cancelled only while it is issued, before it is replenished.',
+      'A voucher can be cancelled only while it is issued, before it is replenished. From that day it no longer counts against the cash on hand.',
+      'Vouchers recorded before receipts were kept show one receipt made of the voucher itself, marked as not recorded.',
       'Replenishment goes through the usual voucher approval under **Approvals**, then a check is prepared and released under **Checks**.',
       'Money is put into a new fund through an ordinary disbursement voucher charged to the petty cash account.',
       'This screen cannot change the custodian or the imprest amount of a fund.',
     ],
   },
 
+  '/tax-compliance': {
+    purpose:
+      'BIR withholding tax returns and alphalists from the taxes withheld on approved vouchers, the monthly documentary stamp tax and LGU shares of the Charity Fund (computed, approved, then vouchered), tax exemptions of suppliers, and remittance reports for BIR, GSIS, Pag-IBIG, PhilHealth, SSS, LGUs and others.',
+    who: 'AP clerks prepare the DST and LGU computations, record exemptions and keep the LGU list. The Chief Accountant or Controller approves them and alone sees full TINs and downloads alphalist and agency files; every download is logged. Accountants and auditors can view everything else.',
+    tasks: [
+      {
+        title: 'See what is due to BIR',
+        steps: [
+          'On **Filing calendar**, choose the **Year**. Each return is listed with its due date and tax; past-due and this-week items are marked.',
+          'Choose a row to open the return (monthly remittance, quarterly return or DST).',
+        ],
+      },
+      {
+        title: 'Prepare a monthly remittance or quarterly return',
+        steps: [
+          'On **Monthly remittance**, choose the **Taxes** (expanded, final, or VAT and percentage tax withheld), the **Year** and the **Month**: this gives BIR Form 0619-E, 0619-F or 1600-VT/PT by ATC.',
+          'On **Quarterly returns**, choose the quarter: 1601-EQ or 1601-FQ, less what the monthly forms remitted.',
+          'Choose **Alphalist DAT file** for the eFPS/eBIRForms attachment (quarterly alphalist of payees), or **CSV**. Use **Export** to save or print the return.',
+        ],
+      },
+      {
+        title: 'Compute the documentary stamp tax for a month',
+        steps: [
+          'On **Documentary stamp tax**, choose the **Month** (after it has ended). The receipts of each game, the tickets at the ticket price and the tax per ticket are shown.',
+          'Choose **Prepare for approval**. The Chief Accountant or Controller opens it and chooses **Approve** (or **Reject** with a reason).',
+          'Once approved, open it, choose the **Office of the vouchers** and **Generate vouchers**: one voucher to BIR is drafted. Choose **BIR Form 2000** to print the return; it is due five days after the month.',
+        ],
+      },
+      {
+        title: 'Compute and pay the LGU shares',
+        steps: [
+          'Under **LGUs and outlets**, add each province, city and municipality with the supplier it is paid through, and list the outlets (agent codes) selling in each city or municipality.',
+          'On **LGU shares**, choose the **Month**, check the shares per LGU and choose **Prepare for approval**. Outlets with no LGU must be assigned first.',
+          'After approval, choose **Generate vouchers**: one voucher per LGU, charged to the Charity Fund, drafted for the AP clerk to submit.',
+        ],
+      },
+      {
+        title: 'Record a supplier\'s tax exemption',
+        steps: [
+          'On **Tax exemptions**, choose **Record an exemption** and enter the supplier, certificate number, issuer, legal basis, the tax codes covered (empty for all) and the validity.',
+          'Another person approves it. Vouchers dated within its validity then withhold none of the taxes it covers.',
+        ],
+      },
+      {
+        title: 'Prepare an agency remittance report',
+        steps: [
+          'On **Agency remittances**, choose the **Agency** and the **Month**. The amounts withheld for it, the payee and voucher of each, what was remitted and what is still to remit are shown in the agency\'s columns.',
+          'Holders of the confidential tax data right choose **Agency file (CSV)** for the full TINs and member numbers.',
+        ],
+      },
+    ],
+    sections: [
+      {
+        title: 'Approved tax settings',
+        intro: 'The tax settings in force are approved versions (in the demo, PCSO-style versions marked "demo"), listed under Tax settings with the date each took effect. PCSO changes one by proposing a new version under Settings, approved by another person. They follow:',
+        items: [
+          'Withholding: RR 2-98 as amended by RR 11-2018 (1% goods, 2% services, 5% rentals, 5%/10% and 10%/15% professional fees); 5% VAT (NIRC Sec. 114(C)) and 3% percentage tax (Sec. 116) withheld; each line carries its BIR ATC (for example WC158, WC160, WV010), printed on BIR Form 2307 and the alphalist.',
+          'Documentary stamp tax: NIRC Sec. 190 as amended by RA 10963, P0.20 per ticket of P1.00 and P0.20 for every further peso, on the ticket price of each game (lotto P20, digit games and keno P12, STL P10 in the demo); BIR Form 2000 within five days after the month.',
+          'LGU shares: EO 357 s. 1996 (5% of the Lotto Charity Fund: city 5%, municipality 3% and its province 2%); STL Revised IRR (10% city or municipality, 5% province); the demo applies the lotto rates to the digit games and keno. The LGUs and the outlets assigned to them are kept under LGUs.',
+          'Agencies: BIR, GSIS, Pag-IBIG, PhilHealth, SSS, LGUs, other NGAs, cooperatives and loans, with their liability accounts.',
+        ],
+      },
+    ],
+  },
+
+  '/payment-processing': {
+    purpose:
+      'Follows payments from the supplier\'s billing to the payment: the payment register, billings tracked and aged until paid, where each payment\'s money came from and what it paid for, late-delivery penalties with time extensions, transmittal slips, the petty cash fund\'s processed vouchers and unmatched invoice data by reason.',
+    who: 'AP clerks record funding sources, transmittal slips and time extensions. The Department Manager (AP) approves extensions. Accountants, the Chief Accountant, treasury staff and auditors view the reports.',
+    tasks: [
+      {
+        title: 'Record a voucher\'s source of funds',
+        steps: [
+          'Open the voucher under **Accounts payable** and, under **Source of funds**, choose **Edit**.',
+          'Enter the **BURS number**, the **Allotment class** and the **Funding source**, then **Save**. It can be changed until the voucher is approved.',
+          'The **Sources and application of funds** tab shows, per fund, the sources (funding source, allotment class, budget line) and what they paid for (accounts, taxes withheld, penalties, payees), and warns of vouchers without a BURS number.',
+        ],
+      },
+      {
+        title: 'Track supplier billings until they are paid',
+        steps: [
+          'Enter the date each billing was **Received** on the request for payment (blank means the request date).',
+          'On **Billings tracking**, choose **As of** and a **Fund**. Each unpaid billing shows where it is (request, invoice or voucher) and its age from receipt; click an age bucket to show only those.',
+        ],
+      },
+      {
+        title: 'Record a time extension and see the penalty report',
+        steps: [
+          'On **Penalties and extensions**, choose **Record a time extension**, pick the **Purchase order**, the **Kind** (time extension, force majeure or suspension), the **Days**, the **Reference** and the **Reason**.',
+          'Another officer with penalty approval chooses **Approve** or **Reject** (with a reason). Approved days move the delivery date used for liquidated damages.',
+          'The report shows penalties set on invoices and the voucher that deducted them, late deliveries still accruing, and contracts whose penalties reached the rescission threshold. The approved late-delivery penalty rule (in the demo, the rule of the IRR of RA 12009 Sec. 71.1.4) is one tenth of one percent of the value of the delayed goods per day, at most ten percent of the contract. The voucher deducts the approved penalty and credits Fines and Penalties - Business Income (40202230).',
+        ],
+      },
+      {
+        title: 'Transmit vouchers with a transmittal slip',
+        steps: [
+          'On **Transmittal slips**, choose **New transmittal slip**, check **From**, **To** and **Purpose**, and tick the approved vouchers to send.',
+          'Choose **Transmit**: the slip gets its number (TS-year-number) and counts each voucher\'s attachments. Choose **Print** for the slip, in the approved layout (the demo\'s PCSO-style slip: agency header, form number, transmitted, noted and received signatures, copy distribution; replaced under Document templates).',
+          'When the receiving office signs for it, choose **Record receipt** and enter who received it.',
+        ],
+      },
+      {
+        title: 'Print a voucher with its check',
+        steps: [
+          'Open an approved or paid voucher and choose **Print DV with check**, or choose it beside a signed check under **Checks**. It prints the voucher with every supplier billing it pays, then the check.',
+        ],
+      },
+    ],
+    tips: [
+      'Click a voucher number in any report to open the voucher; click an account under **Application of funds** to open its general ledger.',
+      'The **Payment register** lists every voucher paid in the period by any method; filter by **Fund** and **Method**.',
+    ],
+  },
   '/payables': {
     purpose:
       'Holds the disbursement vouchers per fund, the supplier invoices with their three-way match against the purchase order and deliveries, and the payables reports and BIR certificates.',
@@ -352,6 +684,30 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           'Under **Billings (supplier invoices)**, enter the **Invoice no.**, **Date**, **Description** and **Amount**. Use **Add billing** for more.',
           'Under **Charged to (accounts)**, enter the **Account**, **Description** and **Amount** of each charge. The billings and charges must total the same amount.',
           'Choose **Save draft**.',
+        ],
+      },
+      {
+        title: 'Find a document by its barcode',
+        steps: [
+          'On the **Vouchers** tab, click **Scan a barcode** and scan the barcode printed on a voucher, supplier invoice, request for payment or purchase order (or type its number and press Enter).',
+          'The document opens; if several share the number, choose one from the list. Every voucher shows and prints its number as a barcode.',
+          'Receipts (invoices) and checks print their number as a barcode too. The same **Scan a barcode** field is at the top of **Cash management** and **Checks**: a scanned receipt opens the receipts of its date, a scanned check opens its life cycle. Each user finds only the documents they may see.',
+        ],
+      },
+      {
+        title: 'See payables per fund and print a voucher\'s BIR 2307',
+        steps: [
+          'On **By fund**, see what each of the Charity, Prize and Operating Funds owes by age, what was approved, paid and withheld in the period, and whether each fund\'s voucher numbers run without gaps. **Aging** and **Supplier ledger** also filter by **Fund**.',
+          'Open an approved voucher that withheld tax and choose **BIR 2307 for this voucher** for the certificate of that payment; the **BIR 2307** tab gives each payee\'s quarterly certificate.',
+        ],
+      },
+      {
+        title: 'Prepare a voucher in a foreign currency',
+        steps: [
+          'In the new voucher, choose the currency in **Billed in** (shown when foreign currencies are kept under **Foreign currency**).',
+          'Enter the billings and charges in that currency. The approved rate of the voucher date and the peso equivalent are shown.',
+          'To use another rate, type it in **Own rate** and give the reason.',
+          'Withholding is computed in pesos; the voucher keeps the amount payable in the currency, which the check later pays.',
         ],
       },
       {
@@ -386,7 +742,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         title: 'Review aging and the supplier ledger',
         steps: [
           'Use **Match exceptions** to see unmatched invoices and deliveries not yet invoiced.',
-          'Use **Billing age** and **Aging** to see unpaid invoices and vouchers by age.',
+          'Use **Billing age** and **Aging** to see unpaid invoices and vouchers by age. To see one sector, department, division, area, region or branch only, choose it under **Report by**, then the unit.',
           'Open **Supplier ledger**, choose a **Supplier**, and read the vouchers.',
           'To print a balance confirmation, set **Balance as of** and choose **Confirmation letter**.',
         ],
@@ -421,7 +777,8 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
-      'Once PCSO lists the kinds of claim and their documents (setting ap.claim-types), choose the voucher\'s **kind of claim** and attach each required document under **Supporting documents**; the voucher cannot be submitted or approved until all are filed.',
+      'The voucher list shows **Approved on** and **Posted on** with the journal number.',
+      'Choose the voucher\'s **kind of claim** (the approved list, setting ap.claim-types: supplies and goods, repairs, infrastructure, consulting, professional and general services, salaries, travel, prizes, charity and medical assistance, utilities, rentals, cash advances, petty cash and remittances, each with its COA Circular 2012-001 documents) and attach each required document under **Supporting documents**; the voucher cannot be submitted or approved until all are filed.',
       'Vouchers show as (draft) until submitted. Only the preparer can edit or cancel a draft.',
       'Taxes withheld come from the approved tax table and the supplier\'s tax category.',
       'A voucher becomes paid when Treasury releases the check or pays it in cash.',
@@ -497,6 +854,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
       },
     ],
     tips: [
+      'The list shows **Approved on**, and **Posted on** with the journal number once the request\'s voucher is posted.',
       'Submission needs at least one billing and one attached document. Billings must total the same as the charges.',
       'A returned request comes back as a draft with the reason shown. A rejected request is closed.',
       'Use the **Status** filter to find drafts, approved or vouchered requests.',
@@ -571,53 +929,79 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
 
   '/suppliers': {
     purpose:
-      'The supplier master shared by procurement, payables and property. New suppliers and every change take effect only after approval.',
-    who: 'Everyone who works with suppliers can view it. Supplier maintenance staff propose changes, and a different supplier approver decides them under **Approvals**.',
+      'One master for suppliers and claimants (prize winners, beneficiaries and other payees), shared by procurement, payables and property. New records and every change take effect only after approval, on the date the change states; documents of earlier dates keep the details then in force.',
+    who: 'Everyone who works with suppliers can view it; claimants only those who pay or audit them. Supplier maintenance staff propose changes, and a different supplier approver decides them under **Approvals**.',
     tasks: [
       {
-        title: 'Find a supplier',
+        title: 'Find a supplier or claimant',
         steps: [
-          'Type in **Name, code or TIN**.',
-          'Use the **Status** filter to narrow the list.',
-          'Look for **change pending** beside a supplier with a request waiting.',
-          'Click a supplier to open its details.',
+          'Type in **Name, code or TIN**, and narrow by **Status** or **Account group**.',
+          'Look for **change pending** or **change scheduled** beside a record.',
+          'Click a record to open its details, its schedule and its history.',
         ],
       },
       {
-        title: 'Add a supplier',
+        title: 'Add a supplier or claimant',
         steps: [
-          'Choose **New supplier**.',
-          'Enter the **Code**, **Registered name** and **Trade name**, and choose the **Type**.',
-          'Enter the **TIN and branch code** and choose the **VAT status**.',
-          'Enter the **Address**, **Contact person**, **Email**, **Phone** and **Payment terms (days)**, and choose the **Account group**.',
-          'Enter the **Tax category**. It decides the taxes withheld on vouchers.',
+          'Choose **New supplier or claimant** and pick the **Account group** first: it marks which details are required.',
+          'Leave **Code** blank to take the next number of the group\'s series, or enter one if the group allows it.',
+          'Fill in the details. A warning shows any record with the same TIN or name.',
+          'Leave **Control account** blank to use the group\'s. Another account is shown to the approver.',
           'Enter the **Reason** and choose **Submit for approval**.',
         ],
       },
       {
-        title: 'Change a supplier\'s details or status',
+        title: 'Change details from a date',
         steps: [
-          'Click the supplier to open it.',
-          'Choose **Change details**, or **Put on hold**, **Block**, **Deactivate** or **Reactivate**.',
-          'Make the change and give the reason.',
-          'Choose **Submit for approval**.',
+          'Open the record and choose **Change details**.',
+          'Make the change and set **Takes effect on** (today or later). Vouchers and certificates of earlier dates keep the old details.',
+          'To fix a recorded error, tick **Correction of a recorded error**; it may be dated back.',
+          'Give the reason and choose **Submit for approval**. The approver sees each field before and after.',
+        ],
+      },
+      {
+        title: 'Activate, hold, block or deactivate',
+        steps: [
+          'Open the record and use the **Active** switch, or choose **Put on hold**, **Block**, **Deactivate** or **Reactivate**.',
+          'Set the date it takes effect and the reason, and submit for approval.',
+          '**On hold:** orders, invoices and vouchers are still allowed, but checks and cash payments are held. **Blocked** or **inactive:** no new transactions.',
         ],
       },
       {
         title: 'Add or retire a bank account',
         steps: [
-          'Open the supplier and choose **Add bank account**.',
-          'Enter the **Bank**, **Branch**, **Account name**, **Account number** and the **Reason / supporting document**.',
-          'Choose **Submit for approval**.',
-          'To stop using an account, choose **Retire** on its row, give the reason and submit.',
+          'Open the record and choose **Add bank account**.',
+          'Enter the bank details and **How it was verified** (e.g. bank certificate and a call-back to the contact on file).',
+          'Choose **Submit for approval**. To stop using an account, choose **Retire** on its row.',
+        ],
+      },
+      {
+        title: 'See a supplier\'s schedule',
+        steps: [
+          'Open the record and choose **Schedule and history of transactions**.',
+          'Choose the **Year** and **As of** date. The table shows each month\'s orders, invoices, vouchers, taxes withheld and payments, with the year to date.',
+          'Click an amount to list that month\'s documents; click a document to open it.',
+          'Below are the balance with its aging, the open invoices and vouchers, the purchase history and the payment history. Use **Export** to save them.',
+        ],
+      },
+      {
+        title: 'Review a change and its history',
+        steps: [
+          'Open **Changes awaiting approval** and choose **Review** to see the fields changed, the date and any warnings.',
+          'For one record, open **Versions and change log**: the versions with their dates, the status history and every request.',
+        ],
+      },
+      {
+        title: 'Reconcile the supplier subledger',
+        steps: [
+          'Open **Subledger reconciliation** and choose the **As of** date.',
+          'Each line compares what the payables records owe a supplier with the ledger lines posted to it on its control account.',
+          'Postings to the control accounts that name no supplier are listed separately. Tick **Only differences** to see what to explain.',
         ],
       },
       {
         title: 'Print the master list',
-        steps: [
-          'Choose a **Status** filter if you want only suppliers with that status.',
-          'Choose **Print master list**.',
-        ],
+        steps: ['Choose **Print master list**. As of a past date, each record shows the details then in force.'],
       },
     ],
     sections: [
@@ -632,15 +1016,17 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           '**Accounts payable:** vouchers, invoices and the BIR certificates use the supplier\'s details and tax category, and need an active supplier.',
           '**Cash management:** cash payments and the petty cash custodian\'s payee use supplier records.',
           '**Employee receivables:** cash advances are paid to the employee through a supplier record.',
-          '**Chart of accounts:** the account group of a supplier is checked against the chart.',
+          '**Chart of accounts:** the control account of a record or its group must be an active control account in the chart.',
           '**Imports:** suppliers can be loaded in bulk through the Supplier import, with approval.',
           '**Approvals:** sends new suppliers, changes, status changes and bank account changes for a decision.',
         ],
       },
     ],
     tips: [
-      'A supplier can have only one change waiting at a time.',
-      'Vouchers, payment requests and matched invoices need an active supplier.',
+      'A record can have only one change waiting at a time. A change dated later waits for its date and is applied that night.',
+      'Account groups (required details, code series, control account, one-time limit, confidentiality) are a setting changed under Administration › Configuration and approved there.',
+      'A one-time payee may have only as many vouchers as its group allows; add it as a regular supplier to pay it again.',
+      'Claimants never appear on quotations or purchase orders, and only payables, accounting and audit staff see them.',
       'Enter the tax category exactly as in the withholding tax table. Leave it empty only for an exempt supplier.',
       'Bank detail changes are a common fraud route, so the approver should confirm them with the supplier through a known contact.',
       'Bank account numbers are shown masked. Users allowed to see them can choose **Reveal**, and each reveal is recorded.',

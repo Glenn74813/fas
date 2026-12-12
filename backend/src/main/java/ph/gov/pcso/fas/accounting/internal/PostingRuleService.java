@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ph.gov.pcso.fas.accounting.AccountDetermination;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
@@ -40,9 +41,11 @@ class PostingRuleService implements AccountDetermination {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final PostingExceptions exceptions;
 
     PostingRuleService(PostingRuleRepository rules, ChartService chart, OrgDirectory org, WorkflowApi workflow,
-            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, PostingExceptions exceptions) {
+        this.exceptions = exceptions;
         this.rules = rules;
         this.chart = chart;
         this.org = org;
@@ -68,14 +71,23 @@ class PostingRuleService implements AccountDetermination {
     public String account(String eventType, String accountRole, String fundCode, String subtype, LocalDate date) {
         var fund = upper(fundCode);
         var sub = upper(subtype);
-        return rules.effective(eventType, accountRole, date).stream()
+        var found = rules.effective(eventType, accountRole, date).stream()
                 .filter(r -> r.getFundCode() == null || r.getFundCode().equals(fund))
                 .filter(r -> r.getSubtype() == null || r.getSubtype().equals(sub))
                 .min(Comparator.comparingInt(PostingRuleService::generality))
-                .map(PostingRule::getAccountCode)
-                .orElseThrow(() -> new Errors.RuleViolation("NO_POSTING_RULE", "No approved posting rule for the event “" + eventType + "” and role “"
-                        + accountRole + "”" + (fund == null ? "" : ", fund " + fund) + (sub == null ? "" : ", " + sub) + " on " + date
-                        + "; ask Accounting to set one up"));
+                .map(PostingRule::getAccountCode);
+        if (found.isPresent()) {
+            return found.get();
+        }
+        var e = new Errors.RuleViolation("NO_POSTING_RULE", "No approved posting rule for the event “" + eventType + "” and role “"
+                + accountRole + "”" + (fund == null ? "" : ", fund " + fund) + (sub == null ? "" : ", " + sub) + " on " + date
+                + "; ask Accounting to set one up");
+        // a document being finalised needs the account (an unmapped account, TOR 1.5); a report or preview only reads
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            exceptions.unmapped(eventType, accountRole, fund, sub, date, e);
+        }
+        throw e;
     }
 
     /** 0 = fund and subtype given (most specific) … 3 = neither. */

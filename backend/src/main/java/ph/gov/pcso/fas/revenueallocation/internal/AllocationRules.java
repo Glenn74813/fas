@@ -16,7 +16,8 @@ import java.util.Set;
  *
  * <p>Entry: {@code {"game":"LOTTO_642","rounding":"HALF_UP","deductionsBorneBy":"PRO_RATA",
  * "shares":[{"fund":"PRIZE","category":"PRIZE","rate":0.55}, ...]}}. A fund may be split into several categories
- * (e.g. a printing-cost share of the Operating Fund). Rates add up to exactly 1. {@code deductionsBorneBy} is
+ * (e.g. a printing-cost share of the Operating Fund). Rates add up to exactly 1. The game {@value #ANY_GAME} is the entry
+ * for every game that has none of its own. {@code deductionsBorneBy} is
  * {@code PRO_RATA} (each share bears its part of the agent's deductions) or one share as {@code FUND/CATEGORY}.
  */
 final class AllocationRules {
@@ -27,7 +28,8 @@ final class AllocationRules {
         }
     }
 
-    record Rule(String game, String rounding, String deductionsBorneBy, List<ShareRule> shares) {
+    /** {@code basis}: the legal or board authority for the game's ratios (optional, shown with them). */
+    record Rule(String game, String rounding, String deductionsBorneBy, List<ShareRule> shares, String basis) {
     }
 
     /** One fund/category's part of a sales line; {@code net = gross - deduction}. */
@@ -35,6 +37,8 @@ final class AllocationRules {
     }
 
     static final String PRO_RATA = "PRO_RATA";
+    /** The entry for every game without one of its own (TOR 19.4, 19.8). */
+    static final String ANY_GAME = "*";
     private static final Set<String> ROUNDINGS = Set.of("HALF_UP", "HALF_EVEN");
 
     private AllocationRules() {

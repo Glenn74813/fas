@@ -26,8 +26,11 @@ import { api } from '../api/client'
 import type { BillingAgeRow, MatchExceptionReport, OpenOrder, SupplierInvoice } from '../api/types'
 import { ErrorAlert, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { SupportingDocuments } from '../app/SupportingDocuments'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { useReportBy } from '../app/ReportBy'
 
 const STATUS_COLOR: Record<string, 'default' | 'info' | 'success' | 'warning' | 'error'> = {
   DRAFT: 'default', PENDING_APPROVAL: 'info', APPROVED: 'success', VOUCHERED: 'info', PAID: 'success', REJECTED: 'error', CANCELLED: 'default',
@@ -80,10 +83,10 @@ export function SupplierInvoices({ openId, onOpen }: { openId: string | null; on
       </Typography>
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
         {can('ap:invoice:create') && <Button variant="contained" onClick={() => setPicking(true)}>New invoice from a PO</Button>}
-        <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
           <MenuItem value="">Any</MenuItem>
           {Object.keys(STATUS_COLOR).map((s) => <MenuItem key={s} value={s}>{s.replace('_', ' ').toLowerCase()}</MenuItem>)}
-        </TextField>
+        </PickField>
       </Stack>
       <ErrorAlert error={list.error} />
       <Table size="small" aria-label="Supplier invoices">
@@ -108,6 +111,7 @@ export function SupplierInvoices({ openId, onOpen }: { openId: string | null; on
 }
 
 function OrderPicker({ onClose, onPick }: { onClose: () => void; onPick: (poId: string) => void }) {
+  const fundName = useFundNames()
   const orders = useQuery({ queryKey: ['ap-invoiceable'], queryFn: () => api<OpenOrder[]>('/api/v1/ap/invoiceable-orders') })
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
@@ -120,7 +124,7 @@ function OrderPicker({ onClose, onPick }: { onClose: () => void; onPick: (poId: 
             {(orders.data ?? []).map((o) => (
               <TableRow key={o.poId}>
                 <TableCell sx={{ fontFamily: 'monospace' }}>{o.poNo}</TableCell><TableCell>{formatDate(o.poDate)}</TableCell><TableCell>{o.supplierCode} {o.supplierName}</TableCell>
-                <TableCell>{o.fundCode}</TableCell><TableCell align="right">{peso(o.openAmount)}</TableCell>
+                <TableCell>{fundName(o.fundCode)}</TableCell><TableCell align="right">{peso(o.openAmount)}</TableCell>
                 <TableCell><Button size="small" onClick={() => onPick(o.poId)}>Enter invoice</Button></TableCell>
               </TableRow>
             ))}
@@ -204,6 +208,7 @@ function InvoiceEditor({ poId, invoice, onClose, onSaved }: { poId: string; invo
 
 function InvoiceDialog({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (i: SupplierInvoice) => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
   const invoice = useQuery({ queryKey: ['ap-invoice', id], queryFn: () => api<SupplierInvoice>(`/api/v1/ap/invoices/${id}`) })
   const i = invoice.data
   const keys = [['ap-invoice', id], ['ap-invoices'], ['ap-invoiceable'], ['vouchers']]
@@ -225,7 +230,7 @@ function InvoiceDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
         {i && (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              PO {i.poNo} · {i.fundCode} · invoice date {formatDate(i.invoiceDate)} · received {formatDate(i.receivedDate)} · stated total {peso(i.statedTotal)}
+              PO {i.poNo} · {fundName(i.fundCode)} · invoice date {formatDate(i.invoiceDate)} · received {formatDate(i.receivedDate)} · stated total {peso(i.statedTotal)}
               {i.dvNo && <> · voucher <Link component={RouterLink} to={`/payables?id=${i.dvId}`}>{i.dvNo}</Link></>}
             </Typography>
             {i.decisionReason && <Alert severity="warning" sx={{ mb: 2 }}>{i.decisionReason}</Alert>}
@@ -323,10 +328,14 @@ export function MatchExceptions({ onOpen }: { onOpen: (id: string) => void }) {
 
 export function BillingAge() {
   const [asOf, setAsOf] = useState(today())
-  const rows = useQuery({ queryKey: ['ap-billing-age', asOf], queryFn: () => api<BillingAgeRow[]>(`/api/v1/ap/reports/billing-age?asOf=${asOf}`) })
+  const by = useReportBy()
+  const rows = useQuery({ queryKey: ['ap-billing-age', asOf, by.unitId], queryFn: () => api<BillingAgeRow[]>(`/api/v1/ap/reports/billing-age?asOf=${asOf}${by.param}`) })
   return (
     <>
-      <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ mb: 2 }} />
+      <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        {by.field}
+      </Stack>
       <ErrorAlert error={rows.error} />
       <Table size="small" aria-label="Supplier billings by age">
         <TableHead><TableRow><TableCell>Invoice</TableCell><TableCell>Supplier</TableCell><TableCell>PO</TableCell><TableCell>Invoice date</TableCell><TableCell>Received</TableCell><TableCell align="right">Days</TableCell><TableCell>Status</TableCell><TableCell align="right">Amount</TableCell></TableRow></TableHead>

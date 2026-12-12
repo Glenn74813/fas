@@ -315,6 +315,11 @@ class InterBranchService {
         return org.lineageOn(unitId, date).stream().filter(p -> s.branchTypes().contains(p.unitType())).findFirst();
     }
 
+    /** The approved reciprocal accounts on a date, if set. */
+    Optional<Settings> reciprocalAccounts(LocalDate date) {
+        return config.effective(KEY, date).map(v -> parse(v.value(), json));
+    }
+
     private Settings settings(LocalDate date) {
         return config.effective(KEY, date).map(v -> parse(v.value(), json))
                 .orElseThrow(() -> new Errors.RuleViolation("RECIPROCAL_ACCOUNTS_NOT_SET", "Approve " + KEY + " (the reciprocal accounts and branch types) first"));

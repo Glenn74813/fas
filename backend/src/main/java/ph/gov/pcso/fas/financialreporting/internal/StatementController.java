@@ -37,8 +37,9 @@ class StatementController {
 
     @GetMapping("/{code}")
     public StatementService.Report run(@PathVariable String code, @RequestParam int year, @RequestParam int period,
-            @RequestParam(required = false) String fund, @RequestParam(defaultValue = "0") int compareYears) {
-        return statements.run(code, year, period, fund, compareYears);
+            @RequestParam(required = false) String fund, @RequestParam(defaultValue = "0") int compareYears,
+            @RequestParam(required = false) java.util.UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return statements.run(code, year, period, fund, compareYears, new ph.gov.pcso.fas.organization.ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 }
 

@@ -7,4 +7,9 @@ public interface SupportingDocumentsApi {
 
     /** The kinds of document attached to the owner, e.g. "Sales invoice". */
     Set<String> kinds(String ownerType, String ownerRef);
+
+    /** How many supporting documents are attached to the owner (e.g. for a validation rule on attachments). */
+    default int count(String ownerType, String ownerRef) {
+        return kinds(ownerType, ownerRef).size();
+    }
 }

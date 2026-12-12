@@ -87,6 +87,9 @@ class ImpairmentService {
         if (Set.of(Asset.Status.PENDING, Asset.Status.REJECTED, Asset.Status.DISPOSED).contains(a.getStatus())) {
             throw new Errors.Conflict("ASSET_STATUS", a.getPropertyNo() + " is " + a.getStatus());
         }
+        if (a.isHeldForSale()) {
+            throw new Errors.Conflict("HELD_FOR_SALE", a.getPropertyNo() + " is held for sale; remeasure it at fair value less costs to sell (PFRS 5 ¶20)");
+        }
         var date = in.date() == null ? clock.today() : in.date();
         if (date.isAfter(clock.today()) || date.isBefore(a.getAcquisitionDate())) {
             throw new Errors.RuleViolation("INVALID_DATE", "The impairment date must be between the acquisition date and today");
@@ -169,7 +172,8 @@ class ImpairmentService {
                 var journal = posting.post(new PostingApi.PostingRequest(Fa.MODULE, "IMPAIRMENT", a.getPropertyNo() + "/" + date, reversal ? "REVERSED" : "IMPAIRED",
                         "imp:" + imp.getPublicId(), date, clock.today(), false, text, List.of(
                                 new PostingApi.Line(reversal ? accumulated : other, fund, unit, amount, null, text, null, null),
-                                new PostingApi.Line(reversal ? other : accumulated, fund, unit, null, amount, text, null, null))))
+                                new PostingApi.Line(reversal ? other : accumulated, fund, unit, null, amount, text, null, null)))
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now()))
                         .journalId();
                 a.impaired(loss);
                 imp.approved(carrying, loss, journal, e.actorUserId(), e.reason(), now);

@@ -18,7 +18,7 @@
 
 - **Built (39 reports):** IAR, RIS, RSMI, stock card, supplies ledger card, RPCI, item master list, available supplies, reordering point, stock movements, IAR monitoring, RIS monitoring, physical counts (inventory); PAR, ICS, PTR, property card, PPE ledger card, RPCPPE, RPCSP, IIRUP, WMR, RLSDDP, RSPI, RegSPI, SPC, SPLC, lapsing schedule, property inventory form, asset master list, PAR and ICS registers, property transactions, transfers of accountability, disposal register, RLSDDP register, property counts (property); PO summary; supplier master list.
 - **Merged:** PCSO's IIRUP register and WMR register list the same disposals, so they are one disposal register.
-- **Not built, no data in the system:** gate passes; the PS-DBM Certificate of Non-Availability of Stock; the contract-of-service letter of undertaking. The user master list is an administration report, outside this scope.
+- **Not built, no data in the system:** gate passes; the PS-DBM Certificate of Non-Availability of Stock; the contract-of-service letter of undertaking. The user master list is an administration report, outside this scope. *(Gate passes, the CNAS, the letter of undertaking and the user master list were built in [increment 59](increment-59.md).)*
 - **Approximations, for PCSO to confirm:**
   - the RIS's requested/approved/issued names are left for signature (the system does not hold who requested);
   - the PPE ledger card's repair history is blank (repairs are on Property › Repairs);

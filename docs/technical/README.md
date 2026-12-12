@@ -16,30 +16,30 @@ in the migration scripts.
 
 | Schema | Module | Tables | Views | Data dictionary | ERD |
 |---|---|---|---|---|---|
-| `org` | Organization | 5 | 1 | [org](data-dictionary/org.md) | [org](erd/org.md) |
-| `iam` | Identity and access | 7 | 2 | [iam](data-dictionary/iam.md) | [iam](erd/iam.md) |
+| `org` | Organization | 7 | 3 | [org](data-dictionary/org.md) | [org](erd/org.md) |
+| `iam` | Identity and access | 7 | 4 | [iam](data-dictionary/iam.md) | [iam](erd/iam.md) |
 | `cfg` | System configuration | 5 | 0 | [cfg](data-dictionary/cfg.md) | [cfg](erd/cfg.md) |
-| `wf` | Workflow | 6 | 0 | [wf](data-dictionary/wf.md) | [wf](erd/wf.md) |
+| `wf` | Workflow | 10 | 0 | [wf](data-dictionary/wf.md) | [wf](erd/wf.md) |
 | `aud` | Audit | 2 | 0 | [aud](data-dictionary/aud.md) | [aud](erd/aud.md) |
-| `ntf` | Notifications | 2 | 0 | [ntf](data-dictionary/ntf.md) | [ntf](erd/ntf.md) |
+| `ntf` | Notifications | 6 | 0 | [ntf](data-dictionary/ntf.md) | [ntf](erd/ntf.md) |
 | `doc` | Documents | 4 | 0 | [doc](data-dictionary/doc.md) | [doc](erd/doc.md) |
-| `imp` | Imports | 2 | 0 | [imp](data-dictionary/imp.md) | [imp](erd/imp.md) |
-| `intg` | Integration | 2 | 0 | [intg](data-dictionary/intg.md) | [intg](erd/intg.md) |
-| `ops` | Operations | 4 | 0 | [ops](data-dictionary/ops.md) | [ops](erd/ops.md) |
-| `acct` | Accounting | 21 | 1 | [acct](data-dictionary/acct.md) | [acct](erd/acct.md) |
-| `rpt` | Financial reporting | 5 | 0 | [rpt](data-dictionary/rpt.md) | [rpt](erd/rpt.md) |
+| `imp` | Imports | 3 | 0 | [imp](data-dictionary/imp.md) | [imp](erd/imp.md) |
+| `intg` | Integration | 5 | 0 | [intg](data-dictionary/intg.md) | [intg](erd/intg.md) |
+| `ops` | Operations | 10 | 0 | [ops](data-dictionary/ops.md) | [ops](erd/ops.md) |
+| `acct` | Accounting | 43 | 1 | [acct](data-dictionary/acct.md) | [acct](erd/acct.md) |
+| `rpt` | Financial reporting | 20 | 0 | [rpt](data-dictionary/rpt.md) | [rpt](erd/rpt.md) |
 | `bud` | Budget | 11 | 0 | [bud](data-dictionary/bud.md) | [bud](erd/bud.md) |
-| `sup` | Suppliers | 4 | 1 | [sup](data-dictionary/sup.md) | [sup](erd/sup.md) |
-| `cash` | Cash management | 14 | 0 | [cash](data-dictionary/cash.md) | [cash](erd/cash.md) |
-| `chk` | Check management | 4 | 0 | [chk](data-dictionary/chk.md) | [chk](erd/chk.md) |
-| `brec` | Bank reconciliation | 2 | 0 | [brec](data-dictionary/brec.md) | [brec](erd/brec.md) |
-| `ap` | Accounts payable | 16 | 0 | [ap](data-dictionary/ap.md) | [ap](erd/ap.md) |
-| `ar` | Accounts receivable | 17 | 0 | [ar](data-dictionary/ar.md) | [ar](erd/ar.md) |
+| `sup` | Suppliers | 5 | 1 | [sup](data-dictionary/sup.md) | [sup](erd/sup.md) |
+| `cash` | Cash management | 24 | 0 | [cash](data-dictionary/cash.md) | [cash](erd/cash.md) |
+| `chk` | Check management | 28 | 0 | [chk](data-dictionary/chk.md) | [chk](erd/chk.md) |
+| `brec` | Bank reconciliation | 12 | 0 | [brec](data-dictionary/brec.md) | [brec](erd/brec.md) |
+| `ap` | Accounts payable | 29 | 0 | [ap](data-dictionary/ap.md) | [ap](erd/ap.md) |
+| `ar` | Accounts receivable | 20 | 0 | [ar](data-dictionary/ar.md) | [ar](erd/ar.md) |
 | `rev` | Revenue allocation | 6 | 0 | [rev](data-dictionary/rev.md) | [rev](erd/rev.md) |
-| `procurement` | Procurement | 10 | 0 | [procurement](data-dictionary/procurement.md) | [procurement](erd/procurement.md) |
+| `procurement` | Procurement | 12 | 0 | [procurement](data-dictionary/procurement.md) | [procurement](erd/procurement.md) |
 | `inv` | Inventory | 16 | 0 | [inv](data-dictionary/inv.md) | [inv](erd/inv.md) |
-| `fa` | Fixed assets and property | 22 | 0 | [fa](data-dictionary/fa.md) | [fa](erd/fa.md) |
-| `bill` | Billing and e-invoicing | 11 | 0 | [bill](data-dictionary/bill.md) | [bill](erd/bill.md) |
+| `fa` | Fixed assets and property | 25 | 0 | [fa](data-dictionary/fa.md) | [fa](erd/fa.md) |
+| `bill` | Billing and e-invoicing | 20 | 0 | [bill](data-dictionary/bill.md) | [bill](erd/bill.md) |
 | `coa` | COA audit findings | 2 | 0 | [coa](data-dictionary/coa.md) | [coa](erd/coa.md) |
 
-200 tables, 5 views, 2678 columns.
+332 tables, 9 views, 4633 columns.

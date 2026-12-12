@@ -12,6 +12,17 @@ erDiagram
     procurement_attachment {
         bigint id PK
     }
+    procurement_cnas {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint pr_id FK
+        bigint created_by FK
+    }
+    procurement_cnas_line {
+        bigint id PK
+        bigint cnas_id FK
+        bigint pr_line_id FK
+    }
     procurement_framework_agreement {
         bigint id PK
         uniqueidentifier public_id UK
@@ -59,6 +70,9 @@ erDiagram
         bigint pr_line_id FK
         bigint supplier_id FK
     }
+    iam_fas_user {
+        bigint id PK
+    }
     org_fund {
         nvarchar_30 code PK
     }
@@ -70,6 +84,10 @@ erDiagram
     }
     org_fund ||--o{ procurement_app_item : "fund_code"
     org_org_unit ||--o{ procurement_app_item : "org_unit_id"
+    iam_fas_user ||--o{ procurement_cnas : "created_by"
+    procurement_purchase_request ||--o{ procurement_cnas : "pr_id"
+    procurement_cnas ||--o{ procurement_cnas_line : "cnas_id"
+    procurement_pr_line ||--o{ procurement_cnas_line : "pr_line_id"
     sup_supplier ||--o{ procurement_framework_agreement : "supplier_id"
     procurement_framework_agreement ||--o{ procurement_framework_call_off : "agreement_id"
     procurement_framework_item ||--o{ procurement_framework_call_off : "item_id"

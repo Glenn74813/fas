@@ -38,9 +38,17 @@ class RevSettings {
             if (!problems.isEmpty()) {
                 throw new Errors.RuleViolation("ALLOCATION_RULES_INVALID", "The approved " + RULES + " setting is invalid: " + String.join("; ", problems));
             }
-            return rules.stream().filter(r -> r.game().trim().equalsIgnoreCase(game)).findFirst()
-                    .map(r -> new VersionedRule(r, v.versionId(), v.effectiveFrom()));
+            return ruleFor(rules, game).map(r -> new VersionedRule(r, v.versionId(), v.effectiveFrom()));
         });
+    }
+
+    /**
+     * The game's own entry, or else the entry for every other game ({@value AllocationRules#ANY_GAME}): a game added
+     * later is allocated by it at once, until ratios of its own are approved (TOR 19.4, 19.8).
+     */
+    static Optional<AllocationRules.Rule> ruleFor(List<AllocationRules.Rule> rules, String game) {
+        var own = rules.stream().filter(r -> r.game() != null && r.game().trim().equalsIgnoreCase(game)).findFirst();
+        return own.isPresent() ? own : rules.stream().filter(r -> AllocationRules.ANY_GAME.equals(r.game() == null ? null : r.game().trim())).findFirst();
     }
 
     /** Every game's rule in force on the date, for display. */

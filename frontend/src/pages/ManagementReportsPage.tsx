@@ -5,7 +5,9 @@ import { useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { AccomplishmentReport, CashForecast, Ref } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today } from '../app/components'
+import { useFundNames } from '../app/names'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 // The accomplishment report of every module (TOR 10.1.14(1)) and the cash-flow forecast with expected receipts (MP-6.2-10).
 
@@ -48,6 +50,7 @@ export function ManagementReportsPage() {
 }
 
 function Accomplishment() {
+  const fundName = useFundNames()
   const funds = useFunds()
   const [kind, setKind] = useState('month')
   const [month, setMonth] = useState(today().slice(0, 7))
@@ -58,24 +61,24 @@ function Accomplishment() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField select size="small" label="Period" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 140 }}>
+        <PickField size="small" label="Period" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 140 }}>
           {PERIODS.map((p) => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
-        </TextField>
+        </PickField>
         {kind === 'custom' ? (
           <>
             <TextField type="date" size="small" label="From" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
             <TextField type="date" size="small" label="To" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           </>
         ) : <TextField type="month" size="small" label="Containing" value={month} onChange={(e) => setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />}
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All funds</MenuItem>{funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
+        </PickField>
         <Button onClick={() => window.print()}>Print</Button>
       </Stack>
       <ErrorAlert error={r.error} />
       {r.data && (
         <>
-          <Typography variant="h6">Accomplishment report · {formatDate(r.data.from)} – {formatDate(r.data.to)}{r.data.fundCode ? ` · ${r.data.fundCode}` : ''}</Typography>
+          <Typography variant="h6">Accomplishment report · {formatDate(r.data.from)} – {formatDate(r.data.to)}{r.data.fundCode ? ` · ${fundName(r.data.fundCode)}` : ''}</Typography>
           <Table size="small" aria-label="Accomplishment report" sx={{ maxWidth: 900 }}>
             <TableHead><TableRow><TableCell>Activity</TableCell><TableCell align="right">Number</TableCell><TableCell align="right">Amount</TableCell></TableRow></TableHead>
             <TableBody>
@@ -95,6 +98,7 @@ function Accomplishment() {
 }
 
 function Forecast() {
+  const fundName = useFundNames()
   const funds = useFunds()
   const [fund, setFund] = useState('')
   const [granularity, setGranularity] = useState('WEEK')
@@ -104,15 +108,15 @@ function Forecast() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All funds</MenuItem>{funds.map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-        </TextField>
-        <TextField select size="small" label="By" value={granularity} onChange={(e) => setGranularity(e.target.value)}>
+        </PickField>
+        <PickField size="small" label="By" value={granularity} onChange={(e) => setGranularity(e.target.value)}>
           <MenuItem value="WEEK">Week</MenuItem><MenuItem value="MONTH">Month</MenuItem>
-        </TextField>
-        <TextField select size="small" label="Periods ahead" value={periods} onChange={(e) => setPeriods(e.target.value)}>
+        </PickField>
+        <PickField size="small" label="Periods ahead" value={periods} onChange={(e) => setPeriods(e.target.value)}>
           {['4', '8', '12', '26'].map((n) => <MenuItem key={n} value={n}>{n}</MenuItem>)}
-        </TextField>
+        </PickField>
         <Button onClick={() => window.print()}>Print</Button>
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -122,7 +126,7 @@ function Forecast() {
       <ErrorAlert error={r.error} />
       {(r.data?.funds ?? []).map((f) => (
         <Box key={f.fundCode} sx={{ mb: 4 }}>
-          <Typography variant="subtitle1">{f.fundCode} · bank balance {peso(f.bankBalance)}</Typography>
+          <Typography variant="subtitle1">{fundName(f.fundCode)} · bank balance {peso(f.bankBalance)}</Typography>
           {f.firstShortfall && <Alert severity="warning" sx={{ my: 1 }}>Cash runs short in the period starting {formatDate(f.firstShortfall)}.</Alert>}
           <Table size="small" aria-label={`Forecast ${f.fundCode}`}>
             <TableHead><TableRow><TableCell>Period</TableCell><TableCell align="right">Opening</TableCell><TableCell align="right">Receipts expected</TableCell><TableCell align="right">Payments expected</TableCell><TableCell align="right">Closing</TableCell></TableRow></TableHead>

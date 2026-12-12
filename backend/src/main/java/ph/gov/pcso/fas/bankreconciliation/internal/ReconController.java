@@ -67,6 +67,20 @@ class ReconController {
         return recon.submit(b.bankAccountId(), b.asOf(), b.explanation());
     }
 
+    /**
+     * Prepares the adjustment for bank-side items (charges, interest, errors) for someone else's approval, which posts
+     * its journal at once (TOR 2.1.16).
+     */
+    @PostMapping("/adjustments")
+    public ReconAdjustments.AdjustmentView adjust(@RequestBody ReconService.AdjustmentInput b) {
+        return recon.prepareAdjustment(b);
+    }
+
+    @GetMapping("/adjustments")
+    public List<ReconAdjustments.AdjustmentView> adjustments(@RequestParam UUID bankAccountId) {
+        return recon.adjustments(bankAccountId);
+    }
+
     @GetMapping("/reconciliations")
     public List<ReconRecords.Summary> history(@RequestParam UUID bankAccountId) {
         return recon.history(bankAccountId);

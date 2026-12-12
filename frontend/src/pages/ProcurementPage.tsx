@@ -24,14 +24,19 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api, upload } from '../api/client'
+import { DocumentHistory } from '../app/DocumentHistory'
 import { FrameworkAgreements } from './FrameworkAgreements'
+import { CnasCertificates } from './CnasCertificates'
 import type { CanvassSummary, CatalogItem, InvItem, PoBudgetCheck, PrBudgetCheck, ProcFile, PurchaseOrder, PurchaseRequest, Ref, Supplier, UnitNode } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
-import { ACCOUNTS, AccountField } from '../app/AccountField'
+import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { CoaReports } from '../app/PrintDocument'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 import { RequestOverrideButton } from './BudgetPage'
+import { PickField } from '../app/PickField'
+import { CatalogItemField } from '../app/lookups'
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
   DRAFT: 'info', PENDING: 'warning', APPROVED: 'success', COMPLETED: 'default', REJECTED: 'error', CANCELLED: 'default',
@@ -54,6 +59,7 @@ export function ProcurementPage() {
   const [params, setParams] = useSearchParams()
   const tabs = [
     { id: 'requests', label: 'Purchase requests' },
+    { id: 'cnas', label: 'CNAS (PS-DBM)' },
     { id: 'canvass', label: 'Canvass and award' },
     { id: 'orders', label: 'Purchase orders' },
     { id: 'frameworks', label: 'Framework agreements' },
@@ -68,6 +74,7 @@ export function ProcurementPage() {
         {tabs.map((t) => <Tab key={t.id} value={t.id} label={t.label} />)}
       </Tabs>
       {tab === 'requests' && <Requests />}
+      {tab === 'cnas' && <CnasCertificates />}
       {tab === 'canvass' && <Canvass />}
       {tab === 'orders' && <Orders />}
       {tab === 'frameworks' && <FrameworkAgreements />}
@@ -78,6 +85,8 @@ export function ProcurementPage() {
 
 function Requests() {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const [status, setStatus] = useState('')
   const list = useQuery({ queryKey: ['prs', status], queryFn: () => api<PurchaseRequest[]>(`/api/v1/procurement/requests?status=${status}`) })
   const [editing, setEditing] = useState<PurchaseRequest | 'new' | null>(null)
@@ -85,10 +94,10 @@ function Requests() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
-        <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All</MenuItem>
           {['DRAFT', 'PENDING', 'APPROVED', 'COMPLETED', 'REJECTED', 'CANCELLED'].map((s) => <MenuItem key={s} value={s}>{s.toLowerCase()}</MenuItem>)}
-        </TextField>
+        </PickField>
         {can('proc:pr:create') && <Button variant="contained" onClick={() => setEditing('new')}>New purchase request</Button>}
       </Stack>
       <ErrorAlert error={list.error} />
@@ -97,8 +106,8 @@ function Requests() {
         <TableBody>
           {(list.data ?? []).map((p) => (
             <TableRow key={p.id}>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{p.prNo ?? '—'}</TableCell><TableCell>{formatDate(p.prDate)}</TableCell><TableCell>{p.orgUnitCode}</TableCell>
-              <TableCell>{p.fundCode}</TableCell><TableCell>{p.purpose}</TableCell><TableCell align="right">{peso(p.total)}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{p.prNo ?? '—'}</TableCell><TableCell>{formatDate(p.prDate)}</TableCell><TableCell>{officeName(p.orgUnitCode)}</TableCell>
+              <TableCell>{fundName(p.fundCode)}</TableCell><TableCell>{p.purpose}</TableCell><TableCell align="right">{peso(p.total)}</TableCell>
               <TableCell><Chip size="small" color={STATUS_COLOR[p.status] ?? 'default'} label={p.status.toLowerCase()} /></TableCell>
               <TableCell>{p.purchaseOrders.join(', ')}</TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -138,13 +147,6 @@ function PrEditor({ pr, onClose }: { pr: PurchaseRequest | null; onClose: (saved
   const save = useAction(() => pr ? api<PurchaseRequest>(`/api/v1/procurement/requests/${pr.id}`, { method: 'PUT', body })
     : api<PurchaseRequest>('/api/v1/procurement/requests', { method: 'POST', body }), [['prs']])
   const setLine = (i: number, k: keyof LineDraft, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)))
-  const lookUp = async (i: number) => {
-    const code = lines[i]!.itemCode.trim()
-    if (!code) return
-    const found = await api<CatalogItem[]>(`/api/v1/procurement/items?q=${encodeURIComponent(code)}`).catch(() => [])
-    const item = found.find((x) => x.code.toLowerCase() === code.toLowerCase())
-    setLines((ls) => ls.map((l, j) => (j === i ? withCatalogItem(l, item) : l)))
-  }
   const total = lines.reduce((s, l) => s + lineAmount(l.quantity, l.unitCost), 0)
   return (
     <Dialog open onClose={() => onClose()} fullWidth maxWidth="lg">
@@ -153,16 +155,16 @@ function PrEditor({ pr, onClose }: { pr: PurchaseRequest | null; onClose: (saved
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-            <TextField select label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ minWidth: 180 }} required>
+            <PickField label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ minWidth: 180 }} required>
               {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-            </TextField>
-            <TextField select label="Requesting office" value={h.orgUnitId} onChange={(e) => setH({ ...h, orgUnitId: e.target.value })} sx={{ minWidth: 240 }} required>
+            </PickField>
+            <PickField label="Requesting office" value={h.orgUnitId} onChange={(e) => setH({ ...h, orgUnitId: e.target.value })} sx={{ minWidth: 240 }} required>
               {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-            </TextField>
+            </PickField>
             {(cats.data ?? []).length > 0 && (
-              <TextField select label="Category" value={h.category} onChange={(e) => setH({ ...h, category: e.target.value })} sx={{ minWidth: 200 }} required>
+              <PickField label="Category" value={h.category} onChange={(e) => setH({ ...h, category: e.target.value })} sx={{ minWidth: 200 }} required>
                 {(cats.data ?? []).map((c) => <MenuItem key={c.code} value={c.code}>{c.name}</MenuItem>)}
-              </TextField>
+              </PickField>
             )}
             <TextField type="date" label="Needed by" value={h.requiredBy} onChange={(e) => setH({ ...h, requiredBy: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
@@ -170,12 +172,13 @@ function PrEditor({ pr, onClose }: { pr: PurchaseRequest | null; onClose: (saved
           <Typography variant="subtitle2">Items (each line may charge a different office's budget)</Typography>
           {lines.map((l, i) => (
             <Stack key={i} direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-              <TextField select size="small" label="Office charged" value={l.orgUnitId || h.orgUnitId} onChange={(e) => setLine(i, 'orgUnitId', e.target.value)} sx={{ width: 170 }}>
+              <PickField size="small" label="Office charged" value={l.orgUnitId || h.orgUnitId} onChange={(e) => setLine(i, 'orgUnitId', e.target.value)} sx={{ width: 170 }}>
                 {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code}</MenuItem>)}
-              </TextField>
+              </PickField>
               <AccountField label="Account" value={l.accountCode} onChange={(c) => setLine(i, 'accountCode', c)} rule={ACCOUNTS.purchase} width={240} />
-              <TextField size="small" label="Item code" value={l.itemCode} onChange={(e) => setLine(i, 'itemCode', e.target.value)} onBlur={() => void lookUp(i)}
-                sx={{ width: 130 }} helperText={i === 0 ? 'From the item master' : undefined} />
+              <CatalogItemField size="small" label="Item" value={l.itemCode} onChange={(e) => setLine(i, 'itemCode', e.target.value)}
+                onPick={(item) => setLines((ls) => ls.map((x, j) => (j === i ? withCatalogItem({ ...x, itemCode: item.code }, item) : x)))}
+                sx={{ width: 220 }} helperText={i === 0 ? 'From the item master' : undefined} />
               <TextField size="small" label="Description" value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} sx={{ flex: 1, minWidth: 200 }} />
               <TextField size="small" label="Unit" value={l.unit} onChange={(e) => setLine(i, 'unit', e.target.value)} sx={{ width: 80 }} />
               <TextField size="small" label="Qty" value={l.quantity} onChange={(e) => setLine(i, 'quantity', e.target.value)} sx={{ width: 80 }} />
@@ -218,6 +221,9 @@ function Files({ files, uploadPath, canUpload, keys }: { files: ProcFile[]; uplo
 
 function PrDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   const pr = useQuery({ queryKey: ['pr', id], queryFn: () => api<PurchaseRequest>(`/api/v1/procurement/requests/${id}`) })
   // Checked again at approval, so an override can still be asked for while the PR awaits approval
   const checking = pr.data?.status === 'DRAFT' || pr.data?.status === 'PENDING'
@@ -243,7 +249,7 @@ function PrDialog({ id, onClose }: { id: string; onClose: () => void }) {
           <>
             <Stack direction="row" sx={{ gap: 1, mb: 2, flexWrap: 'wrap' }}>
               <Chip color={STATUS_COLOR[p.status] ?? 'default'} label={p.status.toLowerCase()} />
-              <Chip label={`${p.fundCode} · ${p.orgUnitCode}`} />{p.category && <Chip label={p.category} />}
+              <Chip label={`${fundName(p.fundCode)} · ${officeName(p.orgUnitCode)}`} />{p.category && <Chip label={p.category} />}
               {p.requiredBy && <Chip label={`Needed by ${formatDate(p.requiredBy)}`} />}
               {p.decisionReason && <Chip variant="outlined" label={p.decisionReason} />}
             </Stack>
@@ -253,7 +259,7 @@ function PrDialog({ id, onClose }: { id: string; onClose: () => void }) {
               <TableBody>
                 {p.lines.map((l) => (
                   <TableRow key={l.id}>
-                    <TableCell>{l.lineNo}</TableCell><TableCell>{l.orgUnitCode}</TableCell><TableCell>{l.accountCode}</TableCell>
+                    <TableCell>{l.lineNo}</TableCell><TableCell>{officeName(l.orgUnitCode)}</TableCell><TableCell><span style={{ fontFamily: 'monospace' }}>{l.accountCode}</span> {accountNames.get(l.accountCode ?? '') ?? ''}</TableCell>
                     <TableCell>{l.itemCode ? `${l.itemCode} · ` : ''}{l.description} ({l.unit})</TableCell>
                     <TableCell align="right">{l.quantity}</TableCell><TableCell align="right">{peso(l.unitCost)}</TableCell><TableCell align="right">{peso(l.amount)}</TableCell>
                     <TableCell align="right">{l.orderedQty}</TableCell><TableCell align="right">{l.remaining}</TableCell><TableCell align="right">{peso(l.preCommitted)}</TableCell>
@@ -267,7 +273,7 @@ function PrDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 <Typography variant="subtitle2">Budget</Typography>
                 {checks.data.map((c) => (
                   <Typography key={c.lineNo} variant="body2" color={c.exceeds ? 'error' : undefined}>
-                    Line {c.lineNo} ({c.orgUnitCode} {c.accountCode}): {peso(c.amount)}{c.problem ? ` — ${c.problem}` : ` of ${peso(c.available ?? 0)} available (${(c.controlMode ?? '').toLowerCase()} control)`}
+                    Line {c.lineNo} ({officeName(c.orgUnitCode)} · {c.accountCode} {accountNames.get(c.accountCode ?? '') ?? ''}): {peso(c.amount)}{c.problem ? ` — ${c.problem}` : ` of ${peso(c.available ?? 0)} available (${(c.controlMode ?? '').toLowerCase()} control)`}
                   </Typography>
                 ))}
                 {checks.data.some((c) => c.exceeds && c.controlMode === 'HARD') && (
@@ -280,6 +286,7 @@ function PrDialog({ id, onClose }: { id: string; onClose: () => void }) {
               </Box>
             )}
             <Files files={p.attachments} uploadPath={`/api/v1/procurement/requests/${id}/attachments`} canUpload={can('proc:pr:create') || can('proc:canvass:manage')} keys={keys} />
+            <DocumentHistory types={['PROC_PR']} refs={[id, p.prNo]} />
           </>
         )}
       </DialogContent>
@@ -308,9 +315,9 @@ function Canvass() {
   const manage = can('proc:canvass:manage')
   return (
     <>
-      <TextField select label="Approved purchase request" value={prId} onChange={(e) => setPrId(e.target.value)} sx={{ minWidth: 420, mb: 2 }}>
+      <PickField label="Approved purchase request" value={prId} onChange={(e) => setPrId(e.target.value)} sx={{ minWidth: 420, mb: 2 }}>
         {(prs.data ?? []).map((p) => <MenuItem key={p.id} value={p.id}>{p.prNo} · {p.purpose}</MenuItem>)}
-      </TextField>
+      </PickField>
       <ErrorAlert error={prs.error ?? summary.error ?? award.error} />
       {summary.data && (
         <>
@@ -362,9 +369,9 @@ function QuoteDialog({ line, suppliers, keys, onClose }: { line: { lineId: strin
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Supplier" value={f.supplierId} onChange={(e) => setF({ ...f, supplierId: e.target.value })} required>
+          <PickField label="Supplier" value={f.supplierId} onChange={(e) => setF({ ...f, supplierId: e.target.value })} required>
             {suppliers.map((s) => <MenuItem key={s.id} value={s.id}>{s.code} {s.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <Stack direction="row" sx={{ gap: 2 }}>
             <TextField label="Unit price" value={f.unitPrice} onChange={(e) => setF({ ...f, unitPrice: e.target.value })} required sx={{ flex: 1 }} />
             <TextField label="Delivery (days)" value={f.deliveryDays} onChange={(e) => setF({ ...f, deliveryDays: e.target.value })} sx={{ flex: 1 }} />
@@ -382,6 +389,7 @@ function QuoteDialog({ line, suppliers, keys, onClose }: { line: { lineId: strin
 
 function Orders() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const [status, setStatus] = useState('')
   const list = useQuery({ queryKey: ['pos', status], queryFn: () => api<PurchaseOrder[]>(`/api/v1/procurement/orders?status=${status}`) })
   const [generating, setGenerating] = useState(false)
@@ -389,10 +397,10 @@ function Orders() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
-        <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }}>
           <MenuItem value="">All</MenuItem>
           {['DRAFT', 'PENDING', 'APPROVED', 'PARTIALLY_SERVED', 'SERVED', 'CANCEL_PENDING', 'CANCELLED', 'REJECTED'].map((s) => <MenuItem key={s} value={s}>{s.replace('_', ' ').toLowerCase()}</MenuItem>)}
-        </TextField>
+        </PickField>
         {can('proc:po:create') && <Button variant="contained" onClick={() => setGenerating(true)}>Generate from awards…</Button>}
       </Stack>
       <ErrorAlert error={list.error} />
@@ -402,7 +410,7 @@ function Orders() {
           {(list.data ?? []).map((p) => (
             <TableRow key={p.id}>
               <TableCell sx={{ fontFamily: 'monospace' }}>{p.poNo ?? '—'}</TableCell><TableCell>{formatDate(p.poDate)}</TableCell><TableCell>{p.supplierCode} · {p.supplierName}</TableCell>
-              <TableCell>{p.fundCode}</TableCell><TableCell>{formatDate(p.expectedDelivery)}</TableCell><TableCell align="right">{peso(p.totalAmount)}</TableCell>
+              <TableCell>{fundName(p.fundCode)}</TableCell><TableCell>{formatDate(p.expectedDelivery)}</TableCell><TableCell align="right">{peso(p.totalAmount)}</TableCell>
               <TableCell><Chip size="small" color={p.late ? 'error' : STATUS_COLOR[p.status] ?? 'default'} label={poStatusLabel(p)} /></TableCell>
               <TableCell align="right"><Button size="small" onClick={() => setOpen(p.id)}>Open</Button></TableCell>
             </TableRow>
@@ -417,6 +425,7 @@ function Orders() {
 }
 
 function GenerateDialog({ onClose }: { onClose: () => void }) {
+  const fundName = useFundNames()
   const prs = useQuery({ queryKey: ['prs', 'APPROVED'], queryFn: () => api<PurchaseRequest[]>('/api/v1/procurement/requests?status=APPROVED') })
   const [chosen, setChosen] = useState<string[]>([])
   const [t, setT] = useState({ expectedDelivery: '', deliveryPlace: '', paymentTerms: '' })
@@ -431,7 +440,7 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
         {(prs.data ?? []).map((p) => (
           <Stack key={p.id} direction="row" sx={{ alignItems: 'center' }}>
             <Checkbox checked={chosen.includes(p.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />
-            <Typography variant="body2">{p.prNo} · {p.fundCode} · {p.purpose} ({p.lines.filter((l) => l.awardedSupplierId && l.remaining > 0).length} awarded lines to order)</Typography>
+            <Typography variant="body2">{p.prNo} · {fundName(p.fundCode)} · {p.purpose} ({p.lines.filter((l) => l.awardedSupplierId && l.remaining > 0).length} awarded lines to order)</Typography>
           </Stack>
         ))}
         <Stack direction="row" sx={{ gap: 2, mt: 2 }}>
@@ -450,6 +459,9 @@ function GenerateDialog({ onClose }: { onClose: () => void }) {
 
 function PoDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
+  const accountNames = useAccountNames()
   const po = useQuery({ queryKey: ['po', id], queryFn: () => api<PurchaseOrder>(`/api/v1/procurement/orders/${id}`) })
   const checks = useQuery({ queryKey: ['po-budget', id], enabled: po.data?.status === 'DRAFT', queryFn: () => api<PoBudgetCheck[]>(`/api/v1/procurement/orders/${id}/budget`) })
   const keys = [['po', id], ['pos'], ['prs']]
@@ -469,7 +481,7 @@ function PoDialog({ id, onClose }: { id: string; onClose: () => void }) {
           <>
             <Stack direction="row" sx={{ gap: 1, mb: 2, flexWrap: 'wrap' }}>
               <Chip color={p.late ? 'error' : STATUS_COLOR[p.status] ?? 'default'} label={poStatusLabel(p)} />
-              <Chip label={`${p.fundCode} · ${p.orgUnitCode}`} /><Chip label={`Deliver by ${formatDate(p.expectedDelivery)}`} />
+              <Chip label={`${fundName(p.fundCode)} · ${officeName(p.orgUnitCode)}`} /><Chip label={`Deliver by ${formatDate(p.expectedDelivery)}`} />
               {p.deliveryPlace && <Chip label={p.deliveryPlace} />}{p.paymentTerms && <Chip label={p.paymentTerms} />}
               {p.cancelReason && <Chip variant="outlined" label={`Cancellation: ${p.cancelReason}`} />}
             </Stack>
@@ -491,7 +503,7 @@ function PoDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 <Typography variant="subtitle2">Budget on approval</Typography>
                 {checks.data.map((c) => (
                   <Typography key={c.lineNo} variant="body2" color={c.exceeds ? 'error' : undefined}>
-                    Line {c.lineNo} ({c.accountCode}): commits {peso(c.amount)}, releases {peso(c.released)} pre-committed{c.additional > 0 ? `, needs ${peso(c.additional)} more of ${peso(c.available ?? 0)} available` : ''}{c.problem ? ` — ${c.problem}` : ''}
+                    Line {c.lineNo} ({c.accountCode} {accountNames.get(c.accountCode ?? '') ?? ''}): commits {peso(c.amount)}, releases {peso(c.released)} pre-committed{c.additional > 0 ? `, needs ${peso(c.additional)} more of ${peso(c.available ?? 0)} available` : ''}{c.problem ? ` — ${c.problem}` : ''}
                   </Typography>
                 ))}
                 {checks.data.some((c) => c.exceeds && c.controlMode === 'HARD') && (
@@ -504,6 +516,7 @@ function PoDialog({ id, onClose }: { id: string; onClose: () => void }) {
               </Box>
             )}
             <Files files={p.attachments} uploadPath={`/api/v1/procurement/orders/${id}/attachments`} canUpload={can('proc:po:create')} keys={keys} />
+            <DocumentHistory types={['PROC_PO', 'PROC_PO_CANCEL']} refs={[id, p.poNo]} />
           </>
         )}
       </DialogContent>
@@ -545,7 +558,7 @@ function Reports() {
       </Table>
       <Typography variant="subtitle2">Lowest quotations for an item (top 10)</Typography>
       <Stack direction="row" sx={{ gap: 2, my: 1 }}>
-        <TextField size="small" label="Item code or exact description" value={item} onChange={(e) => setItem(e.target.value)} />
+        <CatalogItemField size="small" label="Item, or its exact description" value={item} onChange={(e) => setItem(e.target.value)} sx={{ minWidth: 320 }} />
         <Button onClick={() => setQuery(item.trim())} disabled={!item.trim()}>Show</Button>
       </Stack>
       {lowest.data && (

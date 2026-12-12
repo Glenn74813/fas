@@ -2,8 +2,10 @@ package ph.gov.pcso.fas.organization.internal;
 
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.identity.OrgScopeResolver;
@@ -20,11 +22,40 @@ class OrgScopeAdapter implements OrgScopeResolver, OrgDirectory, ph.gov.pcso.fas
     private final OrgUnitVersionRepository versions;
 
     private final FundRepository funds;
+    private final JdbcClient jdbc;
 
-    OrgScopeAdapter(OrgUnitRepository units, OrgUnitVersionRepository versions, FundRepository funds) {
+    OrgScopeAdapter(OrgUnitRepository units, OrgUnitVersionRepository versions, FundRepository funds, JdbcClient jdbc) {
         this.units = units;
         this.versions = versions;
         this.funds = funds;
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * Where a unit sits in the area / region / branch structure on a date, placements across the structure included
+     * (TOR 1.2, 19.3): a branch placed in a region by office order is reported in that region.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public AreaRegionBranch areaRegionBranch(long unitId, LocalDate date) {
+        var found = new HashMap<String, Placement>();
+        jdbc.sql("""
+                SELECT d.dimension, s.id, s.code, s.name, s.unit_type FROM org.fn_unit_dimension(:d) d JOIN org.fn_unit_on(:d) s ON s.id = d.value_unit_id
+                WHERE d.unit_id = :u AND d.dimension IN ('AREA', 'REGION', 'BRANCH')""").param("d", date).param("u", unitId)
+                .query((rs, n) -> Map.entry(rs.getString(1), new Placement(rs.getLong(2), rs.getString(3), rs.getString(4), rs.getString(5))))
+                .list().forEach(e -> found.put(e.getKey(), e.getValue()));
+        return new AreaRegionBranch(found.get("AREA"), found.get("REGION"), found.get("BRANCH"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Successor> successorOf(long unitId) {
+        return jdbc.sql("""
+                SELECT s.public_id, s.to_unit_id, t.public_id, t.code, s.effective_date, s.transfer_journal_id
+                FROM org.unit_succession s JOIN org.org_unit t ON t.id = s.to_unit_id
+                WHERE s.from_unit_id = :u AND s.withdrawn_at IS NULL""").param("u", unitId)
+                .query((rs, n) -> new Successor(rs.getObject(1, UUID.class), rs.getLong(2), rs.getObject(3, UUID.class), rs.getString(4),
+                        rs.getObject(5, LocalDate.class), rs.getObject(6, UUID.class))).optional();
     }
 
     @Override

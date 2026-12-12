@@ -29,4 +29,11 @@ public final class ReportingDemoSupport {
         var service = ctx.getBean(AdHocReportService.class);
         return Actors.as(owner, () -> service.create(new AdHocReportService.SaveRequest(name, shared, new AdHocQuery.Definition(dataset, cols, fs, ss)))).id();
     }
+
+    /** Puts a saved report on {@code owner}'s schedule and runs it once, as the job would (increment 81); the run's ID. */
+    public UUID scheduleAndRun(long owner, UUID report, String frequency, String dateRange) {
+        var schedules = ctx.getBean(AdHocSchedules.class);
+        var s = Actors.as(owner, () -> schedules.schedule(new AdHocSchedules.ScheduleRequest(report, frequency, dateRange)));
+        return Actors.as(owner, () -> schedules.runNow(s.id())).id();
+    }
 }

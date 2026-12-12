@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
@@ -49,8 +50,13 @@ class JournalImport implements ImportType {
     private final AuditTrail audit;
     private final AccessGuard access;
 
+    private final JdbcClient jdbc;
+    private final CoaSegmentService segments;
+
     JournalImport(ChartService chart, OrgDirectory org, PostingService posting, JournalRepository journals,
-            BusinessClock clock, AuditTrail audit, AccessGuard access) {
+            BusinessClock clock, AuditTrail audit, AccessGuard access, JdbcClient jdbc, CoaSegmentService segments) {
+        this.segments = segments;
+        this.jdbc = jdbc;
         this.access = access;
         this.chart = chart;
         this.org = org;
@@ -84,23 +90,27 @@ class JournalImport implements ImportType {
                 new Column("adjustment", false, ColumnType.TEXT, 5, "Y to post to the adjustment period"),
                 new Column("description", true, ColumnType.TEXT, 2000, "Journal description; same for all lines of a journal"),
                 new Column("line_no", true, ColumnType.INTEGER, 4, "Line number within the journal"),
-                new Column("account_code", true, ColumnType.TEXT, 50, "Detail (postable) account code"),
+                new Column("account_code", true, ColumnType.TEXT, 1000,
+                        "Detail (postable) account code, or the account's exact name when it names one active account only"),
                 new Column("fund_code", true, ColumnType.CODE, 30, "Fund, e.g. OPERATING, CHARITY, PRIZE"),
                 new Column("org_unit_code", true, ColumnType.CODE, 30, "Org unit code (responsibility center)"),
                 new Column("line_description", false, ColumnType.TEXT, 1000, "Line particulars"),
                 new Column("debit", false, ColumnType.DECIMAL, 20, "Debit amount (PHP)"),
                 new Column("credit", false, ColumnType.DECIMAL, 20, "Credit amount (PHP)"),
                 new Column("subledger_type", false, ColumnType.CODE, 30, "Subledger type for control accounts"),
-                new Column("subledger_ref", false, ColumnType.TEXT, 100, "Subledger reference (supplier, agent, employee …)"));
+                new Column("subledger_ref", false, ColumnType.TEXT, 100, "Subledger reference (supplier, agent, employee …)"),
+                new Column("segments", false, ColumnType.TEXT, 500, "Account segment values, e.g. PAP=100000100001000; GAME=LOTTO (each from the segment's list)"));
     }
 
     @Override
     public List<String> validate(Map<String, String> row, ValidationContext ctx) {
         var errors = new ArrayList<String>();
         var date = LocalDate.parse(row.get("posting_date"));
-        var account = chart.resolve(ChartService.normalizeCode(row.get("account_code")), date);
+        var account = account(row.get("account_code"), date);
         if (account.isEmpty()) {
-            errors.add("Account " + row.get("account_code") + " does not exist on " + date);
+            var named = codesNamed(row.get("account_code"), date);
+            errors.add(named.size() > 1 ? "Account name " + row.get("account_code") + " fits more than one account (" + String.join(", ", named)
+                    + "); give the code" : "Account " + row.get("account_code") + " does not exist on " + date);
         } else {
             var s = account.get().state();
             if (!s.active()) {
@@ -112,10 +122,19 @@ class JournalImport implements ImportType {
             if (s.control() && row.get("subledger_ref").isEmpty()) {
                 errors.add("Account " + s.code() + " is a control account; subledger_ref is required");
             }
+            var kept = account.get().version().getSubledgerType();
+            if (s.control() && kept != null && !row.get("subledger_type").isEmpty() && !row.get("subledger_type").equalsIgnoreCase(kept)) {
+                errors.add("Account " + s.code() + " is kept in the " + JournalService.readable(kept) + " subsidiary ledger, not "
+                        + JournalService.readable(row.get("subledger_type")));
+            }
             if (s.control() && !access.can(JournalService.MANUAL_CONTROL, AccessGuard.Scope.ANY)) {
                 errors.add("Account " + s.code() + " is a control account kept by its subledger; uploading to it needs "
                         + JournalService.MANUAL_CONTROL);
             }
+            // segment values from their lists, and the account's segment rules (TOR 3.6)
+            var values = CoaSegmentService.parse(row.get("segments"), errors);
+            segments.check(date, true, List.of(new CoaSegmentService.LineToCheck(row.get("line_no").matches("\\d{1,4}") ? Integer.parseInt(row.get("line_no")) : 0, account.get().accountId(),
+                    s.code(), values))).forEach(v -> errors.add(v.message()));
         }
         if (!org.fundIsActive(row.get("fund_code"))) {
             errors.add("Unknown or inactive fund " + row.get("fund_code"));
@@ -172,8 +191,87 @@ class JournalImport implements ImportType {
                     }
                 });
             }
+            entryProblems(e.getKey(), lines, errors);
         }
         return errors;
+    }
+
+    private JournalService entries;
+    private ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setEntryChecks(JournalService entries, ph.gov.pcso.fas.systemconfiguration.DataValidation validation) {
+        this.entries = entries;
+        this.validation = validation;
+    }
+
+    /**
+     * The checks a journal typed on screen gets (TOR 4.2, 4.8: one validation engine): a period open on its date, and
+     * the user-defined rules for journals ({@link JournalValidationTarget}), each reason named by journal and line.
+     */
+    private void entryProblems(String ref, List<Map<String, String>> lines, List<String> errors) {
+        var first = lines.get(0);
+        LocalDate date;
+        try {
+            date = LocalDate.parse(first.get("posting_date"));
+        } catch (RuntimeException ex) {
+            return; // the row check has said so
+        }
+        var adjustment = AccountingImports.yes(first.get("adjustment"));
+        entries.periodProblems(date, adjustment).forEach(v -> errors.add("Journal " + ref + ": " + v.message()));
+        var values = new java.util.HashMap<String, Object>();
+        values.put("description", first.get("description"));
+        values.put("documentDate", first.get("document_date").isEmpty() ? date : LocalDate.parse(first.get("document_date")));
+        values.put("postingDate", date);
+        values.put("totalDebit", lines.stream().map(l -> amount(l.get("debit"))).reduce(BigDecimal.ZERO, BigDecimal::add));
+        var subjectLines = new ArrayList<Map<String, Object>>();
+        for (var l : lines) {
+            var line = new java.util.HashMap<String, Object>();
+            line.put("accountCode", ChartService.normalizeCode(l.get("account_code")));
+            line.put("fund", l.get("fund_code"));
+            line.put("officeCode", l.get("org_unit_code"));
+            line.put("particulars", l.get("line_description").isEmpty() ? null : l.get("line_description"));
+            line.put("debit", amount(l.get("debit")));
+            line.put("credit", amount(l.get("credit")));
+            line.put("subledgerType", l.get("subledger_type").isEmpty() ? null : l.get("subledger_type"));
+            line.put("subledgerRef", l.get("subledger_ref").isEmpty() ? null : l.get("subledger_ref"));
+            subjectLines.add(line);
+        }
+        // the journal as it will be posted, when every account and office resolves: the rules then see the account types,
+        // groups and reporting dimensions too (TOR 2.1.11, 2.1.12)
+        var subject = transientJournal(ref, lines, date).map(ruleSubjects::subject)
+                .orElseGet(() -> new ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject(values, subjectLines));
+        validation.check(JournalValidationTarget.CODE, date, subject).forEach(v -> errors.add("Journal " + ref + ": " + v.message()));
+    }
+
+    private JournalRuleSubjects ruleSubjects;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRuleSubjects(JournalRuleSubjects ruleSubjects) {
+        this.ruleSubjects = ruleSubjects;
+    }
+
+    /** The uploaded journal built (not saved) for the rules; empty when a line's account, office or amount does not resolve. */
+    private Optional<Journal> transientJournal(String ref, List<Map<String, String>> lines, LocalDate date) {
+        try {
+            var first = lines.get(0);
+            var docDate = first.get("document_date").isEmpty() ? date : LocalDate.parse(first.get("document_date"));
+            var j = new Journal(Journal.Type.IMPORTED, SOURCE, ref, docDate, date, AccountingImports.yes(first.get("adjustment")),
+                    first.get("description"), null, clock.now(), null);
+            for (var l : lines) {
+                var account = account(l.get("account_code"), date);
+                var unit = org.unitByCodeOn(l.get("org_unit_code"), date);
+                if (account.isEmpty() || unit.isEmpty()) {
+                    return Optional.empty();
+                }
+                j.addLine(new JournalLine(Integer.parseInt(l.get("line_no")), account.get().accountId(), l.get("fund_code"), unit.get().id(),
+                        l.get("line_description").isEmpty() ? null : l.get("line_description"), amount(l.get("debit")), amount(l.get("credit")),
+                        l.get("subledger_type").isEmpty() ? null : l.get("subledger_type"), l.get("subledger_ref").isEmpty() ? null : l.get("subledger_ref")));
+            }
+            return Optional.of(j);
+        } catch (RuntimeException ex) {
+            return Optional.empty(); // the row checks say what is wrong
+        }
     }
 
     @Override
@@ -193,6 +291,15 @@ class JournalImport implements ImportType {
         return Optional.of("debit");
     }
 
+    /** The journal lines posted from the upload and their debits, read back from the ledger. */
+    @Override
+    public Optional<Reconciliation> reconcile(String jobId) {
+        return Optional.of(jdbc.sql("""
+                SELECT COUNT(*), COALESCE(SUM(l.debit), 0) FROM acct.journal j JOIN acct.journal_line l ON l.journal_id = j.id
+                WHERE j.idempotency_key LIKE :k AND j.status IN ('POSTED', 'REVERSED')""").param("k", "import:" + jobId + ":%")
+                .query((rs, n) -> new Reconciliation(rs.getLong(1), rs.getBigDecimal(2))).single());
+    }
+
     @Override
     public void commit(List<Map<String, String>> rows, CommitContext ctx) {
         for (var e : group(rows).entrySet()) {
@@ -202,19 +309,73 @@ class JournalImport implements ImportType {
             var j = new Journal(Journal.Type.IMPORTED, SOURCE, e.getKey(), docDate, date, AccountingImports.yes(first.get("adjustment")),
                     first.get("description"), ctx.uploaderUserId(), clock.now(), "import:" + ctx.jobId() + ":" + e.getKey());
             for (var l : e.getValue()) {
-                var account = chart.resolve(ChartService.normalizeCode(l.get("account_code")), date).orElseThrow();
+                var account = account(l.get("account_code"), date).orElseThrow();
                 var unit = org.unitByCodeOn(l.get("org_unit_code"), date).orElseThrow();
                 j.addLine(new JournalLine(Integer.parseInt(l.get("line_no")), account.accountId(), l.get("fund_code"), unit.id(),
                         l.get("line_description").isEmpty() ? null : l.get("line_description"), amount(l.get("debit")),
                         amount(l.get("credit")), l.get("subledger_type").isEmpty() ? null : l.get("subledger_type"),
-                        l.get("subledger_ref").isEmpty() ? null : l.get("subledger_ref")));
+                        l.get("subledger_ref").isEmpty() ? null : l.get("subledger_ref"))
+                        .segments(CoaSegmentService.parse(l.get("segments"), new ArrayList<>())));
             }
+            // the user-defined journal rules, as on the screen (TOR 2.1.11, 2.1.12): the rules in force at approval decide
+            validation.enforce(JournalValidationTarget.CODE, date, ruleSubjects.subject(j), "uploaded journal " + e.getKey());
             posting.validate(j);
             journals.save(j);
             posting.postJournal(j, ctx.approverUserId());
             audit.record(AuditEntry.of("accounting", "journal", "JOURNAL_IMPORTED").object("Journal", j.getJournalNo())
                     .transactionRef("import:" + ctx.jobId()).build());
         }
+    }
+
+    /**
+     * The account a cell names on {@code date} (TOR 2.1.10): its code, or else its exact name (any letter case) when that is
+     * the name of exactly one active account.
+     */
+    private Optional<ChartService.Resolved> account(String cell, LocalDate date) {
+        var code = ChartService.normalizeCode(cell);
+        var byCode = code == null || code.length() > 50 ? Optional.<ChartService.Resolved>empty() : chart.resolve(code, date);
+        if (byCode.isPresent()) {
+            return byCode;
+        }
+        var named = codesNamed(cell, date);
+        return named.size() == 1 ? chart.resolve(named.get(0), date) : Optional.empty();
+    }
+
+    /** The codes of the active accounts whose name on {@code date} is {@code name}. */
+    private List<String> codesNamed(String name, LocalDate date) {
+        if (name == null || name.isBlank()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT a.code FROM acct.account a
+                CROSS APPLY (SELECT TOP 1 av.name, av.active FROM acct.account_version av WHERE av.account_id = a.id AND av.valid_from <= :d
+                             ORDER BY av.valid_from DESC) v
+                WHERE v.active = 1 AND UPPER(LTRIM(RTRIM(v.name))) = UPPER(:name)
+                ORDER BY a.code""").param("d", date).param("name", name.trim()).query(String.class).list();
+    }
+
+    /** The account's name beside its code, the code beside a name, and the office's name (the preview, TOR 2.1.10). */
+    @Override
+    public List<Map<String, String>> describe(List<Map<String, String>> rows) {
+        var names = new java.util.HashMap<String, String>();
+        jdbc.sql("""
+                SELECT a.code, v.name FROM acct.account a
+                CROSS APPLY (SELECT TOP 1 av.name FROM acct.account_version av WHERE av.account_id = a.id ORDER BY av.valid_from DESC) v""")
+                .query((rs, n) -> names.put(rs.getString(1), rs.getString(2))).list();
+        var byName = new java.util.HashMap<String, List<String>>();
+        names.forEach((code, name) -> byName.computeIfAbsent(name.trim().toUpperCase(java.util.Locale.ROOT), k -> new ArrayList<>()).add(code));
+        var today = clock.today();
+        var offices = new java.util.HashMap<String, String>();
+        return ImportType.describeColumns(rows, Map.of(
+                "account_code", v -> {
+                    var code = ChartService.normalizeCode(v);
+                    if (names.containsKey(code)) {
+                        return names.get(code);
+                    }
+                    var codes = byName.getOrDefault(v.trim().toUpperCase(java.util.Locale.ROOT), List.of());
+                    return codes.size() == 1 ? "Account " + codes.get(0) : null;
+                },
+                "org_unit_code", v -> offices.computeIfAbsent(v, c -> org.unitByCodeOn(c, today).map(OrgDirectory.UnitRef::name).orElse(""))));
     }
 
     private static Map<String, List<Map<String, String>>> group(List<Map<String, String>> rows) {
@@ -233,9 +394,18 @@ class JournalImport implements ImportType {
 class AccountImport implements ImportType {
 
     private final ChartService chart;
+    private final JdbcClient jdbc;
 
-    AccountImport(ChartService chart) {
+    AccountImport(ChartService chart, JdbcClient jdbc) {
         this.chart = chart;
+        this.jdbc = jdbc;
+    }
+
+    /** Account versions created by the upload (their reason names it). */
+    @Override
+    public Optional<Reconciliation> reconcile(String jobId) {
+        return Optional.of(new Reconciliation(jdbc.sql("SELECT COUNT(*) FROM acct.account_version WHERE change_reason LIKE :r")
+                .param("r", "%(import " + jobId + ")").query(Long.class).single(), null));
     }
 
     @Override
@@ -321,9 +491,18 @@ class AccountImport implements ImportType {
 class AccountChangeImport implements ImportType {
 
     private final ChartService chart;
+    private final JdbcClient jdbc;
 
-    AccountChangeImport(ChartService chart) {
+    AccountChangeImport(ChartService chart, JdbcClient jdbc) {
         this.chart = chart;
+        this.jdbc = jdbc;
+    }
+
+    /** Account versions written by the upload's changes (their reason names it). */
+    @Override
+    public Optional<Reconciliation> reconcile(String jobId) {
+        return Optional.of(new Reconciliation(jdbc.sql("SELECT COUNT(DISTINCT account_id) FROM acct.account_version WHERE change_reason LIKE :r")
+                .param("r", "%(import " + jobId + ")").query(Long.class).single(), null));
     }
 
     @Override
@@ -394,6 +573,25 @@ class AccountChangeImport implements ImportType {
     @Override
     public String duplicateKey(Map<String, String> row) {
         return ChartService.normalizeCode(row.get("code"));
+    }
+
+    /**
+     * The account as it now stands, in the upload's columns: the upload screen shows each row's before and after, and
+     * the before values are kept with the upload (TOR 3.7: a revision of the chart is reviewed as a difference).
+     */
+    @Override
+    public Optional<Map<String, String>> onFile(Map<String, String> row) {
+        return chart.latest(ChartService.normalizeCode(row.get("code"))).map(n -> {
+            var m = new LinkedHashMap<String, String>();
+            m.put("code", n.code());
+            m.put("name", n.name());
+            m.put("parent_code", n.parentCode() == null ? "" : n.parentCode());
+            m.put("postable", n.postable() ? "Y" : "N");
+            m.put("active", n.active() ? "Y" : "N");
+            m.put("effective_from", n.validFrom().toString());
+            m.put("reason", "");
+            return m;
+        });
     }
 
     @Override

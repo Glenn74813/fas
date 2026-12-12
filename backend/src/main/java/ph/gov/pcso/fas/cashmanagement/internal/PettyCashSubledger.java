@@ -31,8 +31,16 @@ class PettyCashSubledger implements SubsidiaryLedger {
     }
 
     @Override
-    public List<Balance> balances() {
-        return jdbc.sql("SELECT fund_code, gl_account_code, SUM(imprest_amount) FROM cash.petty_cash_fund WHERE status = 'ACTIVE' GROUP BY fund_code, gl_account_code")
+    public List<Balance> balances(java.time.LocalDate asOf) {
+        return jdbc.sql("""
+                SELECT fund_code, gl_account_code, SUM(imprest_amount) FROM cash.petty_cash_fund
+                WHERE status = 'ACTIVE' AND created_at < :next GROUP BY fund_code, gl_account_code""")
+                .param("next", asOf.plusDays(1).atStartOfDay())
                 .query((rs, n) -> new Balance(rs.getString(1), rs.getString(2), rs.getBigDecimal(3))).list();
+    }
+
+    @Override
+    public String basis() {
+        return "Funds active today and created on or before the date, at their imprest";
     }
 }

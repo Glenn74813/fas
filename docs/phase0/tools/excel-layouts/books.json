@@ -1,0 +1,198 @@
+{
+  "BOOK_CASH_RECEIPTS_JOURNAL": {
+    "source": "coa:Appendix 2 - CRJ.xlsx",
+    "wrap": ["F12", "G13", "H13", "I13", "M13", "N13", "O13", "S12"],
+    "cells": {
+      "A1": "",
+      "B5": "{{periodLabel}}",
+      "B8": "Entity Name : {{taxpayerName}}",
+      "B9": "Fund Cluster : {{fundCluster}}",
+      "F12": "DEBIT\n{{dTitle1}}",
+      "G13": "{{cTitle1}}",
+      "H13": "{{cTitle2}}",
+      "I13": "{{cTitle3}}",
+      "M13": "{{dTitle2}}",
+      "N13": "{{dTitle3}}",
+      "O13": "{{dTitle4}}",
+      "S12": "CREDIT\n{{cTitle4}}",
+      "E29": "Totals",
+      "F29": "{{total.d1}}",
+      "G29": "{{total.c1}}",
+      "H29": "{{total.c2}}",
+      "I29": "{{total.c3}}",
+      "L29": "{{total.sundryCredit}}",
+      "M29": "{{total.d2}}",
+      "N29": "{{total.d3}}",
+      "O29": "{{total.d4}}",
+      "R29": "{{total.sundryDebit}}",
+      "S29": "{{total.c4}}",
+      "B31": "{{truncated}}",
+      "L37": "{{recapTotal.debit}}",
+      "M37": "{{recapTotal.credit}}",
+      "E39": "Prepared by:",
+      "E41": "{{preparedBy}}",
+      "E42": "Accountant / Bookkeeper",
+      "E43": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 15,
+        "deleteRows": [16, 28],
+        "columns": {
+          "B": "date", "C": "reference", "D": "jevNo", "E": "officer", "F": "d1", "G": "c1", "H": "c2", "I": "c3",
+          "J": "sundryCreditCode", "K": "sundryCreditP", "L": "sundryCredit", "M": "d2", "N": "d3", "O": "d4",
+          "P": "sundryDebitCode", "Q": "sundryDebitP", "R": "sundryDebit", "S": "c4"
+        }
+      },
+      {
+        "name": "recap",
+        "row": 34,
+        "deleteRows": [35, 36],
+        "columns": {"I": "accountCode", "K": "posted", "L": "debit", "M": "credit"}
+      }
+    ]
+  },
+  "BOOK_CASH_DISBURSEMENTS_JOURNAL": {
+    "source": "coa:Appendix 3 - CDJ.xlsx",
+    "wrap": ["F10", "G10", "H10", "M10", "N10", "O10", "P10"],
+    "cells": {
+      "A1": "",
+      "B4": "{{periodLabel}}",
+      "B6": "Entity Name : {{taxpayerName}}",
+      "B7": "Fund Cluster : {{fundCluster}}",
+      "F10": "{{cTitle1}}",
+      "G10": "{{cTitle2}}",
+      "H10": "{{cTitle3}}",
+      "M10": "{{dTitle1}}",
+      "N10": "{{dTitle2}}",
+      "O10": "{{dTitle3}}",
+      "P10": "{{dTitle4}}",
+      "E25": "Totals",
+      "F25": "{{total.c1}}",
+      "G25": "{{total.c2}}",
+      "H25": "{{total.c3}}",
+      "L25": "{{total.sundryCredit}}",
+      "M25": "{{total.d1}}",
+      "N25": "{{total.d2}}",
+      "O25": "{{total.d3}}",
+      "P25": "{{total.d4}}",
+      "T25": "{{total.sundryDebit}}",
+      "B27": "{{truncated}}",
+      "L33": "{{recapTotal.debit}}",
+      "M33": "{{recapTotal.credit}}",
+      "E35": "Prepared by:",
+      "E37": "{{preparedBy}}",
+      "E38": "Accountant / Bookkeeper",
+      "E39": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 12,
+        "deleteRows": [13, 24],
+        "columns": {
+          "B": "date", "C": "jevNo", "D": "reference", "E": "officer", "F": "c1", "G": "c2", "H": "c3",
+          "I": "sundryCreditTitle", "J": "sundryCreditCode", "K": "sundryCreditP", "L": "sundryCredit",
+          "M": "d1", "N": "d2", "O": "d3", "P": "d4",
+          "Q": "sundryDebitTitle", "R": "sundryDebitCode", "S": "sundryDebitP", "T": "sundryDebit"
+        }
+      },
+      {
+        "name": "recap",
+        "row": 30,
+        "deleteRows": [31, 32],
+        "columns": {"I": "accountCode", "K": "posted", "L": "debit", "M": "credit"}
+      }
+    ]
+  },
+  "BOOK_CHECK_DISBURSEMENTS_JOURNAL": {
+    "source": "coa:Appendix 4 - CkDJ.xlsx",
+    "wrap": ["H12", "I12", "J12", "N12", "O12", "P12"],
+    "cells": {
+      "A1": "",
+      "B5": "{{periodLabel}}",
+      "B8": "Entity Name : {{taxpayerName}}",
+      "B9": "Fund Cluster : {{fundCluster}}",
+      "H12": "{{cTitle1}}",
+      "I12": "{{cTitle2}}",
+      "J12": "{{cTitle3}}",
+      "N12": "{{dTitle1}}",
+      "O12": "{{dTitle2}}",
+      "P12": "{{dTitle3}}",
+      "H28": "{{total.c1}}",
+      "I28": "{{total.c2}}",
+      "J28": "{{total.c3}}",
+      "M28": "{{total.sundryCredit}}",
+      "N28": "{{total.d1}}",
+      "O28": "{{total.d2}}",
+      "P28": "{{total.d3}}",
+      "S28": "{{total.sundryDebit}}",
+      "B30": "{{truncated}}",
+      "M36": "{{recapTotal.debit}}",
+      "N36": "{{recapTotal.credit}}",
+      "C38": "Prepared by:",
+      "C40": "{{preparedBy}}",
+      "C41": "Accountant / Bookkeeper",
+      "C42": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 14,
+        "deleteRows": [15, 27],
+        "columns": {
+          "B": "date", "C": "jevNo", "D": "reference", "E": "checkFrom", "F": "checkTo", "G": "officer", "H": "c1", "I": "c2", "J": "c3",
+          "K": "sundryCreditCode", "L": "sundryCreditP", "M": "sundryCredit", "N": "d1", "O": "d2", "P": "d3",
+          "Q": "sundryDebitCode", "R": "sundryDebitP", "S": "sundryDebit"
+        }
+      },
+      {
+        "name": "recap",
+        "row": 33,
+        "deleteRows": [34, 35],
+        "columns": {"J": "accountCode", "L": "posted", "M": "debit", "N": "credit"}
+      }
+    ]
+  },
+  "BOOK_SUBSIDIARY_LEDGER": {
+    "source": "coa:Appendix 6 - SL  Form.xlsx",
+    "merge": ["A59:F59", "A60:F60", "A61:F61"],
+    "wrap": ["A59", "A60", "A61"],
+    "cells": {
+      "A5": "{{periodLabel}}",
+      "A7": "Entity Name : {{taxpayerName}}",
+      "D7": "Fund Cluster : {{fundCluster}}",
+      "A9": "Account of: {{groups.accountOf}}",
+      "E9": "Account Code{{groups.mark}}",
+      "A10": "Office/Address: {{groups.address}}",
+      "E10": "GL {{groups.glCode}}",
+      "A11": "Contact Person: {{groups.mark}}",
+      "E11": "SL {{groups.slCode}}",
+      "A12": "Contact Number/Email Address: {{groups.mark}}",
+      "A13": "{{groups.glTitle}}",
+      "A14": "Date{{groups.mark}}",
+      "D15": "Debit{{groups.mark}}",
+      "D57": "{{groups.totalDebit}}",
+      "E57": "{{groups.totalCredit}}",
+      "F57": "{{groups.closing}}",
+      "A59": "Total of the {{count}} subsidiary ledger(s): brought forward {{total.opening}}; debits {{total.debit}}; credits {{total.credit}}; balance {{total.closing}}",
+      "A60": "{{reconciled}}",
+      "A61": "{{truncated}}",
+      "A63": "Prepared by:",
+      "D63": "Certified Correct:",
+      "A65": "{{preparedBy}}",
+      "A66": "Accountant / Bookkeeper",
+      "D66": "Chief Accountant/Head of Accounting Division/Unit",
+      "A67": "Date: {{preparedOn}}"
+    },
+    "lists": [
+      {
+        "name": "groups.rows",
+        "row": 16,
+        "deleteRows": [17, 56],
+        "columns": {"A": "date", "B": "particulars", "C": "reference", "D": "debit", "E": "credit", "F": "balance"}
+      }
+    ]
+  }
+}

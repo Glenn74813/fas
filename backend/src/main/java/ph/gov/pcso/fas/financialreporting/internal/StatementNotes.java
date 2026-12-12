@@ -52,8 +52,11 @@ class StatementNotes {
     private final LedgerApi ledger;
     private final List<NoteSchedule> schedules;
 
+    private final FrApprovals approvals;
+
     StatementNotes(JdbcClient jdbc, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, ChartApi chart, LedgerApi ledger,
-            List<NoteSchedule> schedules) {
+            List<NoteSchedule> schedules, FrApprovals approvals) {
+        this.approvals = approvals;
         this.jdbc = jdbc;
         this.access = access;
         this.currentUser = currentUser;
@@ -106,6 +109,7 @@ class StatementNotes {
                 .param("by", currentUser.requireId()).param("at", Timestamp.from(clock.now())).update();
         audit.record(AuditEntry.of("financialreporting", "statement", "STATEMENT_NOTE_WRITTEN").object("StatementNote", in.yearNo() + "-" + in.noteNo())
                 .after(java.util.Map.of("title", in.title().trim())).build());
+        approvals.submit(FrApprovals.NOTE, id, "Note " + in.noteNo() + " of " + in.yearNo() + ": " + in.title().trim(), null, null, null);
         return get(id);
     }
 
@@ -125,6 +129,7 @@ class StatementNotes {
                 .param("at", Timestamp.from(clock.now())).param("id", id).update();
         audit.record(AuditEntry.of("financialreporting", "statement", "STATEMENT_NOTE_CHANGED").object("StatementNote", before.yearNo() + "-" + before.noteNo())
                 .before(java.util.Map.of("title", before.title(), "status", before.status())).after(java.util.Map.of("title", in.title().trim())).build());
+        approvals.submit(FrApprovals.NOTE, id, "Note " + in.noteNo() + " of " + in.yearNo() + ": " + in.title().trim(), null, null, null);
         return get(id);
     }
 
@@ -137,6 +142,9 @@ class StatementNotes {
         }
         if ("APPROVED".equals(n.status())) {
             return n;
+        }
+        if (!approvals.proceed(FrApprovals.NOTE, id)) {
+            return get(id);
         }
         jdbc.sql("UPDATE rpt.statement_note SET status = 'APPROVED', approved_by = :by, approved_at = :at WHERE public_id = :id")
                 .param("by", currentUser.requireId()).param("at", Timestamp.from(clock.now())).param("id", id).update();
@@ -151,6 +159,7 @@ class StatementNotes {
         if ("APPROVED".equals(n.status())) {
             throw new Errors.RuleViolation("NOTE_APPROVED", "An approved note is kept; change it if it needs correcting");
         }
+        approvals.withdraw(FrApprovals.NOTE, id, "The note was deleted");
         jdbc.sql("DELETE FROM rpt.statement_note WHERE public_id = :id").param("id", id).update();
         audit.record(AuditEntry.of("financialreporting", "statement", "STATEMENT_NOTE_DELETED").object("StatementNote", n.yearNo() + "-" + n.noteNo()).build());
     }

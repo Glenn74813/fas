@@ -7,6 +7,7 @@ import type { OpsCounts, OpsErrorDetail, OpsErrorRow, OpsTransactionRow, Securit
 import { ErrorAlert, PageHeader, ReasonDialog, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { RecoveryTab, RetentionTab } from './OperationsRecovery'
+import { PickField } from '../app/PickField'
 
 const TABS = ['errors', 'transactions', 'security', 'recovery', 'retention'] as const
 const SEVERITY: Record<string, 'error' | 'warning' | 'default'> = { CRITICAL: 'error', ERROR: 'error', WARNING: 'warning' }
@@ -66,14 +67,14 @@ function ErrorsTab() {
         </Stack>
       )}
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
-        <TextField select size="small" label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All</MenuItem>
           {['CRITICAL', 'ERROR', 'WARNING'].map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-        </TextField>
-        <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+        </PickField>
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All</MenuItem>
           {['OPEN', 'ACKNOWLEDGED', 'RESOLVED'].map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-        </TextField>
+        </PickField>
       </Stack>
       <ErrorAlert error={counts.error ?? list.error} />
       <Table size="small" aria-label="Error log">
@@ -163,10 +164,10 @@ function TransactionsTab() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Outcome" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Outcome" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">All</MenuItem>
           {['SUCCESS', 'REJECTED', 'FAILED'].map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-        </TextField>
+        </PickField>
         <TextField size="small" label="Transaction ID" value={transactionId} onChange={(e) => setTransactionId(e.target.value)} sx={{ minWidth: 300 }} />
         <TextField size="small" label="Path contains" value={path} onChange={(e) => setPath(e.target.value)} />
       </Stack>
@@ -202,9 +203,9 @@ function SecurityTab() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, alignItems: 'center' }}>
-        <TextField select size="small" label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} sx={{ minWidth: 160 }}>
           {[1, 7, 30, 90].map((d) => <MenuItem key={d} value={d}>Last {d} day{d > 1 ? 's' : ''}</MenuItem>)}
-        </TextField>
+        </PickField>
         <FormControlLabel control={<Switch checked={alertsOnly} onChange={(e) => setAlertsOnly(e.target.checked)} />} label="Alerts only" />
       </Stack>
       <ErrorAlert error={list.error} />

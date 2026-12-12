@@ -35,9 +35,32 @@ final class ArImports {
 class AgentMasterImport implements ImportType {
 
     private final AgentService agents;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
-    AgentMasterImport(AgentService agents) {
+    AgentMasterImport(AgentService agents, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
         this.agents = agents;
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * The agency as it is on file: a row with the same values is a duplicate (nothing to change), one that differs is
+     * an update whose before values are kept with the upload (TOR 1.19). A blank status keeps the agent's status.
+     */
+    @Override
+    public Optional<Map<String, String>> onFile(Map<String, String> row) {
+        return agents.templateValues(row.get("agency_code")).map(m -> {
+            if (row.getOrDefault("status", "").isEmpty()) {
+                m.put("status", "");
+            }
+            return m;
+        });
+    }
+
+    /** Agents the upload created or updated, read back after commit. */
+    @Override
+    public Optional<Reconciliation> reconcile(String jobId) {
+        return Optional.of(new Reconciliation(jdbc.sql("SELECT COUNT(*) FROM ar.agent WHERE last_import_job = :j").param("j", jobId)
+                .query(Long.class).single(), null));
     }
 
     @Override
@@ -96,7 +119,10 @@ class AgentMasterImport implements ImportType {
         return row.get("agency_code").toUpperCase(java.util.Locale.ROOT);
     }
 
-    /** The master file updates known agencies, so a code already on file is not a duplicate; one twice in the same file is. */
+    /**
+     * The master file updates known agencies, so a code already on file is not by itself a duplicate: {@link #onFile}
+     * finds the rows that would change nothing. One twice in the same file is a duplicate.
+     */
     @Override
     public boolean alreadyCommitted(String key) {
         return false;
@@ -120,11 +146,25 @@ class RemittanceImport implements ImportType {
     private final RemittanceService service;
     private final BusinessClock clock;
 
-    RemittanceImport(BankAccountDirectory banks, RemittanceRepository remittances, RemittanceService service, BusinessClock clock) {
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    RemittanceImport(BankAccountDirectory banks, RemittanceRepository remittances, RemittanceService service, BusinessClock clock,
+            ph.gov.pcso.fas.systemconfiguration.DataValidation validation, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.jdbc = jdbc;
+        this.validation = validation;
         this.banks = banks;
         this.remittances = remittances;
         this.service = service;
         this.clock = clock;
+    }
+
+
+    /** What the upload wrote, read back after commit (TOR 1.19). */
+    @Override
+    public java.util.Optional<Reconciliation> reconcile(String jobId) {
+        return java.util.Optional.of(jdbc.sql("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM ar.remittance WHERE import_job = :j").param("j", jobId).query((rs, n) -> new Reconciliation(rs.getLong(1), rs.getBigDecimal(2))).single());
     }
 
     @Override
@@ -174,6 +214,11 @@ class RemittanceImport implements ImportType {
         if (to != null && to.isAfter(d)) {
             errors.add("sales_date_to is after the remittance date");
         }
+        // TOR 1.11, 1.12: the user-defined rules for remittances
+        validation.check(ArValidationTargets.REMITTANCE, d, ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject.of(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("bankAccount", row.get("bank_account_code"),
+                "remittanceDate", d, "bankRef", row.get("bank_ref"), "agencyCode", row.get("agency_code"), "agencyName", ArImports.blank(row.get("agency_name")),
+                "branchCode", ArImports.blank(row.get("branch_code")), "paymentMode", row.get("payment_mode"), "amount", new BigDecimal(row.get("amount")),
+                "salesDateTo", to))).forEach(v -> errors.add(v.message()));
         return errors;
     }
 

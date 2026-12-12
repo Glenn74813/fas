@@ -6,6 +6,7 @@ import type { Ref, UnitNode } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { formatAmount } from './TasksPage'
+import { PickField } from '../app/PickField'
 
 interface Dishonored {
   id: string; noticeNo: string; receiptNo: string; payorName: string; checkNo: string; checkBank: string; checkDate: string; bankAccountCode: string
@@ -95,12 +96,12 @@ function DishonoredChecks() {
               The receipt is cancelled and the amount becomes a receivable from the drawer. A Notice of Dishonored Checks is numbered for the drawer and endorsers.
             </Typography>
             <Stack sx={{ gap: 2 }}>
-              <TextField select label="Deposited receipt" required value={form.receiptId} onChange={(e) => setForm({ ...form, receiptId: e.target.value, checkNo: '' })}>
+              <PickField label="Deposited receipt" required value={form.receiptId} onChange={(e) => setForm({ ...form, receiptId: e.target.value, checkNo: '' })}>
                 {deposited.map((r) => <MenuItem key={r.id} value={r.id}>{r.receiptNo} · {r.payorName} · {php(r.totalAmount)}</MenuItem>)}
-              </TextField>
-              <TextField select label="Check" required value={form.checkNo} onChange={(e) => setForm({ ...form, checkNo: e.target.value })} disabled={!chosen}>
+              </PickField>
+              <PickField label="Check" required value={form.checkNo} onChange={(e) => setForm({ ...form, checkNo: e.target.value })} disabled={!chosen}>
                 {(chosen?.payments ?? []).filter((p) => p.method === 'CHECK').map((p) => <MenuItem key={p.checkNo} value={p.checkNo ?? ''}>{p.checkNo} · {php(p.amount)}</MenuItem>)}
-              </TextField>
+              </PickField>
               <TextField type="date" label="Returned by the bank on" value={form.returnedOn} onChange={(e) => setForm({ ...form, returnedOn: e.target.value })}
                 slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 220 }} />
               <TextField label="Bank's reason" required placeholder="e.g. Drawn against insufficient funds" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
@@ -121,10 +122,10 @@ function DishonoredChecks() {
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               Choose the new official receipt for the payment in cash or certified check ({php(redeeming.amount)}).
             </Typography>
-            <TextField select fullWidth label="Official receipt" value={receiptId} onChange={(e) => setReceiptId(e.target.value)}>
+            <PickField fullWidth label="Official receipt" value={receiptId} onChange={(e) => setReceiptId(e.target.value)}>
               {receipts.filter((r) => r.status === 'ISSUED' && r.totalAmount >= redeeming.amount).map((r) =>
                 <MenuItem key={r.id} value={r.id}>{r.receiptNo} · {r.payorName} · {php(r.totalAmount)}</MenuItem>)}
-            </TextField>
+            </PickField>
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setRedeeming(null)}>Close</Button>
@@ -185,20 +186,20 @@ function Variances() {
           <DialogContent>
             <ErrorAlert error={save.error} />
             <Stack sx={{ gap: 2 }}>
-              <TextField select label="Found" value={form.kind} onChange={set('kind')}>
+              <PickField label="Found" value={form.kind} onChange={set('kind')}>
                 <MenuItem value="SHORTAGE">Shortage: a receivable from the officer until restituted</MenuItem>
                 <MenuItem value="OVERAGE">Overage: forfeited and taken up as income</MenuItem>
-              </TextField>
-              <TextField select label="Collecting officer" required value={form.officerId} onChange={set('officerId')}>
+              </PickField>
+              <PickField label="Collecting officer" required value={form.officerId} onChange={set('officerId')}>
                 {(officers.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
-              </TextField>
+              </PickField>
               <Stack direction="row" sx={{ gap: 2 }}>
-                <TextField select label="Fund" required value={form.fundCode} onChange={set('fundCode')} sx={{ minWidth: 180 }}>
+                <PickField label="Fund" required value={form.fundCode} onChange={set('fundCode')} sx={{ minWidth: 180 }}>
                   {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-                </TextField>
-                <TextField select label="Office" required value={form.orgUnitId} onChange={set('orgUnitId')} sx={{ flex: 1 }}>
+                </PickField>
+                <PickField label="Office" required value={form.orgUnitId} onChange={set('orgUnitId')} sx={{ flex: 1 }}>
                   {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
-                </TextField>
+                </PickField>
               </Stack>
               <Stack direction="row" sx={{ gap: 2 }}>
                 <TextField type="date" label="Count date" value={form.countDate} onChange={set('countDate')} slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 180 }} />
@@ -219,10 +220,10 @@ function Variances() {
           <DialogTitle>Restitution by {restituting.officerName}</DialogTitle>
           <DialogContent>
             <ErrorAlert error={restitute.error} />
-            <TextField select fullWidth label="Official receipt" value={receiptId} onChange={(e) => setReceiptId(e.target.value)} sx={{ mt: 1 }}>
+            <PickField fullWidth label="Official receipt" value={receiptId} onChange={(e) => setReceiptId(e.target.value)} sx={{ mt: 1 }}>
               {receipts.filter((r) => r.status === 'ISSUED' && r.totalAmount >= restituting.amount).map((r) =>
                 <MenuItem key={r.id} value={r.id}>{r.receiptNo} · {r.payorName} · {php(r.totalAmount)}</MenuItem>)}
-            </TextField>
+            </PickField>
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setRestituting(null)}>Close</Button>

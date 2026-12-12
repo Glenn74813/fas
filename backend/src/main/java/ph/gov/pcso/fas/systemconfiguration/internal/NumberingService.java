@@ -75,6 +75,14 @@ class NumberingService implements NumberingApi {
             String documentType, String documentRef, String voidReason) {
     }
 
+    /**
+     * One counter of a series (a fund, office, cashier, journal or period kept apart): how many numbers it issued and
+     * voided, its first and last number, and how many sequence numbers are missing (the gap report, G §7).
+     */
+    record ScopeSummary(String scopeKey, long issued, long voided, long first, long last, String firstNumber, String lastNumber, long missing,
+            LocalDate lastDate) {
+    }
+
     record ContinuityReport(String seriesCode, String scopeKey, long issued, long voided, long first, long last,
             List<Long> missing, List<AllocationRow> rows) {
     }
@@ -108,6 +116,45 @@ class NumberingService implements NumberingApi {
         audit.record(AuditEntry.of("systemconfiguration", "numbering", "NUMBER_SERIES_CREATED").object("NumberSeries", code)
                 .after(view).build());
         return view;
+    }
+
+    @Override
+    @Transactional
+    public boolean ensureSeries(String code, String name, String documentType, String resetPolicy, String placeholderFormat) {
+        var policy = NumberSeries.ResetPolicy.valueOf(resetPolicy);
+        var problems = NumberFormat.validate(placeholderFormat, java.util.Set.of(), policy != NumberSeries.ResetPolicy.NEVER,
+                policy == NumberSeries.ResetPolicy.MONTHLY);
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException("Invalid placeholder number format " + placeholderFormat + ": " + problems);
+        }
+        // the key-range lock makes a second first use wait, then find the series
+        if (jdbc.sql("SELECT COUNT(*) FROM cfg.number_series WITH (UPDLOCK, HOLDLOCK) WHERE code = :c").param("c", code).query(Long.class).single() > 0) {
+            return false;
+        }
+        var key = NumberSeries.formatKey(code);
+        var s = series.save(new NumberSeries(code, name, documentType, new LinkedHashSet<>(), policy, clock.now(), null));
+        if (!configService.hasKey(key)) {
+            configService.defineInternal(key, "Number format for series " + code + " (" + name + "). A placeholder format applies until PCSO approves "
+                    + "its own under Settings.", ConfigKey.ValueType.STRING, ConfigKey.ScopeType.GLOBAL, null);
+        }
+        series.flush();
+        // the placeholder format as a version in force from the start, so every number records the format it was made with;
+        // set by the system (no approver), it is replaced by proposing and approving a new version under Settings
+        if (jdbc.sql("SELECT COUNT(*) FROM cfg.config_version WHERE config_key = :k AND status = 'APPROVED'").param("k", key).query(Long.class).single() == 0) {
+            var actor = RequestContext.current().actorUserId();
+            jdbc.sql("""
+                    INSERT INTO cfg.config_version (public_id, config_key, scope_ref, value_text, effective_from, status, proposed_by, proposed_at,
+                        proposal_reason, decided_by, decided_at, decision_reason, row_version)
+                    VALUES (:id, :k, '', :v, :from, 'APPROVED', :by, :at, :reason, NULL, :at, :decision, 0)""")
+                    .param("id", UUID.randomUUID()).param("k", key).param("v", placeholderFormat).param("from", ConfigService.PLACEHOLDER_FROM)
+                    .param("by", actor == null ? 0L : actor).param("at", LocalDateTime.ofInstant(clock.now(), ZoneOffset.UTC))
+                    .param("reason", "Placeholder format set by the system when the series was first used; PCSO may replace it")
+                    .param("decision", "Placeholder format in force until PCSO approves its own (set by the system, no approver)").update();
+        }
+        var view = view(s);
+        audit.record(AuditEntry.of("systemconfiguration", "numbering", "NUMBER_SERIES_CREATED").object("NumberSeries", code)
+                .reason("Created by the system on first use, with the placeholder format " + placeholderFormat).after(view).build());
+        return true;
     }
 
     @Transactional(readOnly = true)
@@ -201,6 +248,24 @@ class NumberingService implements NumberingApi {
                 missing, rows);
     }
 
+    /** Every counter of a series with its counts and gaps, latest first, for picking one to examine (G §7). */
+    @Transactional(readOnly = true)
+    public List<ScopeSummary> scopes(String seriesCode) {
+        access.require(READ);
+        var s = series.findByCode(seriesCode).orElseThrow(() -> new Errors.NotFound("Series " + seriesCode));
+        return jdbc.sql("""
+                SELECT a.scope_key, SUM(CASE WHEN a.status = 'VOID' THEN 0 ELSE 1 END), SUM(CASE WHEN a.status = 'VOID' THEN 1 ELSE 0 END),
+                  MIN(a.seq), MAX(a.seq), MAX(a.business_date),
+                  (SELECT f.formatted FROM cfg.number_allocation f WHERE f.series_id = a.series_id AND f.scope_key = a.scope_key AND f.seq = MIN(a.seq)),
+                  (SELECT l.formatted FROM cfg.number_allocation l WHERE l.series_id = a.series_id AND l.scope_key = a.scope_key AND l.seq = MAX(a.seq)),
+                  COUNT(*)
+                FROM cfg.number_allocation a WHERE a.series_id = :seriesId
+                GROUP BY a.series_id, a.scope_key ORDER BY MAX(a.business_date) DESC, a.scope_key""").param("seriesId", s.getId())
+                .query((rs, n) -> new ScopeSummary(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5), rs.getString(7),
+                        rs.getString(8), rs.getLong(5) - rs.getLong(9), rs.getObject(6, LocalDate.class)))
+                .list();
+    }
+
     static String scopeKey(NumberSeries s, Map<String, String> scope, LocalDate businessDate) {
         var all = normalize(scope);
         if (!all.keySet().containsAll(s.dimensions())) {
@@ -217,8 +282,11 @@ class NumberingService implements NumberingApi {
             }
             parts.add(k + "=" + v);
         });
-        if (s.getResetPolicy() == NumberSeries.ResetPolicy.YEARLY) {
+        if (s.getResetPolicy() != NumberSeries.ResetPolicy.NEVER) {
             parts.add("YYYY=" + businessDate.getYear());
+        }
+        if (s.getResetPolicy() == NumberSeries.ResetPolicy.MONTHLY) {
+            parts.add("MM=" + String.format("%02d", businessDate.getMonthValue()));
         }
         return String.join(";", parts);
     }

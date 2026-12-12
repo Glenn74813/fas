@@ -70,7 +70,7 @@ class CanvassService {
             throw new Errors.RuleViolation("LINE_CLOSED", "Line " + line.getLineNo() + " has nothing left to order");
         }
         var supplier = in.supplierId() == null ? null : suppliers.find(in.supplierId()).orElse(null);
-        if (supplier == null || !supplier.active()) {
+        if (supplier == null || !supplier.canTransact() || supplier.claimant()) { // TOR 12.5: on hold still quotes; claimants never
             throw new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Choose an active supplier from the supplier master");
         }
         if (in.unitPrice() == null || in.unitPrice().signum() <= 0 || in.unitPrice().stripTrailingZeros().scale() > 2) {

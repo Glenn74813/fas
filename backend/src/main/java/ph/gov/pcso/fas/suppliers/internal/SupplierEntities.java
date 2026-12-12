@@ -198,6 +198,19 @@ class Supplier extends BaseEntity {
         return status;
     }
 
+    Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    /** Applies a status that came into force (a future-dated change on its date); false if it already has it. */
+    boolean statusIfChanged(Status next, String reason, Instant now) {
+        if (next == status) {
+            return false;
+        }
+        status(next, reason, now);
+        return true;
+    }
+
     String getStatusReason() {
         return statusReason;
     }
@@ -309,6 +322,18 @@ class SupplierChange extends BaseEntity {
     @Column(name = "decision_reason", length = 1000)
     private String decisionReason;
 
+    @Column(name = "effective_from", updatable = false)
+    private java.time.LocalDate effectiveFrom;
+
+    @Column(name = "correction", nullable = false, updatable = false)
+    private boolean correction;
+
+    @Column(name = "before_json", updatable = false)
+    private String beforeJson;
+
+    @Column(name = "number_allocation_id", updatable = false)
+    private UUID numberAllocationId;
+
     protected SupplierChange() {
     }
 
@@ -319,6 +344,43 @@ class SupplierChange extends BaseEntity {
         this.reason = reason;
         this.requestedBy = by;
         this.requestedAt = now;
+    }
+
+    /** When the change takes effect, whether it is a correction, the values it replaces and the number its code took. */
+    SupplierChange dated(java.time.LocalDate effectiveFrom, boolean correction, String beforeJson, UUID numberAllocationId) {
+        this.effectiveFrom = effectiveFrom;
+        this.correction = correction;
+        this.beforeJson = beforeJson;
+        this.numberAllocationId = numberAllocationId;
+        return this;
+    }
+
+    java.time.LocalDate getEffectiveFrom() {
+        return effectiveFrom;
+    }
+
+    boolean isCorrection() {
+        return correction;
+    }
+
+    String getBeforeJson() {
+        return beforeJson;
+    }
+
+    UUID getNumberAllocationId() {
+        return numberAllocationId;
+    }
+
+    Long getDecidedBy() {
+        return decidedBy;
+    }
+
+    Instant getDecidedAt() {
+        return decidedAt;
+    }
+
+    String getDecisionReason() {
+        return decisionReason;
     }
 
     void decide(Status outcome, Long by, Instant now, String reason) {
@@ -366,6 +428,8 @@ interface SupplierRepository extends JpaRepository<Supplier, Long> {
     Optional<Supplier> findByCode(String code);
 
     Optional<Supplier> findByTin(String tin);
+
+    List<Supplier> findByTinStartingWith(String prefix);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Supplier s where s.code = :code")

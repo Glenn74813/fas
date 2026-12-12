@@ -25,6 +25,7 @@ import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } fr
 import { ACCOUNTS, AccountField } from '../app/AccountField'
 import { useSession } from '../app/session'
 import { draftTotals, peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 export function RecurringJournalsPage() {
   const { can } = useSession()
@@ -101,9 +102,9 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
           <TextField label="Journal description" value={form.description} onChange={set('description')} required sx={{ flex: 2 }} />
         </Stack>
         <Stack direction="row" sx={{ gap: 2, mb: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Frequency" value={form.frequency} onChange={set('frequency')}>
+          <PickField label="Frequency" value={form.frequency} onChange={set('frequency')}>
             <MenuItem value="MONTHLY">Monthly</MenuItem><MenuItem value="QUARTERLY">Quarterly</MenuItem><MenuItem value="ANNUALLY">Annually</MenuItem>
-          </TextField>
+          </PickField>
           <TextField type="date" label={template ? 'Next run' : 'First run'} value={form.firstRunDate} onChange={set('firstRunDate')} slotProps={{ inputLabel: { shrink: true } }} helperText="Day 1–28" />
           <TextField type="date" label="Ends" value={form.endDate} onChange={set('endDate')} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
@@ -113,12 +114,12 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
             {lines.map((l, i) => (
               <TableRow key={i}>
                 <TableCell><AccountField label="" ariaLabel="Account" value={l.accountCode} onChange={(code) => setLine(i, { accountCode: code })} rule={ACCOUNTS.entry} width={300} /></TableCell>
-                <TableCell><TextField select size="small" value={l.fundCode} onChange={(e) => setLine(i, { fundCode: e.target.value })} sx={{ width: 190, minWidth: 190 }} aria-label="Fund">
+                <TableCell><PickField size="small" value={l.fundCode} onChange={(e) => setLine(i, { fundCode: e.target.value })} sx={{ width: 190, minWidth: 190 }} aria-label="Fund">
                   {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-                </TextField></TableCell>
-                <TableCell><TextField select size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ width: 260, minWidth: 260 }} aria-label="Org unit">
+                </PickField></TableCell>
+                <TableCell><PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ width: 260, minWidth: 260 }} aria-label="Org unit">
                   {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-                </TextField></TableCell>
+                </PickField></TableCell>
                 <TableCell><TextField size="small" value={l.debit} onChange={(e) => setLine(i, { debit: e.target.value })} aria-label="Debit" slotProps={{ htmlInput: { inputMode: 'decimal' } }} /></TableCell>
                 <TableCell><TextField size="small" value={l.credit} onChange={(e) => setLine(i, { credit: e.target.value })} aria-label="Credit" slotProps={{ htmlInput: { inputMode: 'decimal' } }} /></TableCell>
                 <TableCell><IconButton size="small" aria-label={`Remove line ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</IconButton></TableCell>

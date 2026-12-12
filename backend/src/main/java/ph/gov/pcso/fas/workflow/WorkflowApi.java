@@ -31,4 +31,46 @@ public interface WorkflowApi {
 
     /** Withdraws a running instance. Only its initiator may do this; a reason is required. */
     void cancel(UUID instanceId, String reason);
+
+    /** The step of a running approval that waits for a decision now. */
+    record OpenStep(int stepNo, String stepName, String approverPermission, int stepCount, java.time.Instant dueAt) {
+    }
+
+    /** The open step of the document's running approval; empty when none is running. */
+    java.util.Optional<OpenStep> openStep(String documentType, String documentRef);
+
+    /**
+     * The module's own approve or reject button: acts on the open task of the document's running approval as the
+     * current user, with the same authority, separation-of-duties and audit as the task list (TOR 1.17). Returns the
+     * approval's status afterwards ({@code IN_PROGRESS} while further levels remain, or {@code APPROVED},
+     * {@code REJECTED}). A rejection needs a reason.
+     */
+    String decide(String documentType, String documentRef, boolean approve, String comment);
+
+    /**
+     * Ends a running approval because the owning module changed, deleted or cancelled the document (no initiator check;
+     * publishes {@link WorkflowEvents.InstanceCompleted} with {@code CANCELLED}). Does nothing when none is running.
+     */
+    void withdraw(String documentType, String documentRef, String reason);
+
+    /**
+     * What a notice says about an approval (TOR 8.1): the kind of document by name, its summary, who submitted it, its
+     * status and its planned levels.
+     */
+    record InstanceInfo(UUID instanceId, String documentType, String documentName, String documentRef, String summary,
+            long initiatorUserId, String status, java.util.List<Integer> plannedSteps) {
+    }
+
+    java.util.Optional<InstanceInfo> instanceInfo(UUID instanceId);
+
+    /** People who may act today for {@code delegatorUserId} on {@code documentType} by delegation. */
+    java.util.List<Long> activeDelegatesOf(long delegatorUserId, String documentType);
+
+    /** One approval waiting for a person, for the daily summary of what is waiting. */
+    record PendingApproval(UUID taskId, String documentName, String summary, String stepName, java.time.Instant openedAt,
+            java.time.Instant dueAt, boolean overdue, boolean asDelegate) {
+    }
+
+    /** Everyone who may act on an open task now (directly or as a delegate), with what waits for them. */
+    java.util.Map<Long, java.util.List<PendingApproval>> pendingApprovals();
 }

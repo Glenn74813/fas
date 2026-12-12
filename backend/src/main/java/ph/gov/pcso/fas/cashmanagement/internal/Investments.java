@@ -45,10 +45,19 @@ import ph.gov.pcso.fas.workflow.WorkflowEvents;
 /**
  * The investments register (GAM Vol. I ch. 9): cash placed in time deposits, treasury bills and bonds. A placement is
  * recorded from the bank account the cash leaves and approved by the treasurer ({@value #WORKFLOW}); approval posts
- * Dr {@code INVESTMENT/<kind>} / Cr the bank account's cash account. Each month-end accrues the interest earned,
- * Dr {@code INVESTMENT/INTEREST_RECEIVABLE} / Cr {@code INVESTMENT/INTEREST_INCOME} (actual days over 365 on the cost).
- * At maturity the proceeds received are recorded: Dr the bank account / Cr the investment, the interest accrued, and
- * interest income for the rest.
+ * Dr the investment account / Cr the bank account's cash account. The investment account follows its PFRS 9
+ * classification (¶4.1.1-4.1.5): at amortised cost {@code INVESTMENT/<kind>}, at fair value through other comprehensive
+ * income {@code INVESTMENT/FVOCI}, through profit or loss {@code INVESTMENT/FVTPL}.
+ *
+ * <p>Interest is recognised by the effective interest method (PFRS 9 ¶5.4.1): the effective rate is the one that brings
+ * the cost to the face value at maturity, with the nominal (coupon) interest on the face value accruing over the term
+ * ({@link #effectiveRate}). Each month-end posts the interest income at the effective rate on the amortised cost, Dr
+ * {@code INVESTMENT/INTEREST_RECEIVABLE} for the coupon part, and the difference to the investment account (the discount
+ * or premium amortised) / Cr {@code INVESTMENT/INTEREST_INCOME}; actual days over 365. When cost equals face value the
+ * effective rate is the nominal rate and nothing is amortised. A credit-impaired investment (stage 3) earns interest on
+ * its amortised cost net of the loss allowance (¶5.4.1(b)). At maturity the proceeds received are recorded: Dr the bank
+ * account / Cr the investment at its carrying amount, the interest accrued, and interest income for the rest; the fair
+ * value reserve of an FVOCI investment is reclassified to profit or loss (¶5.7.10) and any loss allowance released.
  */
 @Service
 class Investments {
@@ -57,6 +66,7 @@ class Investments {
     static final String EVENT = "INVESTMENT";
     static final String MANAGE = "cash:transfer:request";
     private static final Set<String> KINDS = Set.of("TIME_DEPOSIT", "TREASURY_BILL", "TREASURY_BOND", "OTHER");
+    static final Set<String> KINDS_ALL = KINDS;
 
     private final JdbcClient jdbc;
     private final AccessGuard access;
@@ -81,8 +91,20 @@ class Investments {
         this.org = org;
     }
 
+    static final Set<String> CLASSIFICATIONS = Set.of("AMORTISED_COST", "FVOCI", "FVTPL");
+
+    /**
+     * {@code annualRate}: the nominal (coupon) rate on the face value, % a year (0 for a treasury bill bought at a
+     * discount). {@code classification} (default amortised cost) and the {@code businessModel} that supports it (PFRS 9
+     * ¶4.1.2: held to collect contractual cash flows that are solely payments of principal and interest).
+     */
     record PlaceInput(String kind, String issuer, String reference, String bankAccountCode, BigDecimal faceValue, BigDecimal cost, BigDecimal annualRate,
-            LocalDate placedOn, LocalDate maturesOn) {
+            LocalDate placedOn, LocalDate maturesOn, String classification, String businessModel) {
+
+        PlaceInput(String kind, String issuer, String reference, String bankAccountCode, BigDecimal faceValue, BigDecimal cost, BigDecimal annualRate,
+                LocalDate placedOn, LocalDate maturesOn) {
+            this(kind, issuer, reference, bankAccountCode, faceValue, cost, annualRate, placedOn, maturesOn, null, null);
+        }
     }
 
     record MatureInput(LocalDate maturedOn, BigDecimal proceeds) {
@@ -90,7 +112,14 @@ class Investments {
 
     record InvestmentView(UUID id, String kind, String issuer, String reference, String bankAccount, String fundCode, BigDecimal faceValue, BigDecimal cost,
             BigDecimal annualRate, LocalDate placedOn, LocalDate maturesOn, String status, LocalDate accruedTo, BigDecimal accruedInterest, BigDecimal proceeds,
-            LocalDate maturedOn, boolean mine, String decisionReason) {
+            LocalDate maturedOn, boolean mine, String decisionReason, String classification, String businessModel, BigDecimal effectiveRate,
+            BigDecimal amortisation, BigDecimal fairValueAdjustment, BigDecimal carryingAmount, BigDecimal eclAllowance, int eclStage, BigDecimal fairValue,
+            LocalDate fairValueOn, Integer fairValueLevel) {
+    }
+
+    /** One month of the effective interest schedule (PFRS 9 Appendix A). */
+    record ScheduleRow(LocalDate from, LocalDate to, int days, BigDecimal opening, BigDecimal income, BigDecimal coupon, BigDecimal amortisation,
+            BigDecimal closing) {
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +146,16 @@ class Investments {
         if (in.annualRate() == null || in.annualRate().signum() < 0 || in.annualRate().compareTo(BigDecimal.valueOf(100)) >= 0) {
             throw new Errors.RuleViolation("RATE_INVALID", "Give the interest or yield as a percentage a year");
         }
+        var classification = in.classification() == null || in.classification().isBlank() ? "AMORTISED_COST"
+                : in.classification().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!CLASSIFICATIONS.contains(classification)) {
+            throw new Errors.RuleViolation("CLASSIFICATION", "Classify it at amortised cost, at fair value through other comprehensive income, or at fair value "
+                    + "through profit or loss (PFRS 9 ¶4.1.1)");
+        }
+        if (!"FVTPL".equals(classification) && blank(in.businessModel()) && !"AMORTISED_COST".equals(classification)) {
+            throw new Errors.RuleViolation("BUSINESS_MODEL", "Give the business model that supports the classification: held to collect and sell, with cash "
+                    + "flows that are solely principal and interest (PFRS 9 ¶4.1.2A)");
+        }
         var placed = in.placedOn() == null ? clock.today() : in.placedOn();
         if (in.maturesOn() == null || !in.maturesOn().isAfter(placed)) {
             throw new Errors.RuleViolation("MATURITY", "The investment matures after it is placed");
@@ -131,8 +170,10 @@ class Investments {
         try {
             jdbc.sql("""
                     INSERT INTO cash.investment (public_id, kind, issuer, reference, bank_account_id, fund_code, face_value, cost, annual_rate, placed_on, matures_on,
-                                                 status, prepared_by, prepared_at)
-                    VALUES (:id, :k, :issuer, :ref, :bank, :fund, :face, :cost, :rate, :placed, :matures, 'PENDING', :by, :at)""").param("id", id).param("k", kind)
+                                                 status, prepared_by, prepared_at, classification, business_model, effective_rate)
+                    VALUES (:id, :k, :issuer, :ref, :bank, :fund, :face, :cost, :rate, :placed, :matures, 'PENDING', :by, :at, :cls, :bm, :eir)""").param("id", id).param("k", kind)
+                    .param("cls", classification).param("bm", new SqlParameterValue(java.sql.Types.NVARCHAR, blank(in.businessModel()) ? null : in.businessModel().trim()))
+                    .param("eir", effectiveRate(in.cost(), in.faceValue(), in.annualRate(), placed, in.maturesOn()))
                     .param("issuer", in.issuer().trim()).param("ref", in.reference().trim()).param("bank", bank[0]).param("fund", bank[1])
                     .param("face", in.faceValue()).param("cost", in.cost()).param("rate", in.annualRate()).param("placed", placed).param("matures", in.maturesOn())
                     .param("by", currentUser.requireId()).param("at", Timestamp.from(clock.now())).update();
@@ -152,51 +193,156 @@ class Investments {
             var i = get(id);
             var bank = bankOf(id);
             var text = "Investment " + i.reference() + " · " + i.issuer();
+            var now = clock.now();
+            var prep = jdbc.sql("SELECT prepared_by, prepared_at FROM cash.investment WHERE public_id = :id").param("id", id)
+                    .query((rs, n) -> new Object[] {rs.getLong(1), rs.getTimestamp(2).toInstant()}).single();
             var journal = posting.post(new PostingApi.PostingRequest("cashmanagement", "INVESTMENT", i.reference(), "PLACED", "inv:" + id, i.placedOn(),
                     clock.today(), false, text, List.of(
-                            new PostingApi.Line(rules.account(EVENT, i.kind(), i.fundCode(), null, i.placedOn()), i.fundCode(), (UUID) bank.get("unit"), i.cost(), null,
+                            new PostingApi.Line(assetAccount(i, i.placedOn()), i.fundCode(), (UUID) bank.get("unit"), i.cost(), null,
                                     text, null, null),
-                            new PostingApi.Line((String) bank.get("gl"), i.fundCode(), (UUID) bank.get("unit"), null, i.cost(), text, null, null)))).journalId();
-            jdbc.sql("UPDATE cash.investment SET status = 'ACTIVE', placement_journal = :j, decided_by = :by, decision_reason = :why WHERE public_id = :id")
-                    .param("j", journal).param("by", e.actorUserId()).param("why", new SqlParameterValue(java.sql.Types.NVARCHAR, e.reason())).param("id", id).update();
+                            new PostingApi.Line((String) bank.get("gl"), i.fundCode(), (UUID) bank.get("unit"), null, i.cost(), text, null, null)))
+                    .approvedBy((Long) prep[0], (java.time.Instant) prep[1], e.actorUserId(), now)).journalId();
+            jdbc.sql("UPDATE cash.investment SET status = 'ACTIVE', placement_journal = :j, decided_by = :by, decided_at = :at, decision_reason = :why WHERE public_id = :id")
+                    .param("j", journal).param("by", e.actorUserId()).param("at", Timestamp.from(now)).param("why", new SqlParameterValue(java.sql.Types.NVARCHAR, e.reason())).param("id", id).update();
         } else {
-            jdbc.sql("UPDATE cash.investment SET status = :s, decided_by = :by, decision_reason = :why WHERE public_id = :id")
+            jdbc.sql("UPDATE cash.investment SET status = :s, decided_by = :by, decided_at = :at, decision_reason = :why WHERE public_id = :id")
                     .param("s", e.outcome() == WorkflowEvents.Outcome.REJECTED ? "REJECTED" : "CANCELLED").param("by", e.actorUserId())
+                    .param("at", Timestamp.from(clock.now()))
                     .param("why", new SqlParameterValue(java.sql.Types.NVARCHAR, e.reason())).param("id", id).update();
         }
     }
 
-    /** Interest earned from the last accrual (or the placement) up to {@code to}, on the cost, actual days over 365. */
-    static BigDecimal interest(BigDecimal cost, BigDecimal annualRate, LocalDate from, LocalDate to) {
+    /** Interest from {@code from} up to {@code to} on an amount at a rate (% a year), actual days over 365. */
+    static BigDecimal interest(BigDecimal amount, BigDecimal annualRate, LocalDate from, LocalDate to) {
         var days = Math.max(0, ChronoUnit.DAYS.between(from, to));
-        return cost.multiply(annualRate).multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(36500), 2, RoundingMode.HALF_UP);
+        return amount.multiply(annualRate).multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(36500), 2, RoundingMode.HALF_UP);
+    }
+
+    /** The account that carries the investment: by its kind at amortised cost, else the FVOCI or FVTPL account. */
+    String assetAccount(InvestmentView i, LocalDate date) {
+        return rules.account(EVENT, "AMORTISED_COST".equals(i.classification()) ? i.kind() : i.classification(), i.fundCode(), null, date);
+    }
+
+    /** The month-ends from {@code placed} to {@code matures}, the last period ending at maturity. */
+    static List<LocalDate[]> periods(LocalDate placed, LocalDate matures) {
+        var out = new ArrayList<LocalDate[]>();
+        var from = placed;
+        while (from.isBefore(matures)) {
+            var end = from.withDayOfMonth(from.lengthOfMonth());
+            if (!end.isAfter(from)) {
+                end = from.plusMonths(1).withDayOfMonth(from.plusMonths(1).lengthOfMonth());
+            }
+            if (end.isAfter(matures)) {
+                end = matures;
+            }
+            out.add(new LocalDate[] {from, end});
+            from = end;
+        }
+        return out;
+    }
+
+    /**
+     * The effective interest rate (% a year, actual/365 on the amortised cost each month) that brings the cost to the face
+     * value at maturity while the nominal interest on the face value accrues (PFRS 9 Appendix A, "effective interest
+     * rate"): found by bisection; equal to the nominal rate when the cost is the face value.
+     */
+    static BigDecimal effectiveRate(BigDecimal cost, BigDecimal face, BigDecimal nominalRate, LocalDate placed, LocalDate matures) {
+        if (cost == null || face == null || nominalRate == null || placed == null || matures == null || !matures.isAfter(placed) || cost.signum() <= 0) {
+            return null;
+        }
+        if (cost.compareTo(face) == 0) {
+            return nominalRate.setScale(8, RoundingMode.HALF_UP);
+        }
+        var periods = periods(placed, matures);
+        double c = cost.doubleValue();
+        double f = face.doubleValue();
+        double n = nominalRate.doubleValue();
+        double lo = -99;
+        double hi = 500;
+        for (int k = 0; k < 200; k++) {
+            double mid = (lo + hi) / 2;
+            double carrying = c;
+            for (var p : periods) {
+                long days = ChronoUnit.DAYS.between(p[0], p[1]);
+                carrying += carrying * mid * days / 36500 - f * n * days / 36500;
+            }
+            if (carrying < f) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return BigDecimal.valueOf((lo + hi) / 2).setScale(8, RoundingMode.HALF_UP);
+    }
+
+    /** The effective interest schedule of an investment from placement to maturity. */
+    @Transactional(readOnly = true)
+    public List<ScheduleRow> schedule(UUID id) {
+        access.require("cash:report:read");
+        var i = get(id);
+        var eir = i.effectiveRate() != null ? i.effectiveRate() : effectiveRate(i.cost(), i.faceValue(), i.annualRate(), i.placedOn(), i.maturesOn());
+        var out = new ArrayList<ScheduleRow>();
+        var carrying = i.cost().setScale(2, RoundingMode.HALF_UP);
+        for (var p : periods(i.placedOn(), i.maturesOn())) {
+            var income = interest(carrying, eir, p[0], p[1]);
+            var coupon = interest(i.faceValue(), i.annualRate(), p[0], p[1]);
+            var closing = carrying.add(income).subtract(coupon);
+            out.add(new ScheduleRow(p[0], p[1], (int) ChronoUnit.DAYS.between(p[0], p[1]), carrying, income, coupon, income.subtract(coupon), closing));
+            carrying = closing;
+        }
+        return out;
     }
 
     /** Accrues interest of active investments to each month-end that has passed; returns how many accruals were posted. */
     @Transactional
     public int accrue(LocalDate today) {
         var count = 0;
-        for (var i : jdbc.sql(SELECT + " WHERE i.status = 'ACTIVE'").query((rs, n) -> view(rs)).list()) {
+        for (var active : jdbc.sql(SELECT + " WHERE i.status = 'ACTIVE'").query((rs, n) -> view(rs)).list()) {
+            var i = active;
             var from = i.accruedTo() == null ? i.placedOn() : i.accruedTo();
             var monthEnd = from.withDayOfMonth(from.lengthOfMonth());
             if (!monthEnd.isAfter(from)) {
                 monthEnd = from.plusMonths(1).withDayOfMonth(from.plusMonths(1).lengthOfMonth());
             }
             while (!monthEnd.isAfter(today) && monthEnd.isBefore(i.maturesOn())) {
-                var amount = interest(i.cost(), i.annualRate(), from, monthEnd);
-                if (amount.signum() > 0) {
+                // the effective interest method (PFRS 9 ¶5.4.1): income at the effective rate on the amortised cost (net of the
+                // allowance once credit-impaired), the coupon on the face value, the difference amortising the discount or premium
+                var eir = i.effectiveRate() != null ? i.effectiveRate() : effectiveRate(i.cost(), i.faceValue(), i.annualRate(), i.placedOn(), i.maturesOn());
+                var amortised = i.cost().add(i.amortisation());
+                var base = i.eclStage() == 3 ? amortised.subtract(i.eclAllowance()) : amortised;
+                var amount = interest(base, eir, from, monthEnd);
+                var coupon = interest(i.faceValue(), i.annualRate(), from, monthEnd);
+                var amortisation = amount.subtract(coupon);
+                if (amount.signum() > 0 || coupon.signum() > 0) {
                     var bank = bankOf(i.id());
+                    var unit = (UUID) bank.get("unit");
                     var text = "Interest accrued on investment " + i.reference() + " to " + monthEnd;
+                    var lines = new ArrayList<PostingApi.Line>();
+                    if (coupon.signum() > 0) {
+                        lines.add(new PostingApi.Line(rules.account(EVENT, "INTEREST_RECEIVABLE", i.fundCode(), null, monthEnd), i.fundCode(), unit, coupon, null, text,
+                                null, null));
+                    }
+                    if (amortisation.signum() != 0) {
+                        var t = text + (amortisation.signum() > 0 ? " (discount amortised)" : " (premium amortised)");
+                        lines.add(new PostingApi.Line(assetAccount(i, monthEnd), i.fundCode(), unit, amortisation.signum() > 0 ? amortisation : null,
+                                amortisation.signum() < 0 ? amortisation.negate() : null, t, null, null));
+                    }
+                    if (amount.signum() > 0) {
+                        lines.add(new PostingApi.Line(rules.account(EVENT, "INTEREST_INCOME", i.fundCode(), null, monthEnd), i.fundCode(), unit, null, amount, text, null,
+                                null));
+                    } else if (amount.signum() < 0) {
+                        lines.add(new PostingApi.Line(rules.account(EVENT, "INTEREST_INCOME", i.fundCode(), null, monthEnd), i.fundCode(), unit, amount.negate(), null,
+                                text, null, null));
+                    }
                     posting.post(new PostingApi.PostingRequest("cashmanagement", "INVESTMENT", i.reference() + "/" + monthEnd, "ACCRUED",
-                            "inv:" + i.id() + ":" + monthEnd, monthEnd, today, false, text, List.of(
-                                    new PostingApi.Line(rules.account(EVENT, "INTEREST_RECEIVABLE", i.fundCode(), null, monthEnd), i.fundCode(), (UUID) bank.get("unit"),
-                                            amount, null, text, null, null),
-                                    new PostingApi.Line(rules.account(EVENT, "INTEREST_INCOME", i.fundCode(), null, monthEnd), i.fundCode(), (UUID) bank.get("unit"), null,
-                                            amount, text, null, null))));
+                            "inv:" + i.id() + ":" + monthEnd, monthEnd, today, false, text, lines));
                     count++;
                 }
-                jdbc.sql("UPDATE cash.investment SET accrued_to = :to, accrued_interest = accrued_interest + :a WHERE public_id = :id").param("to", monthEnd)
-                        .param("a", amount).param("id", i.id()).update();
+                jdbc.sql("""
+                        UPDATE cash.investment SET accrued_to = :to, accrued_interest = accrued_interest + :a, amortisation = amortisation + :m,
+                            effective_rate = COALESCE(effective_rate, :eir) WHERE public_id = :id""").param("to", monthEnd)
+                        .param("a", coupon).param("m", amortisation).param("eir", new SqlParameterValue(java.sql.Types.DECIMAL, eir)).param("id", i.id()).update();
+                i = get(i.id());
                 from = monthEnd;
                 monthEnd = monthEnd.plusMonths(1).withDayOfMonth(monthEnd.plusMonths(1).lengthOfMonth());
             }
@@ -218,13 +364,38 @@ class Investments {
         if (in.proceeds() == null || in.proceeds().signum() <= 0) {
             throw new Errors.RuleViolation("PROCEEDS", "Give what the bank credited (principal and interest, net of final tax withheld)");
         }
-        var income = in.proceeds().subtract(i.cost()).subtract(i.accruedInterest());
+        // the investment leaves the books at its carrying amount: cost, the discount or premium amortised and, at fair value, the remeasurement
+        var carrying = i.carryingAmount().setScale(2, RoundingMode.HALF_UP);
+        var income = in.proceeds().subtract(carrying).subtract(i.accruedInterest());
         var bank = bankOf(id);
         var unit = (UUID) bank.get("unit");
         var text = "Maturity of investment " + i.reference() + " · " + i.issuer();
         var lines = new ArrayList<PostingApi.Line>();
         lines.add(new PostingApi.Line((String) bank.get("gl"), i.fundCode(), unit, in.proceeds(), null, text, null, null));
-        lines.add(new PostingApi.Line(rules.account(EVENT, i.kind(), i.fundCode(), null, on), i.fundCode(), unit, null, i.cost(), text, null, null));
+        if (carrying.signum() > 0) {
+            lines.add(new PostingApi.Line(assetAccount(i, on), i.fundCode(), unit, null, carrying, text, null, null));
+        }
+        var fv = i.fairValueAdjustment().setScale(2, RoundingMode.HALF_UP);
+        var ecl = i.eclAllowance().setScale(2, RoundingMode.HALF_UP);
+        if ("FVOCI".equals(i.classification())) {
+            // the fair value reserve is reclassified to profit or loss on derecognition (PFRS 9 ¶5.7.10, ¶B5.7.1A)
+            var reserve = rules.account(EVENT, "FV_RESERVE", i.fundCode(), null, on);
+            if (fv.signum() > 0) {
+                lines.add(new PostingApi.Line(reserve, i.fundCode(), unit, fv, null, text + " (fair value reserve reclassified)", null, null));
+                lines.add(new PostingApi.Line(rules.account(EVENT, "FV_GAIN", i.fundCode(), null, on), i.fundCode(), unit, null, fv, text, null, null));
+            } else if (fv.signum() < 0) {
+                lines.add(new PostingApi.Line(rules.account(EVENT, "FV_LOSS", i.fundCode(), null, on), i.fundCode(), unit, fv.negate(), null, text, null, null));
+                lines.add(new PostingApi.Line(reserve, i.fundCode(), unit, null, fv.negate(), text + " (fair value reserve reclassified)", null, null));
+            }
+            if (ecl.signum() > 0) {
+                lines.add(new PostingApi.Line(reserve, i.fundCode(), unit, ecl, null, text + " (loss allowance released)", null, null));
+                lines.add(new PostingApi.Line(rules.account(EVENT, "ECL_REVERSAL", i.fundCode(), null, on), i.fundCode(), unit, null, ecl, text, null, null));
+            }
+        } else if (ecl.signum() > 0) {
+            lines.add(new PostingApi.Line(rules.account(EVENT, "ECL_ALLOWANCE", i.fundCode(), i.kind(), on), i.fundCode(), unit, ecl, null,
+                    text + " (loss allowance released)", null, null));
+            lines.add(new PostingApi.Line(rules.account(EVENT, "ECL_REVERSAL", i.fundCode(), null, on), i.fundCode(), unit, null, ecl, text, null, null));
+        }
         if (i.accruedInterest().signum() > 0) {
             lines.add(new PostingApi.Line(rules.account(EVENT, "INTEREST_RECEIVABLE", i.fundCode(), null, on), i.fundCode(), unit, null, i.accruedInterest(), text,
                     null, null));
@@ -243,12 +414,12 @@ class Investments {
         return get(id);
     }
 
-    private Map<String, Object> bankOf(UUID id) {
+    Map<String, Object> bankOf(UUID id) {
         return jdbc.sql("SELECT b.gl_account_code, b.org_unit_id FROM cash.investment i JOIN cash.bank_account b ON b.id = i.bank_account_id WHERE i.public_id = :id")
                 .param("id", id).query((rs, n) -> Map.<String, Object>of("gl", rs.getString(1), "unit", org.unit(rs.getLong(2)).orElseThrow().publicId())).single();
     }
 
-    private InvestmentView get(UUID id) {
+    InvestmentView get(UUID id) {
         return jdbc.sql(SELECT + " WHERE i.public_id = :id").param("id", id).query((rs, n) -> view(rs)).optional()
                 .orElseThrow(() -> new Errors.NotFound("Investment " + id));
     }
@@ -264,7 +435,11 @@ class Investments {
                 rs.getDate("placed_on").toLocalDate(), rs.getDate("matures_on").toLocalDate(), rs.getString("status"),
                 rs.getDate("accrued_to") == null ? null : rs.getDate("accrued_to").toLocalDate(), rs.getBigDecimal("accrued_interest"), rs.getBigDecimal("proceeds"),
                 rs.getDate("matured_on") == null ? null : rs.getDate("matured_on").toLocalDate(), me != null && me == rs.getLong("prepared_by"),
-                rs.getString("decision_reason"));
+                rs.getString("decision_reason"), rs.getString("classification"), rs.getString("business_model"), rs.getBigDecimal("effective_rate"),
+                rs.getBigDecimal("amortisation"), rs.getBigDecimal("fair_value_adjustment"),
+                rs.getBigDecimal("cost").add(rs.getBigDecimal("amortisation")).add("AMORTISED_COST".equals(rs.getString("classification")) ? BigDecimal.ZERO
+                        : rs.getBigDecimal("fair_value_adjustment")), rs.getBigDecimal("ecl_allowance"), rs.getInt("ecl_stage"), rs.getBigDecimal("fair_value"),
+                rs.getDate("fair_value_on") == null ? null : rs.getDate("fair_value_on").toLocalDate(), (Integer) rs.getObject("fair_value_level", Integer.class));
     }
 
     private static final String SELECT = """
@@ -290,6 +465,11 @@ class InvestmentsController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Investments.InvestmentView place(@RequestBody Investments.PlaceInput body) {
         return investments.place(body);
+    }
+
+    @GetMapping("/{id}/schedule")
+    public List<Investments.ScheduleRow> schedule(@PathVariable UUID id) {
+        return investments.schedule(id);
     }
 
     @PostMapping("/{id}/maturity")

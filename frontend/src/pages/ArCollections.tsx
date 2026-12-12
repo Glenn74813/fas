@@ -22,8 +22,11 @@ import { useState } from 'react'
 import { api, upload } from '../api/client'
 import type { Agent, ArLetter, CollectionCase, FeeCharge, LetterBatch, LetterTemplate, PenaltyAssessment, PenaltyRule } from '../api/types'
 import { ErrorAlert, ReasonDialog, formatDate, readableCode, today, useAction } from '../app/components'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { AgentField, EmployeeField, UnitCodeField } from '../app/lookups'
 
 /** Collection activity types; garnishment and legal endorsement need the legal permission (shown only to holders). */
 export const ACTION_TYPES: { value: string; label: string; legal?: boolean }[] = [
@@ -54,6 +57,7 @@ const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' |
 
 export function PenaltiesAndFees() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const rules = useQuery({ queryKey: ['penalty-rules'], queryFn: () => api<PenaltyRule[]>('/api/v1/ar/penalty-rules') })
   const fees = useQuery({ queryKey: ['ar-fees'], queryFn: () => api<FeeCharge[]>('/api/v1/ar/fees') })
   const [asOf, setAsOf] = useState(today())
@@ -96,7 +100,7 @@ export function PenaltiesAndFees() {
               {(preview.data?.rows ?? []).map((r, i) => (
                 <TableRow key={i}>
                   <TableCell>{r.agencyCode} · {r.agencyName}</TableCell><TableCell>{formatDate(r.salesDate)}</TableCell><TableCell>{r.gameCode}</TableCell>
-                  <TableCell>{r.fundCode} / {r.category}</TableCell><TableCell align="right">{peso(r.open)}</TableCell><TableCell>{r.ruleCode}</TableCell>
+                  <TableCell>{fundName(r.fundCode)} / {r.category}</TableCell><TableCell align="right">{peso(r.open)}</TableCell><TableCell>{r.ruleCode}</TableCell>
                   <TableCell align="right">{peso(r.charge)}</TableCell>
                 </TableRow>
               ))}
@@ -139,13 +143,13 @@ function FeeDialog({ rules, onClose }: { rules: PenaltyRule[]; onClose: () => vo
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           {rules.length === 0 && <Alert severity="warning">There is no approved fee rule charged on request (the penalty rules in Administration › Configuration).</Alert>}
-          <TextField select label="Agency" value={f.agentId} onChange={(e) => setF({ ...f, agentId: e.target.value })} required>
+          <PickField label="Agency" value={f.agentId} onChange={(e) => setF({ ...f, agentId: e.target.value })} required>
             {(agents.data ?? []).map((a) => <MenuItem key={a.id} value={a.id}>{a.agencyCode} · {a.agencyName}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fee" value={f.ruleCode} onChange={(e) => setF({ ...f, ruleCode: e.target.value })} required
+          </PickField>
+          <PickField label="Fee" value={f.ruleCode} onChange={(e) => setF({ ...f, ruleCode: e.target.value })} required
             helperText={rule ? describeRule(rule) : undefined}>
             {rules.map((r) => <MenuItem key={r.code} value={r.code}>{r.code} · {r.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           {rule && rule.method !== 'FIXED' && <TextField label="Amount" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />}
           <TextField label="Reason" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} required multiline />
         </Stack>
@@ -178,9 +182,9 @@ export function Letters() {
       <ErrorAlert error={batches.error ?? templates.error ?? dunning.error} />
       {can('ar:letter:generate') && (
         <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-          <TextField select size="small" label="To" value={debtorType} onChange={(e) => setDebtorType(e.target.value)} sx={{ minWidth: 140 }}>
+          <PickField size="small" label="To" value={debtorType} onChange={(e) => setDebtorType(e.target.value)} sx={{ minWidth: 140 }}>
             <MenuItem value="AGENT">Agents</MenuItem><MenuItem value="EMPLOYEE">Employees</MenuItem>
-          </TextField>
+          </PickField>
           <TextField type="date" size="small" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <Button variant="contained" disabled={dunning.isPending} onClick={() => dunning.mutate(undefined, { onSuccess: (b) => setOpen(b.id) })}>Draft dunning letters</Button>
           <Button onClick={() => setDemanding(true)}>Draft demand letters…</Button>
@@ -222,15 +226,15 @@ function DemandDialog({ templates, onCreated, onClose }: { templates: LetterTemp
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           {templates.length === 0 && <Alert severity="warning">There is no approved demand letter template (Administration › Configuration).</Alert>}
-          <TextField select label="Template" value={f.templateCode} onChange={set('templateCode')} required>
+          <PickField label="Template" value={f.templateCode} onChange={set('templateCode')} required>
             {templates.map((t) => <MenuItem key={t.code} value={t.code}>{t.code} · {t.name} (to {t.debtorType.toLowerCase()}s)</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="Owing at least" value={f.minAmount} onChange={set('minAmount')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
           <Stack direction="row" sx={{ gap: 2 }}>
             <TextField type="date" label="Oldest debt from" value={f.oldestFrom} onChange={set('oldestFrom')} sx={{ flex: 1 }} slotProps={{ inputLabel: { shrink: true } }} />
             <TextField type="date" label="to" value={f.oldestTo} onChange={set('oldestTo')} sx={{ flex: 1 }} slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
-          <TextField label="Under org unit (code)" value={f.orgUnitCode} onChange={set('orgUnitCode')} helperText="e.g. an area, region or branch; blank for all" />
+          <UnitCodeField label="Under office" blank="All offices" value={f.orgUnitCode} onChange={set('orgUnitCode')} helperText="An area, region or branch" />
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -339,10 +343,12 @@ function OpenCaseDialog({ onOpened, onClose }: { onOpened: (id: string) => void;
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Debtor" value={f.debtorType} onChange={(e) => setF({ ...f, debtorType: e.target.value })}>
+          <PickField label="Debtor" value={f.debtorType} onChange={(e) => setF({ ...f, debtorType: e.target.value })}>
             <MenuItem value="AGENT">Agent</MenuItem><MenuItem value="EMPLOYEE">Employee</MenuItem>
-          </TextField>
-          <TextField label={f.debtorType === 'AGENT' ? 'Agency code' : 'Employee number'} value={f.debtorCode} onChange={(e) => setF({ ...f, debtorCode: e.target.value })} required />
+          </PickField>
+          {f.debtorType === 'AGENT'
+            ? <AgentField label="Agent" value={f.debtorCode} onChange={(e) => setF({ ...f, debtorCode: e.target.value })} required />
+            : <EmployeeField label="Employee" value={f.debtorCode} onChange={(e) => setF({ ...f, debtorCode: e.target.value })} required />}
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -404,9 +410,9 @@ function CaseDialog({ id, onClose }: { id: string; onClose: () => void }) {
               <Stack sx={{ gap: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
                 <Typography variant="subtitle2">Record an activity</Typography>
                 <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-                  <TextField select label="Activity" value={f.actionType} onChange={(e) => setF({ ...f, actionType: e.target.value })} sx={{ minWidth: 220 }}>
+                  <PickField label="Activity" value={f.actionType} onChange={(e) => setF({ ...f, actionType: e.target.value })} sx={{ minWidth: 220 }}>
                     {types.map((t) => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
-                  </TextField>
+                  </PickField>
                   <TextField type="date" label="Date" value={f.actionDate} onChange={(e) => setF({ ...f, actionDate: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
                   <TextField label="Amount" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} sx={{ width: 140 }} />
                   <TextField label="Reference (e.g. writ no.)" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />

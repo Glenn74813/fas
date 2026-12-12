@@ -1,0 +1,60 @@
+<!-- Placeholder layout CS-BLK-01 (increment 132): a check printed on blank check stock, 203.2 x 76.2 mm (8 x 3 in),
+     with the MICR line in the bottom clear band. Field positions are in mm from the top-left corner of the check
+     (docs/technical/bank-file-layouts.md); the bank interface profile's print alignment moves the whole check.
+     PCSO replaces it under Document templates with the bank's own check layout, approved by another person. -->
+<style>
+  .ck { font-family: Arial, Helvetica, sans-serif; color: #000; }
+  .ck .copy { text-align: right; font: 7pt Arial, sans-serif; width: 203.2mm; }
+  .ck .stock { position: relative; width: 203.2mm; height: 76.2mm; border: 0.2mm dashed #999; box-sizing: border-box; overflow: hidden; }
+  .ck .at { position: absolute; white-space: nowrap; }
+  .ck .bank { top: 5mm; left: 8mm; font-size: 11pt; font-weight: bold; }
+  .ck .acct { top: 10mm; left: 8mm; font-size: 7.5pt; }
+  .ck .no { top: 5mm; right: 8mm; font-size: 10pt; }
+  .ck .date { top: 14mm; right: 8mm; font-size: 10pt; }
+  .ck .lbl { font-size: 6.5pt; color: #333; }
+  .ck .payee { top: 26mm; left: 40mm; width: 110mm; font-size: 11pt; font-weight: bold; border-bottom: 0.2mm solid #000; overflow: hidden; }
+  .ck .payee-l { top: 27mm; left: 8mm; }
+  .ck .amt { top: 25mm; right: 8mm; width: 40mm; text-align: right; font-size: 11pt; font-weight: bold; border: 0.3mm solid #000; padding: 0.5mm 1.5mm; box-sizing: border-box; }
+  .ck .words { top: 36mm; left: 20mm; width: 170mm; font-size: 9.5pt; border-bottom: 0.2mm solid #000; white-space: normal; }
+  .ck .words-l { top: 37mm; left: 8mm; }
+  .ck .sigs { top: 48mm; right: 8mm; width: 120mm; display: flex; justify-content: flex-end; gap: 6mm; font-size: 7.5pt; text-align: center; }
+  .ck .sig { min-width: 50mm; }
+  .ck .sig .n { border-top: 0.2mm solid #000; padding-top: 0.5mm; font-weight: bold; }
+  .ck .void { top: 22mm; left: 60mm; font-size: 30pt; color: #b00; border: 1mm solid #b00; padding: 0 4mm; transform: rotate(-12deg); }
+  .ck .band { position: absolute; left: 0; right: 0; bottom: 0; height: 15.9mm; }
+  .ck .micr { position: absolute; right: 7.9mm; bottom: 4.8mm; font-family: "MICR E13B", "GnuMICR", "E13B", monospace; font-size: 12pt; letter-spacing: 0.4mm; }
+  .ck .ph { position: absolute; left: 8mm; bottom: 1mm; font-size: 6pt; color: #b00; }
+  .ck table { width: 203.2mm; border-collapse: collapse; margin-top: 4mm; font-size: 8pt; }
+  .ck td, .ck th { border: 0.2mm solid #000; padding: 1mm 1.5mm; vertical-align: top; text-align: left; }
+  .ck th { background: #f2f2f2; width: 30mm; }
+</style>
+<div class="ck" data-layout="CS-BLK-01">
+  <div class="copy">{{copyLabel}}</div>
+  <div class="stock">
+    <div class="at bank">{{bankName}}</div>
+    <div class="at acct">{{fundCluster}} · Account {{bankAccount}}</div>
+    <div class="at no"><span class="lbl">No.</span> <b>{{checkNo}}</b></div>
+    <div class="at date"><span class="lbl">Date</span> <b>{{checkDate}}</b></div>
+    <div class="at payee-l lbl">PAY TO THE<br>ORDER OF</div>
+    <div class="at payee">{{payee}}</div>
+    <div class="at amt">{{amount}}</div>
+    <div class="at words-l lbl">PESOS</div>
+    <div class="at words">{{amountInWords}}</div>
+    {{#isVoid}}<div class="at void">VOID</div>{{/isVoid}}
+    <div class="at sigs">
+      <div class="sig"><div class="n">{{countersignedBy}}</div>Countersigned {{countersignedOn}}</div>
+      <div class="sig"><div class="n">{{signedBy}}</div>Authorized signature {{signedOn}}</div>
+      {{#hasThird}}<div class="sig"><div class="n">{{thirdSignedBy}}</div>Third signatory {{thirdSignedOn}}</div>{{/hasThird}}
+    </div>
+    <div class="band">
+      <div class="micr" data-micr="true">{{micrLine}}</div>
+      {{#micrPlaceholder}}<div class="ph">Placeholder layout CS-BLK-01 · BRSTN not set (setting checks.micr-brstn): not for deposit</div>{{/micrPlaceholder}}
+    </div>
+  </div>
+  <table>
+    <tr><th>DV No.</th><td>{{dvNo}}</td><th>Status</th><td>{{status}}</td></tr>
+    {{#barcodeImage}}<tr><th>Check No.</th><td colspan="3"><img src="{{barcodeImage}}" alt="Barcode of the check number" style="height: 9mm"></td></tr>{{/barcodeImage}}
+    <tr><th>Particulars</th><td colspan="3">{{particulars}}</td></tr>
+    <tr><th>Prepared by</th><td>{{preparedBy}}, {{preparedOn}}</td><th>Signatories</th><td>1. {{countersignedBy}} · 2. {{signedBy}}{{#hasThird}} · 3. {{thirdSignedBy}}{{/hasThird}}</td></tr>
+  </table>
+</div>

@@ -80,6 +80,8 @@ class AdjustmentNote extends BaseEntity {
     private Instant createdAt;
     @Column(name = "decided_at")
     private Instant decidedAt;
+    @Column(name = "approved_by")
+    private Long approvedBy;
 
     protected AdjustmentNote() {
     }
@@ -98,8 +100,9 @@ class AdjustmentNote extends BaseEntity {
         this.createdAt = now;
     }
 
-    void approved(String no, UUID allocation, BigDecimal net, BigDecimal tax, BigDecimal total, UUID journal, Long debitBill, Instant now) {
+    void approved(String no, UUID allocation, BigDecimal net, BigDecimal tax, BigDecimal total, UUID journal, Long debitBill, Long approver, Instant now) {
         requirePending();
+        this.approvedBy = approver;
         this.noteNo = no;
         this.numberAllocationId = allocation;
         this.netAmount = net;
@@ -126,6 +129,18 @@ class AdjustmentNote extends BaseEntity {
 
     Kind getKind() {
         return kind;
+    }
+
+    Long getApprovedBy() {
+        return approvedBy;
+    }
+
+    Instant getDecidedAt() {
+        return decidedAt;
+    }
+
+    Instant getCreatedAtTime() {
+        return createdAt;
     }
 
     String getNoteNo() {
@@ -217,10 +232,12 @@ class AdjustmentNoteService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final ph.gov.pcso.fas.shared.security.UserDirectory users;
 
     AdjustmentNoteService(AdjustmentNoteRepository notes, BillingStatementRepository bills, CustomerRepository customers, BillService billService,
             BillSettings settings, OrgDirectory org, PostingApi posting, AccountDetermination rules, NumberingApi numbering, WorkflowApi workflow,
-            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+            AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, ph.gov.pcso.fas.shared.security.UserDirectory users) {
+        this.users = users;
         this.notes = notes;
         this.bills = bills;
         this.customers = customers;
@@ -242,7 +259,7 @@ class AdjustmentNoteService {
 
     record NoteView(UUID id, String kind, String noteNo, String billNo, UUID billId, String customerNo, String customerName, String customerTin,
             String customerAddress, LocalDate noteDate, String reason, BigDecimal netAmount, BigDecimal taxAmount, BigDecimal total, String status,
-            boolean mine, String debitBillNo, UUID journalId, String decisionReason) {
+            boolean mine, String debitBillNo, UUID journalId, String decisionReason, String approvedBy, Instant decidedAt) {
     }
 
     /** Requests a note on a finalized bill; it waits for approval. The amount includes the tax. */
@@ -296,15 +313,15 @@ class AdjustmentNoteService {
         var series = n.getKind() == AdjustmentNote.Kind.CREDIT ? CREDIT_SERIES : DEBIT_SERIES;
         var no = numbering.allocate(series, Map.of("FUND", b.getFundCode(), "ORG_UNIT", unit.code()), n.getNoteDate(), series, n.getPublicId().toString());
         if (n.getKind() == AdjustmentNote.Kind.CREDIT) {
-            credit(n, b, unit, customer, no);
+            credit(n, b, unit, customer, no, e.actorUserId());
         } else {
-            debit(n, b, customer, no);
+            debit(n, b, customer, no, e.actorUserId());
         }
         audit.record(AuditEntry.of(Bill.MODULE, "notes", n.getKind().name() + "_NOTE_APPROVED").object("AdjustmentNote", no.number())
                 .transactionRef(b.getBillNo()).after(Map.of("total", n.getTotal().toPlainString())).build());
     }
 
-    private void credit(AdjustmentNote n, BillingStatement b, OrgDirectory.UnitRef unit, Customer customer, NumberingApi.Allocation no) {
+    private void credit(AdjustmentNote n, BillingStatement b, OrgDirectory.UnitRef unit, Customer customer, NumberingApi.Allocation no, Long approver) {
         var amount = n.getTotal().min(b.balance());
         if (amount.signum() <= 0) {
             throw new Errors.RuleViolation("BILL_SETTLED", "Bill " + b.getBillNo() + " has no open balance left to credit");
@@ -329,6 +346,7 @@ class AdjustmentNoteService {
             l.paid(share);
         }
         b.paid(amount);
+        var now = clock.now();
         var d = n.getNoteDate();
         var text = "Credit note " + no.number() + " on bill " + b.getBillNo() + " · " + customer.getName();
         var lines = new ArrayList<PostingApi.Line>();
@@ -340,14 +358,24 @@ class AdjustmentNoteService {
         });
         taxes.forEach((code, a) -> lines.add(new PostingApi.Line(rules.account(Bill.EVENT, "OUTPUT_TAX", b.getFundCode(), code, d), b.getFundCode(),
                 unit.publicId(), a, null, text + " · " + code, null, null)));
+        PostingApi.Foreign foreign = null;
+        if (b.getCurrencyCode() != null) {
+            // a foreign-currency bill is credited at its own rate: the foreign receivable falls by the same share (TOR 1.14)
+            var fc = amount.compareTo(b.balance()) == 0 ? b.fcBalance()
+                    : amount.divide(b.getFxRate(), 2, RoundingMode.HALF_UP).min(b.fcBalance());
+            if (fc.signum() > 0) {
+                foreign = new PostingApi.Foreign(b.getCurrencyCode(), BigDecimal.ZERO, fc, amount.divide(fc, 8, RoundingMode.HALF_UP));
+                b.foreignPaid(fc);
+            }
+        }
         lines.add(new PostingApi.Line(rules.account(Bill.EVENT, "RECEIVABLE", b.getFundCode(), null, d), b.getFundCode(), unit.publicId(), null, amount, text,
-                "CUSTOMER", customer.getCustomerNo()));
+                "CUSTOMER", customer.getCustomerNo(), foreign));
         var journal = posting.post(new PostingApi.PostingRequest(Bill.MODULE, "CREDIT_NOTE", no.number(), "APPROVED", "bill-note:" + n.getPublicId(), d,
-                clock.today(), false, text + " · " + n.getReason(), lines)).journalId();
-        n.approved(no.number(), no.id(), net, tax, amount, journal, null, clock.now());
+                clock.today(), false, text + " · " + n.getReason(), lines).approvedBy(n.getPreparedBy(), n.getCreatedAtTime(), approver, now)).journalId();
+        n.approved(no.number(), no.id(), net, tax, amount, journal, null, approver, now);
     }
 
-    private void debit(AdjustmentNote n, BillingStatement b, Customer customer, NumberingApi.Allocation no) {
+    private void debit(AdjustmentNote n, BillingStatement b, Customer customer, NumberingApi.Allocation no, Long approver) {
         var first = b.getLines().get(0);
         var rate = first.getTaxCode() == null ? null : settings.taxes(n.getNoteDate()).find(first.getTaxCode()).orElse(null);
         var price = rate == null || rate.inclusive() ? n.getTotal() : n.getTotal().divide(BigDecimal.ONE.add(rate.rate()), 2, RoundingMode.HALF_UP);
@@ -359,7 +387,8 @@ class AdjustmentNoteService {
                         + ": " + n.getReason(), BigDecimal.ONE, price, BigDecimal.ZERO, first.getTaxCode())));
         var charge = billService.draftFor(Bill.MODULE, "DEBIT_NOTE:" + no.number(), input);
         billService.finalizeInternal(charge, true);
-        n.approved(no.number(), no.id(), charge.getNetTotal(), charge.getTaxTotal(), charge.getTotal(), charge.getJournalId(), charge.getId(), clock.now());
+        n.approved(no.number(), no.id(), charge.getNetTotal(), charge.getTaxTotal(), charge.getTotal(), charge.getJournalId(), charge.getId(), approver,
+                clock.now());
     }
 
     @Transactional(readOnly = true)
@@ -380,7 +409,9 @@ class AdjustmentNoteService {
         var debitBill = n.getDebitBillId() == null ? null : bills.findById(n.getDebitBillId()).map(BillingStatement::getBillNo).orElse(null);
         return new NoteView(n.getPublicId(), n.getKind().name(), n.getNoteNo(), b.getBillNo(), b.getPublicId(), c.getCustomerNo(), c.getName(), c.getTin(),
                 c.getAddress(), n.getNoteDate(), n.getReason(), n.getNetAmount(), n.getTaxAmount(), n.getTotal(), n.getStatus().name(),
-                n.getPreparedBy() == currentUser.requireId(), debitBill, n.getJournalId(), n.getDecisionReason());
+                n.getPreparedBy() == currentUser.requireId(), debitBill, n.getJournalId(), n.getDecisionReason(),
+                n.getApprovedBy() == null ? null : users.find(n.getApprovedBy()).map(ph.gov.pcso.fas.shared.security.UserDirectory.UserRef::displayName).orElse(null),
+                n.getDecidedAt());
     }
 
     private static AdjustmentNote.Kind parseKind(String kind) {

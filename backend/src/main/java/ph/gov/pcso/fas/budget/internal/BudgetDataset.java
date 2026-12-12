@@ -54,7 +54,7 @@ class BudgetDataset implements AdHocDataset {
 
     @Override
     public List<Field> fields() {
-        return List.of(
+        var out = new java.util.ArrayList<Field>(List.of(
                 Field.date("date", "Date", "e.entry_date"),
                 Field.text("year", "Budget year", "CAST(l.year_no AS NVARCHAR(4))"),
                 Field.text("fund", "Fund", "l.fund_code"),
@@ -72,9 +72,11 @@ class BudgetDataset implements AdHocDataset {
                 Field.choice("exceeded", "Went beyond the available budget", "CASE WHEN e.exceeded = 1 THEN 'YES' ELSE 'NO' END", List.of("YES", "NO")),
                 Field.text("acknowledgement", "Warning acknowledged with", "e.acknowledgement"),
                 Field.text("recordedBy", "Recorded by", "c.display_name"),
-                Field.text("recordedAt", "Recorded at (UTC)", "CONVERT(NVARCHAR(19), e.created_at, 120)"),
+                Field.text("recordedAt", "Recorded at (Manila time)", "CONVERT(NVARCHAR(19), DATEADD(HOUR, 8, e.created_at), 120)"),
                 Field.amount("lineBudget", "Line: original budget", "l.original_amount"),
-                Field.amount("lineAmendments", "Line: amendments", "l.amendments"));
+                Field.amount("lineAmendments", "Line: amendments", "l.amendments")));
+        out.addAll(AdHocDataset.dimensionFields("u"));
+        return out;
     }
 
     @Override

@@ -129,7 +129,8 @@ class WriteOffService {
                             fund, unit, null, amount, text, ReceivablesApi.SUBLEDGER, agent.getAgencyCode()));
                 });
                 var posted = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "AR_WRITE_OFF", w.getPublicId().toString(), "APPROVED",
-                        "ar-write-off:" + w.getPublicId(), today, today, false, text, lines));
+                        "ar-write-off:" + w.getPublicId(), today, today, false, text, lines)
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now()));
                 items.forEach(Receivable::writtenOff);
                 w.decide("POSTED", e.actorUserId(), clock.now(), posted.journalId());
             }

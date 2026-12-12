@@ -6,6 +6,7 @@ import type { Asset, AssetMasterList, PropertyEmployee } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { formatAmount } from './TasksPage'
+import { PickField } from '../app/PickField'
 
 interface Loss {
   id: string; propertyNo: string; description: string; kind: string; reportDate: string; circumstances: string; accountableName: string; issued: boolean
@@ -111,19 +112,19 @@ export function PropertyLossesPage() {
                 </Alert>
               )}
               <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
-                <TextField select label="What happened" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} sx={{ minWidth: 180 }}>
+                <PickField label="What happened" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} sx={{ minWidth: 180 }}>
                   {Object.entries(KIND).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
-                </TextField>
+                </PickField>
                 <TextField type="date" label="Report date" value={form.reportDate} onChange={(e) => setForm({ ...form, reportDate: e.target.value })}
                   slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 180 }} />
                 {issued ? (
                   <TextField label="Current replacement cost" type="number" required value={form.replacementCost}
                     onChange={(e) => setForm({ ...form, replacementCost: e.target.value })} sx={{ maxWidth: 240 }} />
                 ) : (
-                  <TextField select label="Accountable officer" required value={form.accountableEmployeeId}
+                  <PickField label="Accountable officer" required value={form.accountableEmployeeId}
                     onChange={(e) => setForm({ ...form, accountableEmployeeId: e.target.value })} sx={{ minWidth: 260, flex: 1 }}>
                     {(employees.data ?? []).map((e) => <MenuItem key={e.id} value={e.id}>{e.employeeNo} · {e.name}</MenuItem>)}
-                  </TextField>
+                  </PickField>
                 )}
               </Stack>
               <TextField label="Circumstances" required multiline minRows={3} value={form.circumstances}

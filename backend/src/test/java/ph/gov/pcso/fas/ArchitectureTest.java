@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Coding rules from MP §4.4, §16.1 and §27, enforced on every build. */
-@AnalyzeClasses(packages = "ph.gov.pcso.fas", importOptions = ImportOption.DoNotIncludeTests.class)
+@AnalyzeClasses(packages = "ph.gov.pcso.fas", importOptions = {ImportOption.DoNotIncludeTests.class, DoNotIncludeTestsInAnyBuildFolder.class})
 class ArchitectureTest {
 
     // the one exception: drawing a printed form from its workbook measures the page in points (column widths, margins,

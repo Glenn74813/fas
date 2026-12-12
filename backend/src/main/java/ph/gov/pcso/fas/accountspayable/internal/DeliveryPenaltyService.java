@@ -36,7 +36,7 @@ import ph.gov.pcso.fas.workflow.WorkflowEvents;
  * approved invoice the system computes, per receipt it pays, the days between the PO's expected delivery and the
  * delivery date; the AP clerk then sets the final amount (with a reason when it differs) and the Department Manager
  * approves it. Its voucher withholds the approved penalty from what is paid and credits the penalty income account of
- * the posting rules ({@code AP_VOUCHER / PENALTY}). While the rule is not set, no penalty is computed.
+ * the posting rules ({@code AP_VOUCHER / PENALTY}). While PCSO has not approved its rule, the rule of law ({@link #STATUTORY}) applies.
  */
 @Service
 class DeliveryPenaltyService {
@@ -71,17 +71,49 @@ class DeliveryPenaltyService {
         this.clock = clock;
     }
 
-    record Rule(BigDecimal ratePerDay, Integer graceDays, BigDecimal maxRatio) {
+    /**
+     * @param rescissionRatio the share of the contract price at which cumulative liquidated damages let PCSO rescind or
+     *                        terminate the contract (null = ten percent)
+     */
+    record Rule(BigDecimal ratePerDay, Integer graceDays, BigDecimal maxRatio, BigDecimal rescissionRatio) {
+
+        Rule(BigDecimal ratePerDay, Integer graceDays, BigDecimal maxRatio) {
+            this(ratePerDay, graceDays, maxRatio, null);
+        }
+
         int grace() {
             return graceDays == null ? 0 : graceDays;
         }
+
+        BigDecimal rescission() {
+            return rescissionRatio == null ? new BigDecimal("0.10") : rescissionRatio;
+        }
     }
+
+    /**
+     * The rule of law used until PCSO approves its own (TOR 13.13, increment 89): liquidated damages of one-tenth of one
+     * percent (0.001) of the cost of the delayed goods for every day of delay, the delivery period counting duly granted
+     * time extensions; once they reach ten percent of the contract price PCSO may rescind the contract (IRR of RA 12009,
+     * the New Government Procurement Act, GPPB Resolution No. 02-2025, Sec. 71.1.4; formerly 2016 Revised IRR of RA 9184,
+     * Sec. 68 and Annex D). No grace days; damages capped at the ten percent.
+     */
+    static final Rule STATUTORY = new Rule(new BigDecimal("0.001"), 0, new BigDecimal("0.10"), new BigDecimal("0.10"));
+    static final String STATUTORY_BASIS = "IRR of RA 12009 (New Government Procurement Act), Sec. 71.1.4: 1/10 of 1% of the cost of the delayed goods "
+            + "per day of delay, delivery period inclusive of duly granted time extensions; at 10% of the contract price PCSO may rescind";
 
     record Row(String iarNo, String drNo, String description, LocalDate expected, LocalDate delivered, long daysLate, BigDecimal amount, BigDecimal penalty) {
     }
 
+    /**
+     * @param basis           the approved setting or the rule of law the computation used
+     * @param extensionDays   approved time extensions, force majeure and suspensions on the PO (days added to its delivery date)
+     * @param dueDate         the PO's delivery date with those days
+     * @param otherPenalties  penalties already approved on the PO's other invoices (the cap is cumulative per contract)
+     * @param rescissionReached cumulative damages on the PO reach the share at which PCSO may rescind or terminate it
+     */
     record Computation(boolean ruleSet, BigDecimal ratePerDay, int graceDays, BigDecimal maxRatio, List<Row> rows, BigDecimal uncapped, BigDecimal cap,
-            BigDecimal computed, UUID ruleVersionId) {
+            BigDecimal computed, UUID ruleVersionId, String basis, int extensionDays, LocalDate dueDate, BigDecimal contractPrice,
+            BigDecimal otherPenalties, BigDecimal rescissionThreshold, boolean rescissionReached) {
     }
 
     record PenaltyView(UUID id, BigDecimal computedAmount, BigDecimal finalAmount, String reason, String status, Long preparedBy, String decisionReason) {
@@ -101,10 +133,11 @@ class DeliveryPenaltyService {
         var date = clock.today();
         var setting = config.effective(RULE_KEY, date);
         var po = orders.find(inv.getPoId()).orElseThrow();
-        if (setting.isEmpty()) {
-            return new Computation(false, null, 0, null, List.of(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null);
-        }
-        var rule = parse(setting.get().value(), json);
+        // PCSO's approved rule, else the rule of law (increment 89)
+        var rule = setting.isPresent() ? parse(setting.get().value(), json) : STATUTORY;
+        var basis = setting.isPresent() ? "PCSO's approved late-delivery penalty rule" : STATUTORY_BASIS;
+        var extension = extensionDays(po.id());
+        var due = po.expectedDelivery().plusDays(extension);
         var byLine = new HashMap<Long, ReceiptApi.Receipt>();
         receipts.accepted(inv.getPoId()).forEach(r -> byLine.put(r.iarLineId(), r));
         var rows = new ArrayList<Row>();
@@ -115,16 +148,31 @@ class DeliveryPenaltyService {
                 if (receipt == null) {
                     continue;
                 }
-                var late = Math.max(0, ChronoUnit.DAYS.between(po.expectedDelivery(), receipt.deliveryDate()) - rule.grace());
+                var late = Math.max(0, ChronoUnit.DAYS.between(due, receipt.deliveryDate()) - rule.grace());
                 var penalty = r.getAmount().multiply(rule.ratePerDay()).multiply(BigDecimal.valueOf(late)).setScale(2, RoundingMode.HALF_UP);
-                rows.add(new Row(r.getIarNo(), r.getDrNo(), line.getDescription(), po.expectedDelivery(), receipt.deliveryDate(), late,
+                rows.add(new Row(r.getIarNo(), r.getDrNo(), line.getDescription(), due, receipt.deliveryDate(), late,
                         r.getAmount().setScale(2, RoundingMode.HALF_UP), penalty));
                 total = total.add(penalty);
             }
         }
         var poTotal = po.lines().stream().map(l -> l.quantity().multiply(l.unitPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        var cap = poTotal.multiply(rule.maxRatio()).setScale(2, RoundingMode.HALF_UP);
-        return new Computation(true, rule.ratePerDay(), rule.grace(), rule.maxRatio(), rows, total, cap, total.min(cap), setting.get().versionId());
+        // the cap is on the contract: what the PO's other invoices were already charged counts against it
+        var others = jdbc.sql("""
+                SELECT COALESCE(SUM(p.final_amount), 0) FROM ap.delivery_penalty p JOIN ap.supplier_invoice i ON i.id = p.invoice_id
+                WHERE i.po_id = :po AND p.invoice_id <> :inv AND p.status = 'APPROVED'""").param("po", po.publicId()).param("inv", inv.getId())
+                .query(BigDecimal.class).single();
+        var cap = poTotal.multiply(rule.maxRatio()).subtract(others).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        var computed = total.min(cap);
+        var threshold = poTotal.multiply(rule.rescission()).setScale(2, RoundingMode.HALF_UP);
+        return new Computation(true, rule.ratePerDay(), rule.grace(), rule.maxRatio(), rows, total, cap, computed,
+                setting.map(ConfigLookup.Value::versionId).orElse(null), basis, extension, due, poTotal.setScale(2, RoundingMode.HALF_UP),
+                others.setScale(2, RoundingMode.HALF_UP), threshold, others.add(total).compareTo(threshold) >= 0);
+    }
+
+    /** Days added to a PO's delivery date by its approved time extensions, force majeure and suspensions. */
+    int extensionDays(long poId) {
+        return jdbc.sql("SELECT COALESCE(SUM(days), 0) FROM ap.delivery_extension WHERE po_id = :po AND status = 'APPROVED'").param("po", poId)
+                .query(Integer.class).single();
     }
 
     private PenaltyView current(long invoiceId) {
@@ -240,6 +288,9 @@ class DeliveryPenaltyService {
         }
         if (r.graceDays() != null && (r.graceDays() < 0 || r.graceDays() > 365)) {
             throw new IllegalArgumentException("graceDays is from 0 to 365");
+        }
+        if (r.rescissionRatio() != null && (r.rescissionRatio().signum() <= 0 || r.rescissionRatio().compareTo(BigDecimal.ONE) > 0)) {
+            throw new IllegalArgumentException("rescissionRatio is a fraction above 0 and at most 1 (e.g. 0.10: PCSO may rescind at ten percent)");
         }
         return r;
     }

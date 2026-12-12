@@ -20,6 +20,7 @@ import ph.gov.pcso.fas.accounting.LedgerApi;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
@@ -48,9 +49,11 @@ class InventoryAnalysis {
     private final OrgDirectory org;
     private final AccessGuard access;
     private final BusinessClock clock;
+    private final ReportingDimensions dimensions;
 
     InventoryAnalysis(JdbcClient jdbc, AccountDetermination rules, LedgerApi ledger, SupplierDirectory suppliers, OrgDirectory org, AccessGuard access,
-            BusinessClock clock) {
+            BusinessClock clock, ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.jdbc = jdbc;
         this.rules = rules;
         this.ledger = ledger;
@@ -71,7 +74,8 @@ class InventoryAnalysis {
             BigDecimal value, String supplier, String siNo, String drNo, String batchNo, LocalDate expiry, boolean expiringSoon) {
     }
 
-    record Valuation(LocalDate asOf, List<ValuationRow> rows, List<CategoryTotal> categories, BigDecimal total, List<Layer> layers, boolean layersShown) {
+    record Valuation(LocalDate asOf, List<ValuationRow> rows, List<CategoryTotal> categories, BigDecimal total, List<Layer> layers, boolean layersShown,
+            String coverage) {
     }
 
     record IntegrityRow(String itemCode, String warehouseCode, String fundCode, BigDecimal recordQty, BigDecimal recordValue, BigDecimal ledgerQty,
@@ -101,8 +105,15 @@ class InventoryAnalysis {
 
     @Transactional(readOnly = true)
     public Valuation valuation(LocalDate asOf, String fundCode, String categoryCode) {
+        return valuation(asOf, fundCode, categoryCode, ReportingDimensions.By.ALL);
+    }
+
+    /** As above for the warehouses of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Valuation valuation(LocalDate asOf, String fundCode, String categoryCode, ReportingDimensions.By dimension) {
         access.require(MasterDataService.READ);
         var date = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimension, date);
         var fund = upper(fundCode);
         var category = categoryCode == null || categoryCode.isBlank() ? null : categoryCode.trim();
         var rows = jdbc.sql("""
@@ -112,7 +123,9 @@ class InventoryAnalysis {
                       GROUP BY item_id, warehouse_id, fund_code) last ON last.last_id = m.id
                 JOIN inv.item i ON i.id = m.item_id JOIN inv.item_category c ON c.id = i.category_id JOIN inv.warehouse w ON w.id = m.warehouse_id
                 WHERE m.balance_qty > 0 AND (:fund IS NULL OR m.fund_code = :fund) AND (:cat IS NULL OR c.code = :cat)
+                  AND (:allUnits = 1 OR w.org_unit_id IN (:units))
                 ORDER BY c.code, i.item_code, w.code, m.fund_code""").param("d", date).param("fund", fund).param("cat", category)
+                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> new Object[] {new ValuationRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         rs.getString(6), rs.getString(7), rs.getBigDecimal(8).stripTrailingZeros(), rs.getBigDecimal(9).divide(rs.getBigDecimal(8), 4,
                                 RoundingMode.HALF_UP), s(rs.getBigDecimal(9))), rs.getString(10)}).list();
@@ -125,20 +138,22 @@ class InventoryAnalysis {
         }
         var values = rows.stream().map(r -> (ValuationRow) r[0]).toList();
         var showLayers = !date.isBefore(clock.today());
-        var layers = showLayers ? layers(fund, category, date) : List.<Layer>of();
+        var layers = showLayers ? layers(fund, category, date, by) : List.<Layer>of();
         return new Valuation(date, values, cats.entrySet().stream().map(e -> new CategoryTotal(e.getKey(), (String) e.getValue()[0],
                 (String) e.getValue()[1], s((BigDecimal) e.getValue()[2]))).toList(), s(values.stream().map(ValuationRow::value)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add)), layers, showLayers);
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)), layers, showLayers, by.label());
     }
 
-    private List<Layer> layers(String fund, String category, LocalDate today) {
+    private List<Layer> layers(String fund, String category, LocalDate today, ReportingDimensions.Filter by) {
         var names = new HashMap<Long, String>();
         return jdbc.sql("""
                 SELECT i.item_code, w.code, l.fund_code, l.received_on, l.source_ref, l.qty_remaining, l.unit_cost, l.cost_remaining, l.supplier_id,
                     l.si_no, l.dr_no, l.batch_no, l.expiry_date
                 FROM inv.stock_lot l JOIN inv.item i ON i.id = l.item_id JOIN inv.item_category c ON c.id = i.category_id JOIN inv.warehouse w ON w.id = l.warehouse_id
                 WHERE l.qty_remaining > 0 AND (:fund IS NULL OR l.fund_code = :fund) AND (:cat IS NULL OR c.code = :cat)
-                ORDER BY i.item_code, w.code, l.received_on, l.id""").param("fund", fund).param("cat", category).query((rs, n) -> {
+                  AND (:allUnits = 1 OR w.org_unit_id IN (:units))
+                ORDER BY i.item_code, w.code, l.received_on, l.id""").param("fund", fund).param("cat", category)
+                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits()).query((rs, n) -> {
                     var sup = rs.getObject(9, Long.class);
                     var expiry = rs.getObject(13, LocalDate.class);
                     return new Layer(rs.getString(1), rs.getString(2), rs.getString(3), rs.getObject(4, LocalDate.class), rs.getString(5),

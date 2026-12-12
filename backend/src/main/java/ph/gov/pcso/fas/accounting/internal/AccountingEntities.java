@@ -1,6 +1,9 @@
 package ph.gov.pcso.fas.accounting.internal;
 
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -198,7 +201,8 @@ class AccountVersion extends BaseEntity {
 @Table(name = "account_change", schema = "acct")
 class AccountChange extends BaseEntity {
 
-    enum Kind { CREATE, CHANGE }
+    /** DELETE: removal of an unused account created in error (TOR 3.5), approved through its own workflow. */
+    enum Kind { CREATE, CHANGE, DELETE }
 
     enum Status { PENDING_APPROVAL, APPLIED, REJECTED, WITHDRAWN }
 
@@ -584,6 +588,22 @@ class Journal extends BaseEntity {
     @Column(name = "workflow_instance_id")
     private java.util.UUID workflowInstanceId;
 
+    /** REGULAR, ADJUSTING or CLOSING (TOR 2.1.1); see {@link #markEntryKind}. */
+    @Column(name = "entry_kind", nullable = false, length = 10)
+    private String entryKind = "REGULAR";
+
+    @Column(name = "source_prepared_by", updatable = false)
+    private Long sourcePreparedBy;
+
+    @Column(name = "source_prepared_at", updatable = false)
+    private Instant sourcePreparedAt;
+
+    @Column(name = "source_approved_by", updatable = false)
+    private Long sourceApprovedBy;
+
+    @Column(name = "source_approved_at", updatable = false)
+    private Instant sourceApprovedAt;
+
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @JoinColumn(name = "journal_id", nullable = false, updatable = false)
     @OrderBy("lineNo")
@@ -604,6 +624,7 @@ class Journal extends BaseEntity {
         this.preparedBy = preparedBy;
         this.preparedAt = now;
         this.idempotencyKey = idempotencyKey;
+        this.entryKind = adjustment ? "ADJUSTING" : "REGULAR";
     }
 
     /** Replaces header fields and lines of a draft (TOR 1.11/4.2 validation runs on submit and on posting). */
@@ -615,6 +636,9 @@ class Journal extends BaseEntity {
         this.adjustment = adjustment;
         this.description = description;
         this.autoReverseOn = autoReverseOn;
+        if (!"CLOSING".equals(entryKind)) {
+            entryKind = adjustment || autoReverseOn != null ? "ADJUSTING" : "REGULAR"; // an accrual is an adjusting entry
+        }
         this.lines.clear();
         this.lines.addAll(newLines);
         recomputeTotals();
@@ -686,6 +710,30 @@ class Journal extends BaseEntity {
 
     void markReversalOf(long originalId) {
         this.reversalOfId = originalId;
+    }
+
+    /** The source document's preparer and approver and their times, before the journal is first saved (TOR 1.7). */
+    void sourceApproval(Long preparedBy, Instant preparedAt, Long approvedBy, Instant approvedAt) {
+        this.sourcePreparedBy = preparedBy;
+        this.sourcePreparedAt = preparedAt;
+        this.sourceApprovedBy = approvedBy;
+        this.sourceApprovedAt = approvedAt;
+    }
+
+    Long getSourcePreparedBy() {
+        return sourcePreparedBy;
+    }
+
+    Instant getSourcePreparedAt() {
+        return sourcePreparedAt;
+    }
+
+    Long getSourceApprovedBy() {
+        return sourceApprovedBy;
+    }
+
+    Instant getSourceApprovedAt() {
+        return sourceApprovedAt;
     }
 
     private void requireStatus(Status expected) {
@@ -774,6 +822,24 @@ class Journal extends BaseEntity {
         return reversedById;
     }
 
+    /**
+     * Marks a journal not yet posted as an adjusting entry (a period-end adjustment) or the year-end closing entry
+     * (TOR 2.1.1). Journals posted to an adjustment period and accruals are adjusting entries by themselves.
+     */
+    void markEntryKind(String kind) {
+        if (status != Status.DRAFT && status != Status.PENDING_APPROVAL) {
+            throw new Errors.Conflict("JOURNAL_STATUS", "The kind of a posted journal does not change");
+        }
+        if (!"REGULAR".equals(kind) && !"ADJUSTING".equals(kind) && !"CLOSING".equals(kind)) {
+            throw new IllegalArgumentException("Entry kind " + kind);
+        }
+        this.entryKind = kind;
+    }
+
+    String getEntryKind() {
+        return entryKind;
+    }
+
     LocalDate getAutoReverseOn() {
         return autoReverseOn;
     }
@@ -850,6 +916,13 @@ class JournalLine {
     @Column(name = "fx_rate", updatable = false, precision = 19, scale = 8)
     private BigDecimal fxRate;
 
+    /** Administrator-defined segment values of the line (TOR 3.1, 3.6): segment code to value code (V9_5). */
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "journal_line_segment", schema = "acct", joinColumns = @JoinColumn(name = "journal_line_id"))
+    @MapKeyColumn(name = "segment_code", length = 30)
+    @Column(name = "value_code", length = 30, nullable = false)
+    private java.util.Map<String, String> segments = new java.util.TreeMap<>();
+
     protected JournalLine() {
     }
 
@@ -913,8 +986,21 @@ class JournalLine {
 
     /** The same foreign amounts on a copy of this line (Dr/Cr swapped when {@code swap}). */
     JournalLine foreignFrom(JournalLine other, boolean swap) {
+        segments.putAll(other.segments); // the copy or reversal keeps the segment values too
         return other.fcCurrency == null ? this
                 : foreign(other.fcCurrency, swap ? other.fcCredit : other.fcDebit, swap ? other.fcDebit : other.fcCredit, other.fxRate);
+    }
+
+    /** Sets the segment values of a new line (never of a saved one: those are immutable once submitted). */
+    JournalLine segments(java.util.Map<String, String> values) {
+        if (values != null) {
+            segments.putAll(values);
+        }
+        return this;
+    }
+
+    java.util.Map<String, String> getSegments() {
+        return java.util.Collections.unmodifiableMap(segments);
     }
 
     String getFcCurrency() {

@@ -25,13 +25,17 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
+import { HistoryButton, manilaTime, postedText } from '../app/DocumentHistory'
 import type { AdvanceSchedule, CashAdvance, EmployeeDebtor, EmployeeLedger, Ref, Supplier, UnitNode } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, readableCode, today, useAction } from '../app/components'
 import { PrintButton } from '../app/PrintDocument'
 import { SupportingDocuments } from '../app/SupportingDocuments'
 import { ACCOUNTS, AccountField } from '../app/AccountField'
+import { useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { SignInField } from '../app/lookups'
 
 /** Status of a cash advance as people say it. */
 export function advanceLabel(a: Pick<CashAdvance, 'status' | 'daysOverdue' | 'liquidationPending'>): string {
@@ -71,21 +75,24 @@ function Advances() {
       <ErrorAlert error={list.error} />
       {can('ar:employee:manage') && <Button variant="contained" sx={{ mb: 1 }} onClick={() => setRequesting(true)}>New cash advance</Button>}
       <Table size="small" aria-label="Cash advances">
-        <TableHead><TableRow><TableCell>No.</TableCell><TableCell>Employee</TableCell><TableCell>Purpose</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Unliquidated</TableCell><TableCell>Liquidate by</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>No.</TableCell><TableCell>Employee</TableCell><TableCell>Purpose</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Unliquidated</TableCell><TableCell>Liquidate by</TableCell><TableCell>Status</TableCell><TableCell>Voucher approved on</TableCell><TableCell>Posted on</TableCell><TableCell /></TableRow></TableHead>
         <TableBody>
           {(list.data ?? []).map((a) => (
             <TableRow key={a.id}>
               <TableCell sx={{ fontFamily: 'monospace' }}>{a.caNo}</TableCell><TableCell>{a.employeeNo} · {a.employeeName}</TableCell><TableCell>{a.purpose}</TableCell>
               <TableCell align="right">{peso(a.amount)}</TableCell><TableCell align="right">{peso(a.unliquidated)}</TableCell><TableCell>{formatDate(a.liquidationDue)}</TableCell>
               <TableCell><Chip size="small" color={a.status === 'LIQUIDATED' ? 'success' : a.daysOverdue > 0 ? 'error' : a.status === 'CANCELLED' ? 'default' : 'warning'} label={advanceLabel(a)} /></TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{a.approvedAt ? `${manilaTime(a.approvedAt)}${a.dvNo ? ` · ${a.dvNo}` : ''}` : ''}</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{postedText(a.journalNo, a.postedAt)}</TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                <HistoryButton types={['AR_CASH_ADVANCE', 'AR_LIQUIDATION']} refs={[a.id, a.caNo]} title={`Cash advance ${a.caNo}`} />
                 {a.status === 'UNPAID' && <Button size="small" component={Link} to={`/payables?id=${a.dvId}`}>Voucher</Button>}
                 {a.status === 'OUTSTANDING' && !a.liquidationPending && can('ar:employee:manage') && <Button size="small" onClick={() => setLiquidating(a)}>Liquidate…</Button>}
                 {(a.status === 'LIQUIDATED' || a.liquidationPending || a.liquidated > 0) && <Button size="small" onClick={() => setDocuments(a)}>Liquidation documents</Button>}
               </TableCell>
             </TableRow>
           ))}
-          {list.data?.length === 0 && <TableRow><TableCell colSpan={8}>No cash advances.</TableCell></TableRow>}
+          {list.data?.length === 0 && <TableRow><TableCell colSpan={10}>No cash advances.</TableCell></TableRow>}
         </TableBody>
       </Table>
       {requesting && <AdvanceDialog onClose={() => setRequesting(false)} />}
@@ -107,13 +114,13 @@ function AdvanceDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Employee" value={f.employeeId} onChange={set('employeeId')} required>
+          <PickField label="Employee" value={f.employeeId} onChange={set('employeeId')} required>
             {(employees.data ?? []).filter((e) => e.status === 'ACTIVE').map((e) => <MenuItem key={e.id} value={e.id} disabled={!e.payeeCode}>
               {e.employeeNo} · {e.name}{!e.payeeCode && ' (no payee record)'}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={f.fundCode} onChange={set('fundCode')} required>
+          </PickField>
+          <PickField label="Fund" value={f.fundCode} onChange={set('fundCode')} required>
             {(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="Purpose" value={f.purpose} onChange={set('purpose')} required multiline />
           <Stack direction="row" sx={{ gap: 2 }}>
             <TextField label="Amount" value={f.amount} onChange={set('amount')} required sx={{ flex: 1 }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
@@ -184,6 +191,7 @@ function LiquidationDialog({ advance, onClose }: { advance: CashAdvance; onClose
 
 function Employees() {
   const { can } = useSession()
+  const officeName = useOfficeNames()
   const list = useQuery({ queryKey: ['ar-employees'], queryFn: () => api<EmployeeDebtor[]>('/api/v1/ar/employees') })
   const [editing, setEditing] = useState<EmployeeDebtor | 'new' | null>(null)
   const [ledger, setLedger] = useState<EmployeeDebtor | null>(null)
@@ -198,7 +206,8 @@ function Employees() {
         <TableBody>
           {(list.data ?? []).map((e) => (
             <TableRow key={e.id}>
-              <TableCell>{e.employeeNo} · {e.name}</TableCell><TableCell>{e.orgUnitCode}</TableCell><TableCell>{e.position}</TableCell><TableCell>{e.payeeCode ?? '—'}</TableCell>
+              <TableCell>{e.employeeNo} · {e.name}</TableCell><TableCell>{officeName(e.orgUnitCode)}</TableCell>
+              <TableCell>{e.position}{e.employmentType && e.employmentType !== 'PLANTILLA' ? ` (${EMPLOYMENT[e.employmentType] ?? ''})` : ''}</TableCell><TableCell>{e.payeeCode ?? '—'}</TableCell>
               <TableCell align="right">{peso(e.unliquidated)}</TableCell><TableCell>{readableCode(e.status)}</TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                 <Button size="small" onClick={() => setLedger(e)}>Ledger</Button>
@@ -299,14 +308,18 @@ function LiquidationDocumentsDialog({ advance, onClose }: { advance: CashAdvance
   )
 }
 
+/** How an employee is engaged (the employee master's employment type). */
+export const EMPLOYMENT: Record<string, string> = { PLANTILLA: 'Plantilla', CONTRACT_OF_SERVICE: 'Contract of service', JOB_ORDER: 'Job order' }
+
 function EmployeeDialog({ employee, onClose }: { employee: EmployeeDebtor | null; onClose: () => void }) {
   const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
   const suppliers = useQuery({ queryKey: ['suppliers', '', 'ACTIVE'], queryFn: () => api<Supplier[]>('/api/v1/suppliers?q=&status=ACTIVE') })
   const unitId = (units.data ?? []).find((u) => u.code === employee?.orgUnitCode)?.id ?? ''
   const payeeId = (suppliers.data ?? []).find((s) => s.code === employee?.payeeCode)?.id ?? ''
-  const [f, setF] = useState<{ employeeNo: string; name: string; orgUnitId: string | null; position: string; email: string; payeeSupplierId: string | null; active: boolean }>({
+  const [f, setF] = useState<{ employeeNo: string; name: string; orgUnitId: string | null; position: string; email: string; payeeSupplierId: string | null; active: boolean;
+    employmentType: string }>({
     employeeNo: employee?.employeeNo ?? '', name: employee?.name ?? '', orgUnitId: null, position: employee?.position ?? '', email: employee?.email ?? '',
-    payeeSupplierId: null, active: employee ? employee.status === 'ACTIVE' : true })
+    payeeSupplierId: null, active: employee ? employee.status === 'ACTIVE' : true, employmentType: employee?.employmentType ?? 'PLANTILLA' })
   // the FAS sign-in this employee uses, so they can see their own records (TOR 22.3.3); looked up by exact sign-in name only
   const [signIn, setSignIn] = useState<{ userId: string | null; displayName: string | null }>({ userId: employee?.userId ?? null, displayName: employee?.userName ?? null })
   const [upn, setUpn] = useState('')
@@ -330,15 +343,19 @@ function EmployeeDialog({ employee, onClose }: { employee: EmployeeDebtor | null
         <Stack sx={{ gap: 2, mt: 1 }}>
           <TextField label="Employee number" value={f.employeeNo} disabled={!!employee} onChange={(e) => setF({ ...f, employeeNo: e.target.value })} required />
           <TextField label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
-          <TextField select label="Office" value={f.orgUnitId ?? unitId} onChange={(e) => setF({ ...f, orgUnitId: e.target.value })} required>
+          <PickField label="Office" value={f.orgUnitId ?? unitId} onChange={(e) => setF({ ...f, orgUnitId: e.target.value })} required>
             {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField label="Position" value={f.position} onChange={(e) => setF({ ...f, position: e.target.value })} />
+          <PickField label="Employment" value={f.employmentType} onChange={(e) => setF({ ...f, employmentType: e.target.value })}
+            helperText="Contract-of-service and job-order workers sign a letter of undertaking for the property issued to them">
+            {Object.entries(EMPLOYMENT).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+          </PickField>
           <TextField label="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-          <TextField select label="Payee record (supplier master)" value={f.payeeSupplierId ?? payeeId} onChange={(e) => setF({ ...f, payeeSupplierId: e.target.value })}>
+          <PickField label="Payee record (supplier master)" value={f.payeeSupplierId ?? payeeId} onChange={(e) => setF({ ...f, payeeSupplierId: e.target.value })}>
             <MenuItem value="">None</MenuItem>
             {(suppliers.data ?? []).map((s) => <MenuItem key={s.id} value={s.id}>{s.code} {s.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <ErrorAlert error={lookupError} />
           {signIn.userId ? (
             <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
@@ -347,7 +364,7 @@ function EmployeeDialog({ employee, onClose }: { employee: EmployeeDebtor | null
             </Stack>
           ) : (
             <Stack direction="row" sx={{ gap: 1 }}>
-              <TextField size="small" label="FAS sign-in (e.g. juan.delacruz@pcso.gov.ph)" value={upn} onChange={(e) => setUpn(e.target.value)} sx={{ flex: 1 }}
+              <SignInField size="small" label="FAS sign-in" value={upn} onChange={(e) => setUpn(e.target.value)} sx={{ flex: 1 }}
                 helperText="Lets the employee see their own property accountability" />
               <Button onClick={findSignIn} disabled={!upn.trim()}>Find</Button>
             </Stack>
@@ -389,6 +406,7 @@ function EmployeeLedgerDialog({ employee, onClose }: { employee: EmployeeDebtor;
 }
 
 function Schedule() {
+  const officeName = useOfficeNames()
   const [asOf, setAsOf] = useState(today())
   const s = useQuery({ queryKey: ['advance-schedule', asOf], queryFn: () => api<AdvanceSchedule>(`/api/v1/ar/cash-advances/schedule?asOf=${asOf}`) })
   return (
@@ -406,7 +424,7 @@ function Schedule() {
             <TableBody>
               {s.data.rows.map((r) => (
                 <TableRow key={r.caNo}>
-                  <TableCell>{r.employeeNo} · {r.employeeName}</TableCell><TableCell>{r.orgUnitCode}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{r.caNo}</TableCell>
+                  <TableCell>{r.employeeNo} · {r.employeeName}</TableCell><TableCell>{officeName(r.orgUnitCode)}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{r.caNo}</TableCell>
                   <TableCell>{formatDate(r.caDate)}</TableCell><TableCell>{formatDate(r.liquidationDue)}</TableCell><TableCell align="right">{peso(r.amount)}</TableCell>
                   <TableCell align="right">{peso(r.liquidated)}</TableCell><TableCell align="right">{peso(r.refunded)}</TableCell><TableCell align="right">{peso(r.unliquidated)}</TableCell>
                   <TableCell align="right">{r.daysOverdue || ''}</TableCell>
@@ -439,6 +457,7 @@ interface OverdueStatement {
  * printable to hand to the employee or their office.
  */
 function OverdueStatements() {
+  const officeName = useOfficeNames()
   const [asOf, setAsOf] = useState(today())
   const [office, setOffice] = useState('')
   const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
@@ -448,19 +467,22 @@ function OverdueStatements() {
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center', displayPrint: 'none' }}>
         <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField select label="Office" value={office} onChange={(e) => setOffice(e.target.value)} sx={{ minWidth: 220 }}>
+        <PickField label="Office" value={office} onChange={(e) => setOffice(e.target.value)} sx={{ minWidth: 220 }}>
           <MenuItem value="">All offices</MenuItem>
           {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.code}>{u.code} {u.name}</MenuItem>)}
-        </TextField>
-        <Button onClick={() => window.print()} disabled={!s.data?.length}>Print</Button>
+        </PickField>
+        {!!s.data?.length && <PrintButton type="EMPLOYEE_ADVANCE_STATEMENT" docRef={`batch@${asOf}`} params={office ? { office } : {}} label={`Print all (${s.data.length})`} title="Statements of overdue cash advances" />}
       </Stack>
       <ErrorAlert error={s.error ?? units.error} />
       {s.data?.length === 0 && <Alert severity="success">No employee has an overdue cash advance as of {formatDate(asOf)}.</Alert>}
       {(s.data ?? []).map((st) => (
         <Stack key={st.employeeNo} sx={{ mb: 4, breakInside: 'avoid', pageBreakAfter: 'always' }} aria-label={`Statement of ${st.employeeName}`}>
-          <Typography variant="subtitle1">Statement of overdue cash advances as of {formatDate(asOf)}</Typography>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 2 }}>
+            <Typography variant="subtitle1">Statement of overdue cash advances as of {formatDate(asOf)}</Typography>
+            <PrintButton size="small" type="EMPLOYEE_ADVANCE_STATEMENT" docRef={`${st.employeeNo}@${asOf}`} label="Print" title={`Overdue cash advances of ${st.employeeName}`} />
+          </Stack>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            {st.employeeNo} · {st.employeeName}{st.position ? `, ${st.position}` : ''} · office {st.orgUnitCode}
+            {st.employeeNo} · {st.employeeName}{st.position ? `, ${st.position}` : ''} · {officeName(st.orgUnitCode)}
           </Typography>
           <Table size="small" aria-label={`Overdue cash advances of ${st.employeeName}`}>
             <TableHead><TableRow><TableCell>No.</TableCell><TableCell>Granted</TableCell><TableCell>Liquidate by</TableCell><TableCell align="right">Amount</TableCell><TableCell align="right">Liquidated</TableCell><TableCell align="right">Refunded</TableCell><TableCell align="right">Unliquidated</TableCell><TableCell align="right">Days overdue</TableCell></TableRow></TableHead>

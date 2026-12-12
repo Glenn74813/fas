@@ -6,9 +6,11 @@ import type { BankAccount } from '../api/types'
 import { ErrorAlert, formatDate, readableCode, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { CLASSIFICATION_LABEL } from './PfrsMeasurementTabs'
 
 interface Investment { id: string; kind: string; issuer: string; reference: string; bankAccount: string; fundCode: string; faceValue: number; cost: number; annualRate: number
-  placedOn: string; maturesOn: string; status: string; accruedTo: string | null; accruedInterest: number; proceeds: number | null; maturedOn: string | null; mine: boolean
+  placedOn: string; maturesOn: string; status: string; classification?: string; carryingAmount?: number; accruedTo: string | null; accruedInterest: number; proceeds: number | null; maturedOn: string | null; mine: boolean
   decisionReason: string | null }
 
 const KINDS: Record<string, string> = { TIME_DEPOSIT: 'Time deposit', TREASURY_BILL: 'Treasury bill', TREASURY_BOND: 'Treasury bond', OTHER: 'Other' }
@@ -26,10 +28,10 @@ export function Investments() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2, alignItems: 'center' }}>
-        <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+        <PickField size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">Any</MenuItem>
           {['PENDING', 'ACTIVE', 'MATURED', 'REJECTED', 'CANCELLED'].map((s) => <MenuItem key={s} value={s}>{readableCode(s)}</MenuItem>)}
-        </TextField>
+        </PickField>
         {can('cash:transfer:request') && <Button variant="contained" onClick={() => setPlacing(true)}>Record a placement</Button>}
       </Stack>
       <ErrorAlert error={list.error} />
@@ -39,7 +41,7 @@ export function Investments() {
         <TableBody>
           {(list.data ?? []).map((i) => (
             <TableRow key={i.id}>
-              <TableCell>{KINDS[i.kind] ?? i.kind} {i.reference}<div style={{ fontSize: 12 }}>{i.issuer}</div></TableCell>
+              <TableCell>{KINDS[i.kind] ?? i.kind} {i.reference}<div style={{ fontSize: 12 }}>{i.issuer}{i.classification ? ` · ${CLASSIFICATION_LABEL[i.classification] ?? i.classification}` : ''}</div></TableCell>
               <TableCell>{i.bankAccount}</TableCell><TableCell align="right">{peso(i.cost)}</TableCell><TableCell align="right">{i.annualRate}%</TableCell>
               <TableCell>{formatDate(i.placedOn)}</TableCell><TableCell>{formatDate(i.maturesOn)}</TableCell>
               <TableCell align="right">{peso(i.accruedInterest)}{i.accruedTo ? <div style={{ fontSize: 12 }}>to {formatDate(i.accruedTo)}</div> : null}</TableCell>
@@ -58,7 +60,7 @@ export function Investments() {
 
 function PlaceDialog({ onClose }: { onClose: () => void }) {
   const banks = useQuery({ queryKey: ['bank-accounts'], queryFn: () => api<BankAccount[]>('/api/v1/cash/bank-accounts') })
-  const [f, setF] = useState({ kind: 'TIME_DEPOSIT', issuer: '', reference: '', bankAccountCode: '', faceValue: '', cost: '', annualRate: '', placedOn: today(), maturesOn: '' })
+  const [f, setF] = useState({ kind: 'TIME_DEPOSIT', issuer: '', reference: '', bankAccountCode: '', faceValue: '', cost: '', annualRate: '', placedOn: today(), maturesOn: '', classification: 'AMORTISED_COST', businessModel: '' })
   const save = useAction(() => api('/api/v1/cash/investments', { method: 'POST', body: { ...f, faceValue: Number(f.faceValue), cost: Number(f.cost), annualRate: Number(f.annualRate) } }),
     [['investments']])
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
@@ -68,17 +70,21 @@ function PlaceDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
-          <TextField select label="Kind" value={f.kind} onChange={set('kind')}>{Object.entries(KINDS).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}</TextField>
+          <PickField label="Kind" value={f.kind} onChange={set('kind')}>{Object.entries(KINDS).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}</PickField>
           <TextField label="Issuer (bank or Bureau of the Treasury)" value={f.issuer} onChange={set('issuer')} required />
           <TextField label="Certificate or confirmation number" value={f.reference} onChange={set('reference')} required />
-          <TextField select label="Paid from bank account" value={f.bankAccountCode} onChange={set('bankAccountCode')} required>
+          <PickField label="Paid from bank account" value={f.bankAccountCode} onChange={set('bankAccountCode')} required>
             {(banks.data ?? []).filter((b) => b.status === 'ACTIVE').map((b) => <MenuItem key={b.code} value={b.code}>{b.code} · {b.bankName}</MenuItem>)}
-          </TextField>
+          </PickField>
           <Stack direction="row" sx={{ gap: 2 }}>
             <TextField label="Face value" value={f.faceValue} onChange={set('faceValue')} required />
             <TextField label="Cost (paid)" value={f.cost} onChange={set('cost')} required />
-            <TextField label="Rate, % a year" value={f.annualRate} onChange={set('annualRate')} required />
+            <TextField label="Nominal rate, % a year (0 for a discounted bill)" value={f.annualRate} onChange={set('annualRate')} required />
           </Stack>
+          <PickField label="Measured at (PFRS 9)" value={f.classification} onChange={set('classification')}>
+            {Object.entries(CLASSIFICATION_LABEL).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+          </PickField>
+          {f.classification === 'FVOCI' && <TextField label="Business model: held to collect and to sell" value={f.businessModel} onChange={set('businessModel')} required multiline />}
           <Stack direction="row" sx={{ gap: 2 }}>
             <TextField type="date" label="Placed on" value={f.placedOn} onChange={set('placedOn')} slotProps={{ inputLabel: { shrink: true } }} />
             <TextField type="date" label="Matures on" value={f.maturesOn} onChange={set('maturesOn')} slotProps={{ inputLabel: { shrink: true } }} required />

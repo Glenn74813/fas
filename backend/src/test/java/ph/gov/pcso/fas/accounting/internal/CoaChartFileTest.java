@@ -35,7 +35,7 @@ class CoaChartFileTest {
     @Test
     void everyRowFitsTheImportAndItsParentComesFirst() throws IOException {
         var rows = rows(DOCS);
-        var header = new AccountImport(null).columns().stream().map(ImportType.Column::name).toList();
+        var header = new AccountImport(null, null).columns().stream().map(ImportType.Column::name).toList();
         assertThat(rows.getFirst().getParser().getHeaderNames()).containsExactlyElementsOf(header);
         Map<String, String> seen = new HashMap<>();
         var types = Map.of('1', "ASSET", '2', "LIABILITY", '3', "EQUITY", '4', "INCOME", '5', "EXPENSE");

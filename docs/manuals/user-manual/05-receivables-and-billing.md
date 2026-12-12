@@ -202,7 +202,9 @@ advances**, **Employees**, **Schedule** and **Overdue statements**.
 Employees are kept here until PCSO's HRIS employee master is connected. To receive a cash advance, an employee needs
 a payee record in the supplier master (see **Suppliers**, chapter 4).
 1. Choose **New employee**, or **Edit** on the employee's row.
-2. Fill in **Employee number**, **Name** and **Office** (required), and **Position** and **Email** if known.
+2. Fill in **Employee number**, **Name** and **Office** (required), and **Position** and **Email** if known. Choose
+   the **Employment**: **Plantilla**, **Contract of service** or **Job order**. Contract-of-service and job-order
+   workers sign a letter of undertaking for the property issued to them (chapter 6).
 3. Choose the **Payee record (supplier master)**.
 4. You can also link the employee to a sign-in: type their sign-in name in **FAS sign-in** and choose **Find**. The
    employee can then see their own property accountability. Choose **Unlink** to remove the link.
@@ -404,15 +406,16 @@ A bill must come to more than zero.
 1. Open the bill from the **Bills** tab. Use **Status** to filter the list.
 2. Choose **Finalize**. The bill gets its number and is posted. Unless PCSO set BIR reporting to hold, the bill also
    goes to the BIR EIS queue. Its status becomes **finalized**.
-3. Choose **Mark sent** to record that the bill was sent to the customer. In the **Mark sent** dialog, leave **Sent
-   to (e-mail address, optional)** empty to use the customer's e-mail address on file, or type the address the bill
-   went to if the customer has none on file or it went elsewhere. Choose **Mark sent**. The status becomes **sent**,
-   and the bill shows "Sent to … on …".
+3. Choose **Send to customer**. The system e-mails the customer a private link to the bill. The link opens without
+   an account, can be printed, and gives the bill's data in the BIR's format. In the dialog, leave **E-mail address
+   (optional)** empty to use the customer's address on file, or type another. Choose **Send**. The status becomes
+   **sent**, and the bill's **Online copy** box shows where the e-mail went, when, and how often the customer has
+   opened it.
 4. Choose **Print** to print it with the approved template's logo, header and footer, and a barcode of its number if
    the template includes one.
 
-> **Note:** Only the person who prepared a draft can edit its narrative and finalize it. **Mark sent** needs an e-mail
-> address: either the one on the customer record or the one you type in the dialog.
+> **Note:** Only the person who prepared a draft can edit its narrative and finalize it. **Send to customer** needs an
+> e-mail address: either the one on the customer record or the one you type in the dialog.
 
 ### Correct or cancel a bill
 - **Cancel a draft**: choose **Cancel draft**, give a reason and choose **Cancel draft**. As the dialog explains, the
@@ -476,7 +479,17 @@ and **Status** (**issued** or **voided**). Choose a row to see the document, the
 invoice prints in its approved template with what the BIR requires: PCSO's registered name, address and TIN, the
 buyer's name, address and TIN, the items, the VATable, VAT-exempt and zero-rated sales and the VAT, and at the bottom
 the Acknowledgment Certificate number and date, the series range and "This invoice shall be valid for five (5) years
-from the date of Acknowledgment Certificate". A second print is marked as a reprint.
+from the date of Acknowledgment Certificate". A second print is marked as a reprint. As an electronic invoice
+(RMC 98-2026), it also carries the Permit to Issue number and a QR code that opens its online copy.
+
+Each e-invoice and e-receipt is e-mailed to the customer as soon as it is issued, if the customer record has an e-mail
+address. The document's **Online copy** box shows:
+- the link (**open**);
+- whether the e-mail went out, to whom and when;
+- how often the customer has opened it.
+
+Choose **Send** or **Send again** to e-mail the link, to the address on file or another one. A voided document's online
+copy says that it was cancelled.
 
 ### Credit and debit notes tab
 A credit or debit note adjusts a finalized bill (RMC 5-2021 Annex B item 12).
@@ -538,13 +551,17 @@ The system raises the bills that are due several times a day. To raise them at o
    Finalize it as usual.
 
 ### BIR EIS queue tab
-This tab lists the bills, e-invoices and e-receipts sent or waiting to be sent to BIR EIS. You can filter it by
-**Status** (**queued**, **held**, **sent**, **accepted**, **rejected**, **failed**). Each row shows the attempts, the
-next attempt, and BIR's acknowledgement or the error. Choose **Payload** to see what is sent. A Billing Supervisor can
-choose **Release** on a **held** or **failed** document to send it again.
+This tab lists the bills, e-invoices, e-receipts and cashier receipts sent or waiting to be sent to BIR EIS. You can
+filter it by **Status** (**queued**, **held**, **sent, awaiting the BIR**, **accepted**, **rejected**, **failed**). Each
+row shows the document's **EIS unique ID** (one per VATable, zero-rated or VAT-exempt part), the attempts, the next
+attempt, and BIR's acknowledgement or the error. Choose **BIR format** to see the document as the BIR receives it, with
+its submit ID once transmitted. A Billing Supervisor can choose **Release** on a **held** or **failed** document to send
+it again.
 
-> **Note:** BIR's EIS formats, address and credentials are still pending from BIR. Until the administrator configures
-> the connection, documents are held here with the reason, and **Release** is refused.
+> **Note:** The connection to BIR EIS uses PCSO's EIS certificate number, application keys and key pair, set by the
+> administrator in the server configuration. Until they are set, documents are held here with the reason, and
+> **Release** is refused. Receipts for bills already invoiced stay held as supplementary documents: the bill was the
+> invoice.
 
 ### Templates tab
 Templates carry the logo and the information COA, BIR and PCSO require. A new template is used once it is approved, and

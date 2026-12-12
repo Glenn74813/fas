@@ -33,6 +33,7 @@ Created in `V7_6__chart_pettycash_depreciation_rules.sql`.
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
 
 - unique: uq_fund_request_public (public_id)
 - check ck_fund_request_status: `([status]='CANCELLED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING')`
@@ -84,6 +85,64 @@ Created in `V1_2__organization.sql`.
 - index ix_ouv_effective (valid_from, valid_to, +org_unit_id, +parent_unit_id)
 - index ix_ouv_parent (parent_unit_id)
 
+## org.unit_dimension
+
+An assignment placing a unit in a reporting dimension (sector, department, division, area, region or branch) other than the one it takes from the structure above it, with the reason, who set it and when (TOR 1.2).
+
+Created in `V8_5__reporting_dimensions.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | Organization unit the row belongs to. |
+| `dimension` | nvarchar(30) | no | FK → `org.unit_type.code` |  |
+| `value_unit_id` | bigint | no | FK → `org.org_unit.id` |  |
+| `reason` | nvarchar(500) | no |  | Reason or authority given by the user. |
+| `set_by` | bigint | no | FK → `iam.fas_user.id` | User who set it. |
+| `set_at` | datetime2(3) | no |  | Time of set. |
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `valid_from` | date | no |  |  |
+| `valid_to` | date | yes |  |  |
+| `withdrawn` | bit | no |  | default `((0))` |
+| `ended_by` | bigint | yes | FK → `iam.fas_user.id` | User who ended it. |
+| `ended_at` | datetime2(3) | yes |  | When it was ended. |
+| `end_reason` | nvarchar(500) | yes |  |  |
+
+- check ck_udim_dates: `([valid_to] IS NULL OR [valid_to]>=[valid_from])`
+- check ck_udim_ended: `([valid_to] IS NULL AND [withdrawn]=(0) OR [ended_by] IS NOT NULL)`
+- check ck_udim_not_self: `([value_unit_id]<>[org_unit_id])`
+- index ix_udim_value (value_unit_id, dimension, +org_unit_id, +valid_from, +valid_to, +withdrawn)
+- index unique index: uq_udim_open (org_unit_id, dimension) filtered
+
+## org.unit_succession
+
+4. Succession: the unit that takes over a closing unit's records and balances (TOR 1.3, 1.6). One standing successor per unit; the balance-transfer journal prepared for it is recorded here (accounting's journal, by public ID).
+
+Created in `V8_6__dimension_history_unit_succession.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `from_unit_id` | bigint | no | FK → `org.org_unit.id` |  |
+| `to_unit_id` | bigint | no | FK → `org.org_unit.id` |  |
+| `effective_date` | date | no |  | the successor answers for the unit from this date (the day after its last) |
+| `reason` | nvarchar(500) | no |  | e.g. the board resolution or office order |
+| `named_by` | bigint | no | FK → `iam.fas_user.id` | User who named it. |
+| `named_at` | datetime2(3) | no |  | When it was named. |
+| `transfer_journal_id` | uniqueidentifier | yes |  | the balance-transfer journal (draft until approved) |
+| `transfer_journal_no` | nvarchar(60) | yes |  |  |
+| `transfer_prepared_by` | bigint | yes | FK → `iam.fas_user.id` | User who transfer prepared it. |
+| `transfer_prepared_at` | datetime2(3) | yes |  | When it was transfer prepared. |
+| `withdrawn_by` | bigint | yes | FK → `iam.fas_user.id` | User who withdrawn it. |
+| `withdrawn_at` | datetime2(3) | yes |  | Time of withdrawn. |
+| `withdraw_reason` | nvarchar(500) | yes |  |  |
+
+- unique: uq_usucc_public (public_id)
+- check ck_usucc_not_self: `([to_unit_id]<>[from_unit_id])`
+- check ck_usucc_withdrawn: `([withdrawn_at] IS NULL AND [withdrawn_by] IS NULL OR [withdrawn_at] IS NOT NULL AND [withdrawn_by] IS NOT NULL AND [withdraw_reason] IS NOT NULL)`
+- index ix_usucc_to (to_unit_id)
+- index unique index: uq_usucc_standing (from_unit_id) filtered
+
 ## org.unit_type
 
 A kind of organization unit (for example BRANCH, DEPARTMENT).
@@ -107,4 +166,37 @@ Created in `V6_4__adhoc_reports.sql`.
 | `id` | bigint | no |  |  |
 | `code` | nvarchar(30) | no |  |  |
 | `name` | nvarchar(200) | yes |  |  |
+| `sector_name` | nvarchar(200) | yes |  |  |
+| `department_name` | nvarchar(200) | yes |  |  |
+| `division_name` | nvarchar(200) | yes |  |  |
+| `area_name` | nvarchar(200) | yes |  |  |
+| `region_name` | nvarchar(200) | yes |  |  |
+| `branch_name` | nvarchar(200) | yes |  |  |
+
+## org.v_unit_current (view)
+
+Each unit as it now stands: its latest version's name, type and parent.
+
+Created in `V8_5__reporting_dimensions.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no |  |  |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `code` | nvarchar(30) | no |  |  |
+| `name` | nvarchar(200) | no |  |  |
+| `unit_type` | nvarchar(30) | no |  |  |
+| `parent_unit_id` | bigint | yes |  |  |
+
+## org.v_unit_dimension (view)
+
+One row per unit and dimension: the unit the dimension resolves to. Walking up from the unit, the nearest level that has an assignment for the dimension or is itself of that type wins; at the same level an assignment wins.
+
+Created in `V8_5__reporting_dimensions.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `unit_id` | bigint | yes |  |  |
+| `dimension` | nvarchar(30) | no |  |  |
+| `value_unit_id` | bigint | no |  |  |
 

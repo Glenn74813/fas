@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,8 +35,26 @@ class ReceivableService implements ReceivablesApi {
     private final AccessGuard access;
     private final BusinessClock clock;
 
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
+
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    /** Increment 160: write-offs under the write-off policy and their recoveries, shown on the agent's ledger. */
+    private ObjectProvider<WriteOffRequestRepository> policyWriteOffs;
+    private ObjectProvider<WriteOffRecoveryRepository> policyRecoveries;
+
+    @Autowired
+    void setPolicyWriteOffs(ObjectProvider<WriteOffRequestRepository> requests,
+            ObjectProvider<WriteOffRecoveryRepository> recoveries) {
+        this.policyWriteOffs = requests;
+        this.policyRecoveries = recoveries;
+    }
+
     ReceivableService(ReceivableRepository receivables, RemittanceRepository remittances, WriteOffRepository writeOffs, AgentRepository agents,
-            OrgDirectory org, AccessGuard access, BusinessClock clock) {
+            OrgDirectory org, AccessGuard access, BusinessClock clock, ph.gov.pcso.fas.organization.ReportingDimensions dimensions,
+            ph.gov.pcso.fas.systemconfiguration.DataValidation validation) {
+        this.validation = validation;
+        this.dimensions = dimensions;
         this.receivables = receivables;
         this.remittances = remittances;
         this.writeOffs = writeOffs;
@@ -51,6 +71,12 @@ class ReceivableService implements ReceivablesApi {
             throw new Errors.Conflict("RECEIVABLE_EXISTS", "Receivables for " + sourceType + " " + sourceRef + " were already recognized");
         }
         var agent = agents.findById(agentId).orElseThrow(() -> new Errors.NotFound("Agent"));
+        // TOR 1.11, 1.12: the user-defined rules for receivables
+        validation.enforce(ArValidationTargets.RECEIVABLE, businessDate, new ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("agencyCode", agent.getAgencyCode(),
+                "agencyName", agent.getAgencyName(), "sourceType", sourceType, "sourceRef", sourceRef, "businessDate", businessDate, "gameCode", gameCode,
+                "totalAmount", shares.stream().map(ReceivablesApi.Share::amount).reduce(BigDecimal.ZERO, BigDecimal::add)),
+                shares.stream().map(s -> ph.gov.pcso.fas.systemconfiguration.DataValidation.values("fund", s.fundCode(), "category", s.category(), "amount", s.amount())).toList()),
+                "receivable of agent " + agent.getAgencyCode());
         var merged = new TreeMap<String, BigDecimal>();
         for (var s : shares) {
             if (s.amount().signum() < 0) {
@@ -135,13 +161,29 @@ class ReceivableService implements ReceivablesApi {
     /** Open receivables from sales up to {@code asOf}, as they stand now (TOR 25.1.12). */
     @Transactional(readOnly = true)
     public Balance balance(LocalDate asOf) {
+        return balance(asOf, null);
+    }
+
+    /** As above, for the agents of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Balance balance(LocalDate asOf, UUID dimensionUnitId) {
+        return balance(asOf, dimensionUnitId, null);
+    }
+
+    /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
+    @Transactional(readOnly = true)
+    public Balance balance(LocalDate asOf, UUID dimensionUnitId, String dimensionAsOf) {
         access.require(AgentService.READ);
         var d = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, d);
         var grouped = new TreeMap<String, BalanceRow>();
         var places = new HashMap<Long, OrgDirectory.AreaRegionBranch>();
         var agentCache = new HashMap<Long, Agent>();
         for (var r : receivables.openAsOf(d)) {
             var a = agentCache.computeIfAbsent(r.getAgentId(), id -> agents.findById(id).orElseThrow());
+            if (!by.includes(a.getBranchUnitId())) {
+                continue;
+            }
             var p = places.computeIfAbsent(a.getBranchUnitId(), id -> org.areaRegionBranch(id, d));
             var key = a.getAgencyCode() + "|" + r.getGameCode() + "|" + r.getFundCode() + "|" + r.getCategory();
             var prev = grouped.get(key);
@@ -163,8 +205,20 @@ class ReceivableService implements ReceivablesApi {
     /** Aging of open receivables by days since the sales date; bucket limits are parameters (e.g. 30, 60, 90). */
     @Transactional(readOnly = true)
     public Aging aging(LocalDate asOf, List<Integer> limits) {
+        return aging(asOf, limits, null);
+    }
+
+    /** As above, for the agents of the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public Aging aging(LocalDate asOf, List<Integer> limits, UUID dimensionUnitId) {
+        return aging(asOf, limits, dimensionUnitId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Aging aging(LocalDate asOf, List<Integer> limits, UUID dimensionUnitId, String dimensionAsOf) {
         access.require(AgentService.READ);
         var d = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, d);
         var lim = limits == null || limits.isEmpty() ? List.<Integer>of() : limits.stream().sorted().distinct().toList();
         if (lim.isEmpty() || lim.get(0) <= 0) {
             throw new Errors.RuleViolation("INVALID_BUCKETS", "Give the aging bucket limits in days, e.g. 30,60,90");
@@ -180,6 +234,9 @@ class ReceivableService implements ReceivablesApi {
         var names = new HashMap<String, Agent>();
         for (var r : receivables.openAsOf(d)) {
             var a = agents.findById(r.getAgentId()).orElseThrow();
+            if (!by.includes(a.getBranchUnitId())) {
+                continue;
+            }
             names.putIfAbsent(a.getAgencyCode(), a);
             var b = byAgent.computeIfAbsent(a.getAgencyCode(), k -> zeros(labels.size()));
             var days = ChronoUnit.DAYS.between(r.getBusinessDate(), d);
@@ -247,6 +304,23 @@ class ReceivableService implements ReceivablesApi {
                 if (!date.isAfter(t)) {
                     all.add(new LedgerEntry(date, "WRITE_OFF", w.getPublicId().toString(), "Write-off: " + w.getReason(), BigDecimal.ZERO,
                             w.getAmount(), null));
+                }
+            }
+        }
+        var policyRequests = policyWriteOffs == null ? null : policyWriteOffs.getIfAvailable();
+        if (policyRequests != null) {
+            for (var w : policyRequests.findByAgentIdAndStatus(a.getId(), "POSTED")) {
+                if (!w.getPostedOn().isAfter(t)) {
+                    all.add(new LedgerEntry(w.getPostedOn(), "WRITE_OFF", w.getRequestNo(), "Write-off " + w.getRequestNo() + " ("
+                            + WriteOffPolicy.groundName(w.getGround()) + ")", BigDecimal.ZERO, w.getAmount(), null));
+                }
+                for (var c : policyRecoveries.getObject().findByRequestIdOrderByRequestedAtAsc(w.getId())) {
+                    if ("POSTED".equals(c.getStatus()) && !c.getRecoveredOn().isAfter(t)) {
+                        all.add(new LedgerEntry(c.getRecoveredOn(), "RECOVERY", c.getReceiptRef(), "Written-off account reinstated (" + w.getRequestNo() + ")",
+                                c.getAmount(), BigDecimal.ZERO, null));
+                        all.add(new LedgerEntry(c.getRecoveredOn(), "RECOVERY", c.getReceiptRef(), "Recovery collected (" + w.getRequestNo() + ")",
+                                BigDecimal.ZERO, c.getAmount(), null));
+                    }
                 }
             }
         }

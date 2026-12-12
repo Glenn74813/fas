@@ -1,0 +1,48 @@
+<!-- Sample template: the certificate of disposal of records (RA 9470; NAP General Records Disposition Schedule, General
+     Circular No. 5, s. 2023), printed once for each copy: the National Archives, COA's auditor and the records officer.
+     PCSO approves its own form under Document templates. -->
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 8.5pt; color: #000; }
+  .f .copy { text-align: right; font-size: 7pt; }
+  .f h1 { font-size: 11pt; text-align: center; margin: 0; }
+  .f .sub { text-align: center; margin: 0 0 8pt; font-weight: bold; }
+  .f table { width: 100%; border-collapse: collapse; }
+  .f th, .f td { border: 0.75pt solid #000; padding: 2pt 3pt; vertical-align: top; }
+  .f th { background: #f2f2f2; }
+  .f .facts td { border: none; padding: 1pt 3pt; }
+  .f .sig td { border: none; text-align: center; padding-top: 30pt; width: 25%; }
+  .f .sum { font-family: monospace; font-size: 6.5pt; word-break: break-all; }
+  .f .page { page-break-after: always; }
+</style>
+<div class="f">
+  {{#copies}}
+  <div class="page">
+    <div class="copy">{{copyLabel}} · {{copy}}</div>
+    <h1>{{taxpayerName}}<div style="text-align: center; font-size: 9px; font-weight: normal">{{taxpayerAddress}}</div>CERTIFICATE OF DISPOSAL OF RECORDS</h1>
+    <div class="sub">No. {{requestNo}}</div>
+    <p>This is to certify that the records listed below were disposed of by {{method}} on {{disposedOn}}, under the authority of the
+      National Archives of the Philippines No. {{napAuthorityNo}} dated {{napAuthorityDate}}, their retention period under the General
+      Records Disposition Schedule having run, the records having been post-audited and finally settled, and none being under a legal hold.
+      Each record's SHA-256 checksum, taken when it was archived, is kept as its tombstone.</p>
+    <table class="facts">
+      <tr><td>Records series</td><td>{{seriesTitle}} ({{familyName}})</td></tr>
+      <tr><td>GRDS item</td><td>{{grdsItem}}</td></tr>
+      <tr><td>Retention</td><td>{{retention}}</td></tr>
+      <tr><td>Legal basis</td><td>{{legalBasis}}</td></tr>
+      <tr><td>Records disposed of</td><td>{{records}} · total amount {{totalAmount}}</td></tr>
+      <tr><td>Reason</td><td>{{reason}}</td></tr>
+    </table>
+    <table>
+      <tr><th>No.</th><th>Record</th><th>Date</th><th>Party</th><th>Amount</th><th>SHA-256 checksum</th></tr>
+      {{#rows}}<tr><td>{{no}}</td><td>{{number}}</td><td>{{date}}</td><td>{{party}}</td><td style="text-align: right">{{amount}}</td><td class="sum">{{checksum}}</td></tr>{{/rows}}
+    </table>
+    <table class="sig"><tr>
+      <td>______________________________<br>{{requestedBy}}<br>Records Officer · {{requestedOn}}</td>
+      <td>______________________________<br>{{decidedBy}}<br>Approved · {{decidedOn}}</td>
+      <td>______________________________<br>Witness, National Archives of the Philippines</td>
+      <td>______________________________<br>Witness, Commission on Audit</td>
+    </tr></table>
+    <p style="font-size: 7pt">Printed by {{printedBy}}, {{printedAt}}.</p>
+  </div>
+  {{/copies}}
+</div>

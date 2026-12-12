@@ -35,18 +35,35 @@ class FxController {
 
     @PostMapping("/currencies")
     @ResponseStatus(HttpStatus.CREATED)
-    public ExchangeRateService.Currency addCurrency(@RequestBody ExchangeRateService.CurrencyInput body) {
+    public ExchangeRateService.CurrencyChange addCurrency(@RequestBody ExchangeRateService.CurrencyInput body) {
         return rates.addCurrency(body);
     }
 
+    /** Requests the activation; it takes effect once someone else approves (TOR 2.1.14). */
     @PostMapping("/currencies/{code}/activate")
-    public ExchangeRateService.Currency activate(@PathVariable String code) {
-        return rates.setActive(code, true);
+    @ResponseStatus(HttpStatus.CREATED)
+    public ExchangeRateService.CurrencyChange activate(@PathVariable String code,
+            @RequestBody(required = false) ExchangeRateService.ChangeReason body) {
+        return rates.setActive(code, true, body == null ? null : body.reason());
     }
 
+    /** Requests the deactivation; it takes effect once someone else approves (TOR 2.1.14). */
     @PostMapping("/currencies/{code}/deactivate")
-    public ExchangeRateService.Currency deactivate(@PathVariable String code) {
-        return rates.setActive(code, false);
+    @ResponseStatus(HttpStatus.CREATED)
+    public ExchangeRateService.CurrencyChange deactivate(@PathVariable String code,
+            @RequestBody(required = false) ExchangeRateService.ChangeReason body) {
+        return rates.setActive(code, false, body == null ? null : body.reason());
+    }
+
+    @GetMapping("/currency-changes")
+    public List<ExchangeRateService.CurrencyChange> currencyChanges() {
+        return rates.currencyChanges();
+    }
+
+    /** The approved foreign-exchange settings in force on a date (sources, rate types, tolerance, auto-reversal). */
+    @GetMapping("/settings")
+    public ExchangeRateService.SettingsView settings(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return rates.settings(date);
     }
 
     @GetMapping("/rates")
@@ -80,10 +97,22 @@ class FxController {
         return revaluation.balances(asOf, fund);
     }
 
+    /** What a revaluation as of the date would post (nothing is saved). */
+    @PostMapping("/revaluations/preview")
+    public FxRevaluationService.Preview previewRevaluation(@RequestBody FxRevaluationService.RevaluationInput body) {
+        return revaluation.preview(body);
+    }
+
+    /** Prepares the revaluation for someone else's approval; it posts on approval (TOR 2.1.14, 2.1.16). */
     @PostMapping("/revaluations")
     @ResponseStatus(HttpStatus.CREATED)
-    public FxRevaluationService.Revaluation revalue(@RequestBody FxRevaluationService.RevaluationInput body) {
-        return revaluation.revalue(body);
+    public FxRevaluationService.Run revalue(@RequestBody FxRevaluationService.RevaluationInput body) {
+        return revaluation.prepare(body);
+    }
+
+    @GetMapping("/revaluations/{id}")
+    public FxRevaluationService.Run revaluation(@PathVariable UUID id) {
+        return revaluation.run(id);
     }
 
     @GetMapping("/revaluations")

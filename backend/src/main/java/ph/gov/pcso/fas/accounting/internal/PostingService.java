@@ -19,6 +19,7 @@ import ph.gov.pcso.fas.shared.context.RequestContext;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
+import ph.gov.pcso.fas.systemconfiguration.DataValidation;
 import ph.gov.pcso.fas.systemconfiguration.NumberingApi;
 
 /**
@@ -34,6 +35,43 @@ class PostingService implements PostingApi {
 
     static final String SERIES = "JEV";
 
+    /** Segment values and account-segment rules (TOR 3.6), checked with the other posting rules. */
+    private CoaSegmentService segments;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void segmentRules(CoaSegmentService segments) {
+        this.segments = segments;
+    }
+
+    /** Segment/value pairs on no list (see {@link CoaSegmentService#unlisted}). */
+    List<String> unlistedSegments(Map<String, String> values) {
+        return segments == null ? List.of() : segments.unlisted(values);
+    }
+
+    /** The journal as the user-defined validation rules see it (TOR 2.1.11, 2.1.12). */
+    private JournalRuleSubjects ruleSubjects;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void journalRuleSubjects(JournalRuleSubjects ruleSubjects) {
+        this.ruleSubjects = ruleSubjects;
+    }
+
+    /** Which series numbers the journals and the short codes it uses (CL-057). */
+    private JevNumbering jevNumbering;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void jevNumbering(JevNumbering jevNumbering) {
+        this.jevNumbering = jevNumbering;
+    }
+
+    /** Postings moved out of closed months (TOR 5.3). */
+    private PeriodCloseService closedPeriods;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void closedPeriods(PeriodCloseService closedPeriods) {
+        this.closedPeriods = closedPeriods;
+    }
+
     private final JournalRepository journals;
     private final ChartService chart;
     private final PeriodService periods;
@@ -42,9 +80,16 @@ class PostingService implements PostingApi {
     private final BusinessClock clock;
     private final AuditTrail audit;
     private final JdbcClient jdbc;
+    private final PostingExceptions exceptions;
+    private final DataValidation validation;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     PostingService(JournalRepository journals, ChartService chart, PeriodService periods, OrgDirectory org,
-            NumberingApi numbering, BusinessClock clock, AuditTrail audit, JdbcClient jdbc) {
+            NumberingApi numbering, BusinessClock clock, AuditTrail audit, JdbcClient jdbc, PostingExceptions exceptions,
+            DataValidation validation, org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
+        this.exceptions = exceptions;
+        this.validation = validation;
         this.journals = journals;
         this.chart = chart;
         this.periods = periods;
@@ -60,6 +105,22 @@ class PostingService implements PostingApi {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Posted post(PostingRequest r) {
+        try {
+            return postRequest(r);
+        } catch (DomainException e) {
+            // TOR 1.5: the refusal is rolled back with the document, so it is kept in a transaction of its own
+            exceptions.refused(r, e);
+            throw e;
+        }
+    }
+
+    private Posted postRequest(PostingRequest requested) {
+        // TOR 5.3: a document dated in a month that no longer takes it posts to the first open month, if PCSO's setting says so
+        var shift = periods.closedPeriodShift(requested.postingDate(), requested.adjustment(), requested.sourceModule());
+        var requestedDate = requested.postingDate();
+        final var r = shift.isEmpty() ? requested : new PostingRequest(requested.sourceModule(), requested.sourceType(), requested.sourceRef(),
+                requested.event(), requested.idempotencyKey(), requested.documentDate() == null ? requested.postingDate() : requested.documentDate(),
+                shift.get().date(), requested.adjustment(), requested.description(), requested.lines(), requested.sourceApproval());
         if (r.idempotencyKey() != null) {
             var existing = journals.findByIdempotencyKey(r.idempotencyKey());
             if (existing.isPresent()) {
@@ -80,6 +141,13 @@ class PostingService implements PostingApi {
         var journal = new Journal(Journal.Type.SYSTEM, r.sourceModule(), r.sourceRef(),
                 r.documentDate() == null ? r.postingDate() : r.documentDate(), r.postingDate(), r.adjustment(),
                 r.description(), RequestContext.current().actorUserId(), clock.now(), r.idempotencyKey());
+        if (isPeriodEndAdjustment(r.sourceType())) {
+            journal.markEntryKind("ADJUSTING"); // TOR 2.1.1: period-end adjustments are adjusting entries
+        }
+        if (r.sourceApproval() != null) {
+            var a = r.sourceApproval();
+            journal.sourceApproval(a.preparedBy(), a.preparedAt(), a.approvedBy(), a.approvedAt());
+        }
         var lineNo = 1;
         var problems = new ArrayList<DomainException.Violation>();
         for (var l : r.lines() == null ? List.<Line>of() : r.lines()) {
@@ -97,14 +165,28 @@ class PostingService implements PostingApi {
             if (l.foreign() != null) {
                 line.foreign(l.foreign().currency(), zero(l.foreign().debit()), zero(l.foreign().credit()), l.foreign().rate());
             }
+            line.segments(CoaSegmentService.normalize(l.segments()));
             journal.addLine(line);
         }
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("JOURNAL_INVALID", "The journal cannot be posted", problems);
         }
+        if (r.adjustment() && !isPeriodEndAdjustment(r.sourceType()) && !"accounting".equals(r.sourceModule())) {
+            // TOR 5.1: adjustment periods take adjusting, audit-adjustment and closing entries, not a module's transactions
+            throw new Errors.RuleViolation("ADJUSTMENT_PERIOD_RESTRICTED", "Only period-end adjustments (accruals, depreciation, valuations, "
+                    + "revaluations) post to an adjustment period from a module; this document posts to the month it belongs to");
+        }
+        // TOR 1.11, 1.12: the user-defined rules for journals posted from other modules
+        var offices = (r.lines() == null ? List.<Line>of() : r.lines()).stream()
+                .map(l -> l.orgUnitId() == null ? null : org.unitOn(l.orgUnitId(), r.postingDate()).map(OrgDirectory.UnitRef::code).orElse(null)).toList();
+        validation.enforce(ModuleJournalValidationTarget.CODE, r.postingDate(), ruleSubjects.subject(r, offices, journal),
+                "journal \u201c" + abbreviate(r.description(), 120) + "\u201d");
         validate(journal); // before saving: invalid lines (e.g. an unknown fund) would otherwise fail on constraints
         journals.save(journal);
-        postJournal(journal, null);
+        postJournal(journal, null, false, r.sourceType());
+        if (shift.isPresent()) {
+            closedPeriods.recordShift(journal.getId(), r.sourceModule(), requestedDate, shift.get().date(), shift.get().reason(), journal.getJournalNo());
+        }
         if (r.sourceType() != null && r.sourceRef() != null && r.event() != null) {
             link(r.sourceType(), r.sourceRef(), r.event(), journal.getId());
         }
@@ -115,6 +197,22 @@ class PostingService implements PostingApi {
     @Transactional(readOnly = true)
     public java.util.Optional<String> journalNo(UUID journalId) {
         return journalId == null ? java.util.Optional.empty() : journals.findByPublicId(journalId).map(Journal::getJournalNo);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, PostedRef> posted(java.util.Collection<UUID> journalIds) {
+        var ids = journalIds == null ? List.<UUID>of() : journalIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        var out = new java.util.HashMap<UUID, PostedRef>();
+        for (int i = 0; i < ids.size(); i += 1000) {
+            jdbc.sql("SELECT public_id, journal_no, posted_at FROM acct.journal WHERE status IN ('POSTED', 'REVERSED') AND public_id IN (:ids)")
+                    .param("ids", ids.subList(i, Math.min(ids.size(), i + 1000))).query(rs -> {
+                        var id = rs.getObject(1, UUID.class);
+                        var at = rs.getObject(3, java.time.LocalDateTime.class);
+                        out.put(id, new PostedRef(id, rs.getString(2), at == null ? null : at.toInstant(java.time.ZoneOffset.UTC)));
+                    });
+        }
+        return out;
     }
 
     @Override
@@ -174,6 +272,7 @@ class PostingService implements PostingApi {
         postJournal(reversal, approverUserId);
         original.reversedBy(reversal.getId());
         journals.saveAndFlush(original);
+        events.publishEvent(new JournalReversedEvent(original.getId(), reversal.getId()));
         audit.record(AuditEntry.of("accounting", "journal", "JOURNAL_REVERSED").object("Journal", original.getJournalNo())
                 .severity(AuditEntry.Severity.MEDIUM).transactionRef(reversal.getJournalNo()).reason(reversal.getDescription()).build());
     }
@@ -183,15 +282,41 @@ class PostingService implements PostingApi {
      * approval releases it (null for subledger postings, whose approval is the source document's).
      */
     void postJournal(Journal j, Long approverUserId) {
+        postJournal(j, approverUserId, true);
+    }
+
+    private void postJournal(Journal j, Long approverUserId, boolean logRefusal) {
+        postJournal(j, approverUserId, logRefusal, null);
+    }
+
+    /** {@code sourceType}: the type of the document that posts it (a module's posting), for the book its number may show. */
+    private void postJournal(Journal j, Long approverUserId, boolean logRefusal, String sourceType) {
+        try {
+            doPostJournal(j, approverUserId, sourceType);
+        } catch (DomainException e) {
+            if (logRefusal) {
+                exceptions.refused(j, e);
+            }
+            throw e;
+        }
+    }
+
+    private void doPostJournal(Journal j, Long approverUserId, String sourceType) {
         if (!"PHP".equals(j.getCurrency())) {
             throw new Errors.RuleViolation("CURRENCY_UNSUPPORTED", "Only PHP journals are supported (CL-013)");
         }
         validate(j);
-        var period = periods.lockForPosting(j.getPostingDate(), j.isAdjustment(), j.getType(), approverUserId);
-        var allocation = numbering.allocate(SERIES, Map.of(), j.getPostingDate(), "JOURNAL", j.getPublicId().toString());
+        var period = periods.lockForPosting(j, approverUserId);
+        var jev = jevNumbering == null ? JevNumbering.Settings.DEFAULT : jevNumbering.on(j.getPostingDate());
+        var allocation = numbering.allocate(jev.series(), numberScope(j, jev, book(j, sourceType)), j.getPostingDate(), "JOURNAL",
+                j.getPublicId().toString());
         j.posted(allocation.number(), period.getId(), approverUserId, clock.now());
         journals.saveAndFlush(j);
         updateBalances(j, period.getId());
+        if (period.getKind() == AccountingPeriod.Kind.ADJUSTMENT && !"CLOSING".equals(j.getEntryKind())) {
+            // TOR 5.3: a late or audit adjustment to a year already closed is closed again (YearEndService)
+            events.publishEvent(new AdjustmentPeriodPosting(j.getId(), period.getFiscalYearId()));
+        }
         audit.record(AuditEntry.of("accounting", "journal", "JOURNAL_POSTED").object("Journal", j.getJournalNo())
                 .transactionRef(j.getSourceModule() + (j.getSourceRef() == null ? "" : ":" + j.getSourceRef()))
                 .after(Map.of("journalId", j.getPublicId().toString(), "period", period.getName(),
@@ -200,11 +325,67 @@ class PostingService implements PostingApi {
                 .build());
     }
 
+    /**
+     * The values the JEV series may be kept by (TOR 4.1; GAM: the JEV number carries the fund cluster): {@code FUND}, the
+     * journal's fund ({@value #MULTI_FUND} when its lines are in several funds), and {@code TYPE} (manual, imported,
+     * system or reversal). PCSO's approved series uses only the dimensions it was defined with; the number is
+     * allocated only here, at posting, inside the posting transaction, so drafts never consume one and a failed posting
+     * leaves no gap.
+     */
+    static Map<String, String> numberScope(Journal j) {
+        var funds = j.getLines().stream().map(JournalLine::getFundCode).filter(java.util.Objects::nonNull).distinct().toList();
+        return Map.of("FUND", funds.size() == 1 ? funds.get(0) : MULTI_FUND, "TYPE", j.getType().name());
+    }
+
+    static final String MULTI_FUND = "MULTI";
+
+    /**
+     * As {@link #numberScope(Journal)}, with {@code FUNDPREFIX} (the fund's short code) and {@code BOOK} (the code of the
+     * book of original entry the journal goes to) for a series PCSO keeps per fund and journal (CL-057).
+     */
+    static Map<String, String> numberScope(Journal j, JevNumbering.Settings jev, CashJournals.Book book) {
+        var scope = new java.util.HashMap<>(numberScope(j));
+        scope.put("FUNDPREFIX", jev.prefix(scope.get("FUND")));
+        scope.put("BOOK", jev.book(book));
+        return scope;
+    }
+
+    /** The book of original entry of a journal about to be posted (as {@link BookLedgers} will place it). */
+    private CashJournals.Book book(Journal j, String sourceType) {
+        var codes = chart.codes(new java.util.HashSet<>(j.getLines().stream().map(JournalLine::getAccountId).toList()));
+        var types = new ArrayList<String>();
+        if (sourceType != null) {
+            types.add(sourceType);
+        }
+        if (j.getId() != null) {
+            types.addAll(jdbc.sql("SELECT source_type FROM acct.posting_link WHERE journal_id = :j").param("j", j.getId()).query(String.class).list());
+        }
+        return CashJournals.classify(j.getType().name(), j.getSourceModule(), types, j.getLines().stream()
+                .map(l -> new CashJournals.Line(codes.getOrDefault(l.getAccountId(), ""), l.getDebit(), l.getCredit())).toList());
+    }
+
     void validate(Journal j) {
         var problems = JournalRules.check(ruleLines(j));
+        problems.addAll(segmentProblems(j));
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("JOURNAL_INVALID", "The journal cannot be posted", problems);
         }
+    }
+
+    /**
+     * Segment values against their lists and the accounts' segment rules on the posting date (TOR 3.6). Manual and
+     * uploaded journals are "entered" (all rules); module postings meet the rules that apply to all journals. A reversal
+     * repeats a journal already checked, and the year-end closing entries close accounts, not segments.
+     */
+    List<DomainException.Violation> segmentProblems(Journal j) {
+        if (segments == null || j.getType() == Journal.Type.REVERSAL
+                || ("accounting".equals(j.getSourceModule()) && j.getSourceRef() != null && j.getSourceRef().startsWith("FY"))) {
+            return new ArrayList<>();
+        }
+        var codes = chart.codes(new java.util.HashSet<>(j.getLines().stream().map(JournalLine::getAccountId).toList()));
+        var lines = j.getLines().stream().map(l -> new CoaSegmentService.LineToCheck(l.getLineNo(), l.getAccountId(),
+                codes.getOrDefault(l.getAccountId(), "#" + l.getAccountId()), l.getSegments())).toList();
+        return segments.check(j.getPostingDate(), j.getType() == Journal.Type.MANUAL || j.getType() == Journal.Type.IMPORTED, lines);
     }
 
     /** JournalRules inputs, resolved as of the posting date. */
@@ -259,6 +440,14 @@ class PostingService implements PostingApi {
     void link(String sourceType, String sourceRef, String event, long journalId) {
         jdbc.sql("INSERT INTO acct.posting_link (source_type, source_ref, event, journal_id) VALUES (:t, :r, :e, :j)")
                 .param("t", sourceType).param("r", sourceRef).param("e", event).param("j", journalId).update();
+    }
+
+    /** Source documents whose journals are period-end adjustments: accruals, deferrals, depreciation, allowances, valuations. */
+    static final java.util.Set<String> PERIOD_END_SOURCES = java.util.Set.of("FX_REVALUATION", "ALLOCATION_RUN", "DEPRECIATION", "LEASE_MONTH",
+            "EXPENSE_SCHEDULE", "IMPAIRMENT_ALLOWANCE", "IMPAIRMENT", "INVESTMENT_VALUATION", "INCOME_TAX", "WRITE_DOWN", "BANK_RECON_ADJUSTMENT");
+
+    static boolean isPeriodEndAdjustment(String sourceType) {
+        return sourceType != null && (PERIOD_END_SOURCES.contains(sourceType) || sourceType.startsWith("PFRS_"));
     }
 
     private static BigDecimal zero(BigDecimal v) {

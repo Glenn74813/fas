@@ -32,17 +32,19 @@ class BillingController {
     private final PaymentService payments;
     private final BillingReports reports;
     private final EisService eis;
+    private final EDeliveryService delivery;
     private final BillSettings settings;
     private final AccountDetermination rules;
     private final BusinessClock clock;
 
-    BillingController(MasterService master, BillService bills, PaymentService payments, BillingReports reports, EisService eis, BillSettings settings,
+    BillingController(EDeliveryService delivery, MasterService master, BillService bills, PaymentService payments, BillingReports reports, EisService eis, BillSettings settings,
             AccountDetermination rules, BusinessClock clock) {
         this.master = master;
         this.bills = bills;
         this.payments = payments;
         this.reports = reports;
         this.eis = eis;
+        this.delivery = delivery;
         this.settings = settings;
         this.rules = rules;
         this.clock = clock;
@@ -78,15 +80,40 @@ class BillingController {
         return master.templates();
     }
 
-    record TemplateRequest(String kind, String name, MasterService.Layout layout) {
+    /** @param effectiveFrom when the version takes effect once approved (none: on approval); @param changeNote what changed and on whose authority */
+    record TemplateRequest(String kind, String name, MasterService.Layout layout, java.time.LocalDate effectiveFrom, String changeNote) {
     }
 
     @PostMapping("/templates")
     public MasterService.TemplateView requestTemplate(@RequestBody TemplateRequest b) {
-        return master.requestTemplate(b.kind(), b.name(), b.layout());
+        return master.requestTemplate(b.kind(), b.name(), b.layout(), b.effectiveFrom(), b.changeNote());
     }
 
-    @PostMapping("/templates/{id}/logo")
+    record TemplateRestore(java.time.LocalDate effectiveFrom, String changeNote) {
+    }
+
+    /** Restores an earlier version: a new proposal copying it, approved like any other (TOR 1.22). */
+    @PostMapping("/templates/{id}/restore")
+    public MasterService.TemplateView restoreTemplate(@PathVariable UUID id, @RequestBody TemplateRestore b) {
+        return master.restoreTemplate(id, b.effectiveFrom(), b.changeNote());
+    }
+
+    record TemplateRetire(String reason) {
+    }
+
+    /** Retires a scheduled version before it takes effect. */
+    @PostMapping("/templates/{id}/retire")
+    public MasterService.TemplateView retireTemplate(@PathVariable UUID id, @RequestBody TemplateRetire b) {
+        return master.retireTemplate(id, b.reason());
+    }
+
+    /** Two versions of a kind's template compared. */
+    @GetMapping("/templates/compare")
+    public ph.gov.pcso.fas.shared.text.VersionComparison compareTemplates(@RequestParam UUID left, @RequestParam UUID right) {
+        return master.compareTemplates(left, right);
+    }
+
+    @PostMapping(value = "/templates/{id}/logo", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     public MasterService.TemplateView logo(@PathVariable UUID id, @RequestParam("file") MultipartFile file) throws IOException {
         try (var in = file.getInputStream()) {
             return master.uploadLogo(id, file.getOriginalFilename(), in);
@@ -184,8 +211,25 @@ class BillingController {
 
     @GetMapping("/reports/aging")
     public BillingReports.Aging aging(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
-            @RequestParam(required = false) List<Integer> buckets) {
-        return reports.aging(asOf, buckets);
+            @RequestParam(required = false) List<Integer> buckets, @RequestParam(required = false) java.util.UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return reports.aging(asOf, buckets, dimensionUnitId, dimensionAsOf);
+    }
+
+    // --- documents made available to their buyers (RMC 98-2026) ---
+
+    @GetMapping("/deliveries")
+    public List<EDeliveryService.DeliveryView> deliveries() {
+        return delivery.list();
+    }
+
+    @GetMapping("/deliveries/{docType}/{docId}")
+    public EDeliveryService.DeliveryView deliveryOf(@PathVariable String docType, @PathVariable UUID docId) {
+        return delivery.find(docType, docId).orElseThrow(() -> new ph.gov.pcso.fas.shared.error.Errors.NotFound("The document's online copy"));
+    }
+
+    @PostMapping("/deliveries/{docType}/{docId}/send")
+    public EDeliveryService.DeliveryView sendAgain(@PathVariable String docType, @PathVariable UUID docId, @Valid @RequestBody(required = false) Send b) {
+        return delivery.sendAgain(docType, docId, b == null ? null : b.to());
     }
 
     @GetMapping("/eis")
@@ -208,7 +252,14 @@ class BillingWorkflowListener {
     private final PaymentService payments;
     private final AdjustmentNoteService notes;
 
-    BillingWorkflowListener(MasterService master, BillService bills, PaymentService payments, AdjustmentNoteService notes) {
+    private final OnlinePayments online;
+
+    private final BillingChargeAdjustments chargeAdjustments;
+
+    BillingWorkflowListener(MasterService master, BillService bills, PaymentService payments, AdjustmentNoteService notes, OnlinePayments online,
+            BillingChargeAdjustments chargeAdjustments) {
+        this.chargeAdjustments = chargeAdjustments;
+        this.online = online;
         this.master = master;
         this.bills = bills;
         this.payments = payments;
@@ -230,6 +281,8 @@ class BillingWorkflowListener {
                 }
             }
             case AdjustmentNoteService.WORKFLOW -> notes.complete(UUID.fromString(e.documentRef()), e);
+            case BillingChargeAdjustments.WORKFLOW -> chargeAdjustments.complete(e);
+            case OnlinePayments.REFUND_WORKFLOW, OnlinePayments.RESOLUTION_WORKFLOW -> online.complete(e);
             default -> {
                 // not ours
             }

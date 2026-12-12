@@ -103,7 +103,7 @@ class ApController {
 
     @GetMapping("/claim-types")
     public java.util.List<ClaimTypes.ClaimType> claimTypes() {
-        return claimTypes.on(clock.today());
+        return claimTypes.effective(clock.today());
     }
 
     record Reason(@NotBlank @Size(max = 1000) String reason) {
@@ -182,15 +182,16 @@ class ApController {
 
     @GetMapping("/reports/billing-age")
     public List<InvoiceMatchService.BillingAgeRow> billingAge(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
-        return invoices.billingAge(asOf);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return invoices.billingAge(asOf, dimensionUnitId, dimensionAsOf);
     }
 
     @GetMapping("/reports/aging")
     public List<VoucherService.AgingRow> aging(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
-            @RequestParam(required = false) List<Integer> buckets) {
-        return vouchers.aging(asOf, buckets);
+            @RequestParam(required = false) List<Integer> buckets, @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return vouchers.aging(asOf, buckets, dimensionUnitId, dimensionAsOf);
     }
 
     @GetMapping("/reports/supplier-ledger")

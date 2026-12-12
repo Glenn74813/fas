@@ -431,6 +431,7 @@ Created in `V7_7__valuation_acquisitions.sql`.
 | `prepared_at` | datetime2(3) | no |  | When it was prepared. |
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
 
 - unique: uq_write_down_public (public_id)
 - check ck_write_down_nrv: `([nrv_per_unit]>=(0))`

@@ -70,7 +70,17 @@ class BudgetControl implements BudgetApi {
     @Override
     @Transactional(readOnly = true)
     public Availability availability(String fundCode, UUID orgUnitId, String accountCode, LocalDate date) {
+        requireActive(accountCode, date);
         return view(resolve(fundCode, orgUnitId, accountCode, date), date);
+    }
+
+    /** TOR 1.9: an inactive account takes no new charge against the budget (releasing what it already holds still works). */
+    private void requireActive(String accountCode, LocalDate date) {
+        var account = chart.account(accountCode == null ? "" : accountCode, date);
+        if (account.isPresent() && !account.get().active()) {
+            throw new Errors.RuleViolation("INACTIVE_ACCOUNT", "Account " + account.get().code() + " \u00b7 " + account.get().name()
+                    + " is inactive and takes no new charges");
+        }
     }
 
     /** The covering line (unlocked). */
@@ -109,6 +119,9 @@ class BudgetControl implements BudgetApi {
             if (done.isPresent()) {
                 return new Result(view(lines.findById(done.get()).orElseThrow(), m.date()), false, true);
             }
+        }
+        if (m.from() == null && m.budgetLineId() == null) {
+            requireActive(m.accountCode(), m.date());
         }
         var found = m.budgetLineId() != null
                 ? lines.findByPublicId(m.budgetLineId()).orElseThrow(() -> new Errors.NotFound("Budget line"))
@@ -200,6 +213,7 @@ class BudgetControl implements BudgetApi {
         if (sourceType == null || sourceType.isBlank() || sourceRef == null || sourceRef.isBlank()) {
             throw new Errors.RuleViolation("SOURCE_REQUIRED", "An override is for one document: give its type and reference");
         }
+        requireActive(accountCode, date);
         var line = resolve(fundCode, orgUnitId, accountCode, date);
         var o = overrides.save(new BudgetOverride(line.getId(), sourceType, sourceRef, amount, line.available(), reason.trim(),
                 currentUser.requireId(), clock.now()));

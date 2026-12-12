@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import ph.gov.pcso.fas.imports.ImportType;
 
@@ -15,9 +17,18 @@ import ph.gov.pcso.fas.imports.ImportType;
 class OrgUnitImport implements ImportType {
 
     private final OrgService org;
+    private final JdbcClient jdbc;
 
-    OrgUnitImport(OrgService org) {
+    OrgUnitImport(OrgService org, JdbcClient jdbc) {
         this.org = org;
+        this.jdbc = jdbc;
+    }
+
+    /** Units created by the upload (their first version's reason names it). */
+    @Override
+    public Optional<Reconciliation> reconcile(String jobId) {
+        return Optional.of(new Reconciliation(jdbc.sql("SELECT COUNT(DISTINCT org_unit_id) FROM org.org_unit_version WHERE change_reason LIKE :r")
+                .param("r", "%(import " + jobId + ")").query(Long.class).single(), null));
     }
 
     @Override

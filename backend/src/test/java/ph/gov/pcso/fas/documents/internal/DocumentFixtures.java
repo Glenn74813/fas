@@ -25,6 +25,19 @@ public final class DocumentFixtures {
         new WorkflowFixtures(ctx).approve(DocumentTemplateService.WORKFLOW, v.id(), approver);
     }
 
+    /** A printed copy: the template version it used (0 = the built-in placeholder format), the copy number and the page. */
+    public record PrintedCopy(int templateVersion, int copyNo, String html) {
+    }
+
+    /** Prints a document as the given user, as the Print button does. */
+    public PrintedCopy print(long user, String documentType, String ref, java.util.Map<String, String> params) {
+        var p = Actors.as(user, () -> ctx.getBean(DocumentTemplateService.class).print(documentType, ref, params));
+        return new PrintedCopy(p.templateVersion(), p.copyNo(), p.html());
+    }
+
+    /** The note a print in a built-in placeholder format carries. */
+    public static final String PLACEHOLDER_NOTE = DocumentTemplateService.PLACEHOLDER_NOTE;
+
     /**
      * Loads and approves the sample template of each type found in {@link #SAMPLES}, with the type's sample Excel layout
      * (PCSO's own workbook of the report, docs/samples/coa-excel) when there is one.

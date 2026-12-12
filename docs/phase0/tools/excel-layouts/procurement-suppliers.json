@@ -60,5 +60,32 @@
         }
       }
     ]
+  },
+  "CNAS": {
+    "source": "CNAS_CNAS-2026-0217.xlsx",
+    "cells": {
+      "A7": "CNAS No.: {{cnasNo}}",
+      "E7": "Date: {{date}}",
+      "A8": "Agency: {{taxpayerName}}",
+      "E8": "APR No.: {{aprNo}}",
+      "A9": "End-User / Office: {{endUser}}",
+      "E9": "PR No.: {{prNo}}",
+      "A11": "This is to certify that the following common-use supplies and equipment requested by the above agency under Agency Procurement Request (APR) No. {{aprNo}} dated {{aprDate}} are NOT AVAILABLE in the PS-DBM depots/warehouses as of the date of this certificate:",
+      "D34": "{{certifiedBy}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 16,
+        "columns": {
+          "A": "itemNo",
+          "B": "itemCode",
+          "C": "description",
+          "D": "unit",
+          "E": "quantity",
+          "F": "remarks"
+        }
+      }
+    ]
   }
 }

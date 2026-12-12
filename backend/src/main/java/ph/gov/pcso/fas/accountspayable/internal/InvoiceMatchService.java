@@ -83,10 +83,13 @@ class InvoiceMatchService {
     private final JdbcClient jdbc;
     private final DeliveryPenaltyService penalties;
 
+    private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
+
     InvoiceMatchService(SupplierInvoiceRepository invoices, DisbursementVoucherRepository dvs, VoucherService vouchers, PurchaseOrderApi orders,
             ReceiptApi receipts, SupplierDirectory suppliers, OrgDirectory org, BudgetApi budget, PostingApi posting, AccountDetermination rules,
             ConfigLookup config, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
-            ObjectMapper json, JdbcClient jdbc, DeliveryPenaltyService penalties) {
+            ObjectMapper json, JdbcClient jdbc, DeliveryPenaltyService penalties, ph.gov.pcso.fas.organization.ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.penalties = penalties;
         this.invoices = invoices;
         this.dvs = dvs;
@@ -358,7 +361,7 @@ class InvoiceMatchService {
         }
         var found = new ArrayList<MatchException>();
         var supplier = suppliers.findById(inv.getSupplierId()).orElseThrow();
-        if (!supplier.active()) {
+        if (!supplier.canTransact()) { // TOR 12.5: an invoice of a supplier on hold is matched; its payment is held
             found.add(new MatchException(null, "SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.code() + " is " + supplier.status()));
         }
         var lines = BigDecimal.ZERO;
@@ -473,9 +476,10 @@ class InvoiceMatchService {
             }
         }
         lines.add(new PostingApi.Line(clearing, fund, unit, null, inv.getTotalAmount(), text, "SUPPLIER", supplier.code()));
+        var now = clock.now();
         var posted = posting.post(new PostingApi.PostingRequest(VoucherService.MODULE, SOURCE, inv.getInvoiceNo(), "MATCHED", "sinv:" + inv.getPublicId(),
-                inv.getInvoiceDate(), date, false, text, lines));
-        inv.approved(approver, clock.now(), clearing, posted.journalId());
+                inv.getInvoiceDate(), date, false, text, lines).approvedBy(inv.getPreparedBy(), inv.getCreatedAt(), approver, now));
+        inv.approved(approver, now, clearing, posted.journalId());
     }
 
     // --- the voucher (TOR 13.4) ---
@@ -572,12 +576,26 @@ class InvoiceMatchService {
     /** Supplier billings not yet paid, aged from the date PCSO received them (TOR 13.12). */
     @Transactional(readOnly = true)
     public List<BillingAgeRow> billingAge(LocalDate asOf) {
+        return billingAge(asOf, null);
+    }
+
+    /** As above, for the offices under a unit of a reporting dimension (TOR 1.2). */
+    @Transactional(readOnly = true)
+    public List<BillingAgeRow> billingAge(LocalDate asOf, UUID dimensionUnitId) {
+        return billingAge(asOf, dimensionUnitId, null);
+    }
+
+    /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
+    @Transactional(readOnly = true)
+    public List<BillingAgeRow> billingAge(LocalDate asOf, UUID dimensionUnitId, String dimensionAsOf) {
         access.require(VoucherService.READ);
         var date = asOf == null ? clock.today() : asOf;
+        var by = dimensions.filter(dimensionUnitId, dimensionAsOf, date);
         return invoices.search(null).stream()
                 .filter(i -> i.getStatus() == SupplierInvoice.Status.DRAFT || i.getStatus() == SupplierInvoice.Status.PENDING_APPROVAL
                         || i.getStatus() == SupplierInvoice.Status.APPROVED || i.getStatus() == SupplierInvoice.Status.VOUCHERED)
                 .filter(i -> !i.getReceivedDate().isAfter(date))
+                .filter(i -> by.includes(i.getOrgUnitId()))
                 .sorted(java.util.Comparator.comparing(SupplierInvoice::getReceivedDate))
                 .map(i -> {
                     var s = suppliers.findById(i.getSupplierId()).orElseThrow();

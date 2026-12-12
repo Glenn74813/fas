@@ -44,8 +44,14 @@ public final class CashDemoSupport {
     /** Issues an order of payment with one charge; returns its number. */
     public String order(long collector, String fund, UUID unit, String payor, String address, String tin, String reference, String nature,
             String description, String amount) {
+        return order(collector, fund, unit, payor, address, tin, reference, nature, description, amount, null);
+    }
+
+    /** As {@link #order}, with the payor's e-mail address: the receipt is e-mailed there as an e-invoice. */
+    public String order(long collector, String fund, UUID unit, String payor, String address, String tin, String reference, String nature,
+            String description, String amount, String email) {
         return Actors.as(collector, () -> collections.issueOrder(new CollectionService.OpInput(fund, unit, payor, address, tin, reference,
-                List.of(new CollectionService.OpLineInput(nature, description, new BigDecimal(amount)))))).opNo();
+                List.of(new CollectionService.OpLineInput(nature, description, new BigDecimal(amount))), email))).opNo();
     }
 
     public void cancelOrder(long collector, String opNo, String reason) {
@@ -104,6 +110,36 @@ public final class CashDemoSupport {
     /** A petty cash voucher dated {@code date}; returns its ID. */
     public UUID pcv(long custodian, UUID fund, LocalDate date, String payee, String purpose, String account, String amount) {
         return Actors.as(custodian, () -> pettyCash.issue(fund, date, payee, purpose, account, new BigDecimal(amount))).id();
+    }
+
+    /** A receipt for {@link #pcvWithReceipts} and {@link #liquidate}: type OFFICIAL_RECEIPT, SALES_INVOICE, CASH_INVOICE or CERTIFICATION. */
+    public record Receipt(String type, String number, String supplier, String tin, String particulars, String account, String amount) {
+        PettyCashService.ExpenseInput input(LocalDate date) {
+            return new PettyCashService.ExpenseInput(date, type, number, supplier, tin, particulars, account, new BigDecimal(amount));
+        }
+    }
+
+    /** A petty cash voucher paid against its receipts (TOR 17.1); its amount is their total. Returns its ID. */
+    public UUID pcvWithReceipts(long custodian, UUID fund, LocalDate date, String payee, String purpose, List<Receipt> receipts) {
+        var total = receipts.stream().map(r -> new BigDecimal(r.amount())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return Actors.as(custodian, () -> pettyCash.issue(fund, new PettyCashService.IssueInput(date, "EXPENSE", payee, purpose, receipts.get(0).account(),
+                total, null, null, null, receipts.stream().map(r -> r.input(date)).toList()))).id();
+    }
+
+    /** A cash advance from petty cash, to be liquidated (TOR 17.1). Returns its ID. */
+    public UUID advance(long custodian, UUID fund, LocalDate date, String payee, String purpose, String account, String amount) {
+        return Actors.as(custodian, () -> pettyCash.issue(fund, new PettyCashService.IssueInput(date, "ADVANCE", payee, purpose, account,
+                new BigDecimal(amount), null, null, null, null))).id();
+    }
+
+    /** Liquidates a cash advance on {@code date} with its receipts. */
+    public void liquidate(long custodian, UUID pcv, LocalDate date, List<Receipt> receipts) {
+        Actors.as(custodian, () -> pettyCash.liquidate(pcv, date, receipts.stream().map(r -> r.input(date)).toList()));
+    }
+
+    /** Requests the replenishment of the fund with the custodian's cash count (TOR 17.2). Returns the disbursement voucher's ID. */
+    public UUID replenish(long custodian, UUID fund, String cashCounted, String countNote) {
+        return Actors.as(custodian, () -> pettyCash.replenish(fund, null, cashCounted == null ? null : new BigDecimal(cashCounted), countNote));
     }
 
     public void cancelPcv(long custodian, UUID pcv, String reason) {

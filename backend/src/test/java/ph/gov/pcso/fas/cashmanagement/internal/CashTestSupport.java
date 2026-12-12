@@ -16,8 +16,10 @@ public final class CashTestSupport {
     private final UserDirectory users;
     private final CashReports reports;
     private final CashPaymentService cashPayments;
+    private final ApplicationContext ctx;
 
     public CashTestSupport(ApplicationContext ctx) {
+        this.ctx = ctx;
         this.cashPayments = ctx.getBean(CashPaymentService.class);
         this.reports = ctx.getBean(CashReports.class);
         this.collections = ctx.getBean(CollectionService.class);
@@ -34,10 +36,23 @@ public final class CashTestSupport {
         Actors.as(cashier, () -> collections.deposit(bankAccountId, date, List.of(r.id())));
     }
 
+    /**
+     * A petty cash fund set up by {@code manager} and approved (increment 72) by someone else who holds the approval
+     * permission (a controller of the test, or of the demo); its ID.
+     */
     public UUID pettyCashFund(long manager, String code, UUID unit, long custodian, UUID payeeSupplier, String glAccount, String imprest) {
+        var approver = users.holders("cash:pcf:approve", ph.gov.pcso.fas.shared.security.AccessGuard.Scope.ANY).stream()
+                .filter(u -> u.id() != manager && u.id() != custodian).map(UserDirectory.UserRef::id).findFirst()
+                .orElseThrow(() -> new IllegalStateException("No one may approve petty cash funds"));
+        return pettyCashFund(manager, approver, code, unit, custodian, payeeSupplier, glAccount, imprest);
+    }
+
+    public UUID pettyCashFund(long manager, long approver, String code, UUID unit, long custodian, UUID payeeSupplier, String glAccount, String imprest) {
         var custodianId = users.find(custodian).orElseThrow().publicId();
-        return Actors.as(manager, () -> pettyCash.createFund(new PettyCashService.FundInput(code, code, "OPERATING", unit, custodianId,
+        var id = Actors.as(manager, () -> pettyCash.createFund(new PettyCashService.FundInput(code, code, "OPERATING", unit, custodianId,
                 payeeSupplier, glAccount, new BigDecimal(imprest)))).id();
+        new ph.gov.pcso.fas.workflow.internal.WorkflowFixtures(ctx).approve(PettyCashService.FUND_WORKFLOW, id, approver);
+        return id;
     }
 
     public UUID pcv(long custodian, UUID fund, String payee, String purpose, String account, String amount) {

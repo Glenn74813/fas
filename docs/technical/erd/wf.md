@@ -12,11 +12,35 @@ erDiagram
         bigint acted_by FK
         bigint acted_for FK
     }
+    wf_business_holiday {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint proposed_by FK
+        bigint decided_by FK
+        bigint removal_requested_by FK
+        bigint removal_decided_by FK
+    }
     wf_delegation {
         bigint id PK
         uniqueidentifier public_id UK
         bigint delegator_user_id FK
         bigint delegate_user_id FK
+    }
+    wf_escalation_tier {
+        bigint id PK
+        bigint step_id FK
+        nvarchar_100 target_permission FK
+        bigint target_user_id FK
+    }
+    wf_office_hours {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint proposed_by FK
+        bigint decided_by FK
+    }
+    wf_task_escalation {
+        bigint id PK
+        bigint task_id FK
     }
     wf_workflow_definition {
         bigint id PK
@@ -58,8 +82,18 @@ erDiagram
     iam_fas_user |o--o{ wf_approval_task : "acted_for"
     iam_fas_user |o--o{ wf_approval_task : "assigned_user_id"
     wf_workflow_instance ||--o{ wf_approval_task : "instance_id"
+    iam_fas_user |o--o{ wf_business_holiday : "decided_by"
+    iam_fas_user ||--o{ wf_business_holiday : "proposed_by"
+    iam_fas_user |o--o{ wf_business_holiday : "removal_decided_by"
+    iam_fas_user |o--o{ wf_business_holiday : "removal_requested_by"
     iam_fas_user ||--o{ wf_delegation : "delegate_user_id"
     iam_fas_user ||--o{ wf_delegation : "delegator_user_id"
+    iam_permission |o--o{ wf_escalation_tier : "target_permission"
+    wf_workflow_step ||--o{ wf_escalation_tier : "step_id"
+    iam_fas_user |o--o{ wf_escalation_tier : "target_user_id"
+    iam_fas_user |o--o{ wf_office_hours : "decided_by"
+    iam_fas_user |o--o{ wf_office_hours : "proposed_by"
+    wf_approval_task ||--o{ wf_task_escalation : "task_id"
     wf_workflow_definition ||--o{ wf_workflow_instance : "definition_id"
     iam_fas_user ||--o{ wf_workflow_instance : "initiator_user_id"
     org_org_unit |o--o{ wf_workflow_instance : "org_unit_id"

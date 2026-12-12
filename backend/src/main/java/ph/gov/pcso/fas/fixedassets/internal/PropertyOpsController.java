@@ -23,9 +23,12 @@ class PropertyOpsController {
     private final PropertyCountService counts;
     private final ImpairmentService impairments;
     private final RepairService repairs;
+    private final GatePassService gatePasses;
     private final FaReports reports;
 
-    PropertyOpsController(TagService tags, PropertyCountService counts, ImpairmentService impairments, RepairService repairs, FaReports reports) {
+    PropertyOpsController(TagService tags, PropertyCountService counts, ImpairmentService impairments, RepairService repairs, FaReports reports,
+            GatePassService gatePasses) {
+        this.gatePasses = gatePasses;
         this.tags = tags;
         this.counts = counts;
         this.impairments = impairments;
@@ -126,6 +129,24 @@ class PropertyOpsController {
     public RepairService.RepairReport repairReport(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return repairs.report(from, to);
+    }
+
+    // --- gate passes ---
+
+    @PostMapping("/gate-passes")
+    public GatePassService.GatePassView releaseOnGatePass(@RequestBody GatePassService.ReleaseInput b) {
+        return gatePasses.release(b);
+    }
+
+    @PostMapping("/gate-passes/{id}/return")
+    public GatePassService.GatePassView returnFromGatePass(@PathVariable UUID id, @RequestBody(required = false) GatePassService.ReturnInput b) {
+        return gatePasses.returned(id, b);
+    }
+
+    @GetMapping("/gate-passes")
+    public List<GatePassService.GatePassView> gatePasses(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(required = false) String status) {
+        return gatePasses.list(from, to, status);
     }
 
     // --- reports ---

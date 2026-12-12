@@ -43,6 +43,8 @@ Created in `V6_0__document_templates.sql`.
 | `copy_no` | int | no |  |  |
 | `printed_by` | bigint | no |  | User who printed it. |
 | `printed_at` | datetime2(3) | no |  | When it was printed. |
+| `document_date` | date | yes |  |  |
+| `draft_copy` | bit | no |  | a watermarked copy of a document not yet approved; not counted as an original or reprint; default `((0))` |
 
 - index ix_print_log_doc (document_type, document_ref)
 
@@ -83,7 +85,7 @@ Created in `V6_0__document_templates.sql`.
 | `name` | nvarchar(200) | no |  |  |
 | `body` | nvarchar(max) | no |  |  |
 | `change_note` | nvarchar(1000) | no |  |  |
-| `status` | nvarchar(12) | no |  | Allowed values: APPROVED, PENDING, REJECTED, SUPERSEDED |
+| `status` | nvarchar(12) | no |  | Allowed values: APPROVED, PENDING, REJECTED, RETIRED, SUPERSEDED |
 | `prepared_by` | bigint | no |  | User who prepared it. |
 | `prepared_at` | datetime2(3) | no |  | When it was prepared. |
 | `decided_by` | bigint | yes |  | User who decided it. |
@@ -91,10 +93,17 @@ Created in `V6_0__document_templates.sql`.
 | `decision_reason` | nvarchar(500) | yes |  |  |
 | `excel_layout` | varbinary(max) | yes |  |  |
 | `excel_file_name` | nvarchar(200) | yes |  |  |
+| `effective_from` | date | yes |  |  |
+| `restored_from_version` | int | yes |  |  |
+| `retired_by` | bigint | yes |  | User who retired it. |
+| `retired_at` | datetime2(3) | yes |  | When it was retired. |
+| `retire_reason` | nvarchar(500) | yes |  |  |
 
 - unique: uq_template_version_public (public_id)
 - unique: uq_tv_version (document_type, version_no)
-- check ck_tv_status: `([status]='REJECTED' OR [status]='SUPERSEDED' OR [status]='APPROVED' OR [status]='PENDING')`
-- index unique index: uq_tv_approved (document_type) filtered
+- check ck_tv_dated: `(NOT ([status]='RETIRED' OR [status]='SUPERSEDED' OR [status]='APPROVED') OR [effective_from] IS NOT NULL)`
+- check ck_tv_retired: `([status]<>'RETIRED' OR [retired_by] IS NOT NULL AND [retired_at] IS NOT NULL)`
+- check ck_tv_status: `([status]='RETIRED' OR [status]='REJECTED' OR [status]='SUPERSEDED' OR [status]='APPROVED' OR [status]='PENDING')`
+- index ix_tv_in_force (document_type, status, effective_from)
 - index unique index: uq_tv_pending (document_type) filtered
 

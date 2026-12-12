@@ -9,11 +9,18 @@ erDiagram
         uniqueidentifier public_id UK
         nvarchar_30 fund_code FK
         bigint org_unit_id FK
+        nchar_3 currency_code FK
     }
     cash_bank_account_request {
         bigint id PK
         uniqueidentifier public_id UK
         bigint requested_by FK
+    }
+    cash_card_settlement {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint bank_account_id FK
+        bigint created_by FK
     }
     cash_cash_payment {
         bigint id PK
@@ -30,11 +37,26 @@ erDiagram
         bigint restitution_receipt_id FK
         bigint recorded_by FK
     }
+    cash_cashier_session {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint cashier_id FK
+        bigint cash_variance_id FK
+    }
+    cash_cashier_session_count {
+        bigint session_id PK,FK
+        decimal_19_4 denomination PK
+    }
     cash_deposit {
         bigint id PK
         uniqueidentifier public_id UK
         bigint bank_account_id FK
         bigint created_by FK
+        bigint validated_by FK
+    }
+    cash_deposit_denomination {
+        bigint deposit_id PK,FK
+        decimal_19_4 denomination PK
     }
     cash_dishonored_check {
         bigint id PK
@@ -56,6 +78,13 @@ erDiagram
         uniqueidentifier public_id UK
         bigint bank_account_id FK
     }
+    cash_investment_valuation {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint investment_id FK
+        bigint prepared_by FK
+        bigint approved_by FK
+    }
     cash_order_of_payment {
         bigint id PK
         uniqueidentifier public_id UK
@@ -67,6 +96,11 @@ erDiagram
         bigint id PK
         bigint op_id FK
     }
+    cash_petty_cash_expense {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint voucher_id FK
+    }
     cash_petty_cash_fund {
         bigint id PK
         uniqueidentifier public_id UK
@@ -74,6 +108,12 @@ erDiagram
         bigint org_unit_id FK
         bigint custodian_id FK
         bigint payee_supplier_id FK
+        bigint approved_by FK
+    }
+    cash_petty_cash_replenishment {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint fund_id FK
     }
     cash_petty_cash_voucher {
         bigint id PK
@@ -86,10 +126,41 @@ erDiagram
         bigint op_id FK
         bigint cashier_id FK
         bigint deposit_id FK
+        bigint cashier_session_id FK
+        bigint bank_account_id FK
+    }
+    cash_receipt_bank_assignment {
+        bigint id PK
+        bigint receipt_id FK
+        bigint from_bank_account_id FK
+        bigint to_bank_account_id FK
+        bigint assigned_by FK
     }
     cash_receipt_payment {
         bigint id PK
         bigint receipt_id FK
+        bigint credited_account_id FK
+        bigint card_settlement_id FK
+    }
+    cash_transfer_exception {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint from_account_id FK
+        bigint to_account_id FK
+        bigint limit_id FK
+        bigint user_id FK
+        bigint resolved_by FK
+    }
+    cash_transfer_limit {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint bank_account_id FK
+        nvarchar_30 fund_code FK
+        bigint proposed_by FK
+        bigint decided_by FK
+    }
+    acct_currency {
+        nchar_3 code PK
     }
     iam_fas_user {
         bigint id PK
@@ -103,9 +174,12 @@ erDiagram
     sup_supplier {
         bigint id PK
     }
+    acct_currency ||--o{ cash_bank_account : "currency_code"
     org_fund ||--o{ cash_bank_account : "fund_code"
     org_org_unit ||--o{ cash_bank_account : "org_unit_id"
     iam_fas_user ||--o{ cash_bank_account_request : "requested_by"
+    cash_bank_account ||--o{ cash_card_settlement : "bank_account_id"
+    iam_fas_user ||--o{ cash_card_settlement : "created_by"
     org_fund ||--o{ cash_cash_payment : "fund_code"
     iam_fas_user ||--o{ cash_cash_payment : "paid_by"
     org_fund ||--o{ cash_cash_variance : "fund_code"
@@ -113,8 +187,13 @@ erDiagram
     cash_receipt |o--o{ cash_cash_variance : "restitution_receipt_id"
     iam_fas_user ||--o{ cash_cash_variance : "recorded_by"
     org_org_unit ||--o{ cash_cash_variance : "org_unit_id"
+    iam_fas_user ||--o{ cash_cashier_session : "cashier_id"
+    cash_cash_variance |o--o{ cash_cashier_session : "cash_variance_id"
+    cash_cashier_session ||--o{ cash_cashier_session_count : "session_id"
     cash_bank_account ||--o{ cash_deposit : "bank_account_id"
     iam_fas_user ||--o{ cash_deposit : "created_by"
+    iam_fas_user |o--o{ cash_deposit : "validated_by"
+    cash_deposit ||--o{ cash_deposit_denomination : "deposit_id"
     cash_bank_account ||--o{ cash_dishonored_check : "bank_account_id"
     cash_receipt_payment ||--o{ cash_dishonored_check : "payment_id"
     cash_receipt ||--o{ cash_dishonored_check : "receipt_id"
@@ -123,17 +202,40 @@ erDiagram
     iam_fas_user ||--o{ cash_fund_transfer : "requested_by"
     cash_bank_account ||--o{ cash_fund_transfer : "to_account_id"
     cash_bank_account ||--o{ cash_investment : "bank_account_id"
+    iam_fas_user |o--o{ cash_investment_valuation : "approved_by"
+    cash_investment ||--o{ cash_investment_valuation : "investment_id"
+    iam_fas_user ||--o{ cash_investment_valuation : "prepared_by"
     org_fund ||--o{ cash_order_of_payment : "fund_code"
     iam_fas_user ||--o{ cash_order_of_payment : "issued_by"
     org_org_unit ||--o{ cash_order_of_payment : "org_unit_id"
     cash_order_of_payment ||--o{ cash_order_of_payment_line : "op_id"
+    cash_petty_cash_voucher ||--o{ cash_petty_cash_expense : "voucher_id"
+    iam_fas_user |o--o{ cash_petty_cash_fund : "approved_by"
     iam_fas_user ||--o{ cash_petty_cash_fund : "custodian_id"
     org_fund ||--o{ cash_petty_cash_fund : "fund_code"
     sup_supplier ||--o{ cash_petty_cash_fund : "payee_supplier_id"
     org_org_unit ||--o{ cash_petty_cash_fund : "org_unit_id"
+    cash_petty_cash_fund ||--o{ cash_petty_cash_replenishment : "fund_id"
     cash_petty_cash_fund ||--o{ cash_petty_cash_voucher : "fund_id"
+    cash_bank_account |o--o{ cash_receipt : "bank_account_id"
     iam_fas_user ||--o{ cash_receipt : "cashier_id"
+    cash_cashier_session |o--o{ cash_receipt : "cashier_session_id"
     cash_deposit |o--o{ cash_receipt : "deposit_id"
     cash_order_of_payment ||--o{ cash_receipt : "op_id"
+    cash_bank_account |o--o{ cash_receipt_bank_assignment : "from_bank_account_id"
+    cash_receipt ||--o{ cash_receipt_bank_assignment : "receipt_id"
+    cash_bank_account ||--o{ cash_receipt_bank_assignment : "to_bank_account_id"
+    iam_fas_user ||--o{ cash_receipt_bank_assignment : "assigned_by"
+    cash_card_settlement |o--o{ cash_receipt_payment : "card_settlement_id"
+    cash_bank_account |o--o{ cash_receipt_payment : "credited_account_id"
     cash_receipt ||--o{ cash_receipt_payment : "receipt_id"
+    cash_bank_account |o--o{ cash_transfer_exception : "from_account_id"
+    cash_transfer_limit |o--o{ cash_transfer_exception : "limit_id"
+    iam_fas_user |o--o{ cash_transfer_exception : "resolved_by"
+    cash_bank_account |o--o{ cash_transfer_exception : "to_account_id"
+    iam_fas_user |o--o{ cash_transfer_exception : "user_id"
+    cash_bank_account |o--o{ cash_transfer_limit : "bank_account_id"
+    iam_fas_user |o--o{ cash_transfer_limit : "decided_by"
+    org_fund |o--o{ cash_transfer_limit : "fund_code"
+    iam_fas_user ||--o{ cash_transfer_limit : "proposed_by"
 ```

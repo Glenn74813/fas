@@ -20,7 +20,7 @@ import ph.gov.pcso.fas.shared.persistence.BaseEntity;
 @Table(name = "number_series", schema = "cfg")
 class NumberSeries extends BaseEntity {
 
-    enum ResetPolicy { NEVER, YEARLY }
+    enum ResetPolicy { NEVER, YEARLY, MONTHLY }
 
     @Column(name = "code", nullable = false, unique = true, updatable = false, length = 30)
     private String code;

@@ -28,6 +28,9 @@ import ph.gov.pcso.fas.shared.time.BusinessClock;
  * Journals tagged as the correction of a prior-period error (PPSAS 3 / PAS 8), naming the year it restates, or as an
  * adjustment the COA audit team asked for, naming the audit observation memorandum or report. A correction's posted
  * effect is then shown in the opening balances and in the restated comparative year of the financial statements.
+ * PAS 8 changes are tagged too (TOR 2.1.1): a change in accounting policy is applied retrospectively, so it restates an
+ * earlier year like an error; a change in an accounting estimate is prospective and restates nothing. All three are
+ * listed in the PAS 8 schedule of the notes ({@link Pas8Schedule}).
  * A journal is tagged while it is prepared (by its preparer); once posted, only the chief accountant ({@value #MANAGE_POSTED}) may change a tag.
  */
 @Service
@@ -62,11 +65,26 @@ class JournalTags {
         return jdbc.sql(SELECT + " WHERE j.public_id = :id").param("id", journalId).query((rs, n) -> view(rs)).optional().orElse(null);
     }
 
+    /** The kinds of tag; the first two restate an earlier year. */
+    static final List<String> KINDS = List.of("PRIOR_PERIOD_ERROR", "CHANGE_IN_ACCOUNTING_POLICY", "CHANGE_IN_ESTIMATE", "COA_AUDIT_ADJUSTMENT");
+
+    static boolean restates(String kind) {
+        return "PRIOR_PERIOD_ERROR".equals(kind) || "CHANGE_IN_ACCOUNTING_POLICY".equals(kind);
+    }
+
     /** Tagged journals posted (or dated) in a year: the prior-period adjustments and COA audit adjustments of the year. */
     @Transactional(readOnly = true)
     public List<TagView> list(int year) {
+        return list(year, null);
+    }
+
+    /** As {@link #list(int)}, of one kind of tag when {@code kind} is given. */
+    @Transactional(readOnly = true)
+    public List<TagView> list(int year, String kind) {
         access.require(JournalService.READ);
-        return jdbc.sql(SELECT + " WHERE YEAR(j.posting_date) = :y ORDER BY j.posting_date, j.id").param("y", year).query((rs, n) -> view(rs)).list();
+        var k = kind == null || kind.isBlank() ? null : kind.trim().toUpperCase();
+        return jdbc.sql(SELECT + " WHERE YEAR(j.posting_date) = :y AND (:k IS NULL OR t.kind = :k) ORDER BY j.posting_date, j.id").param("y", year)
+                .param("k", new SqlParameterValue(java.sql.Types.NVARCHAR, k)).query((rs, n) -> view(rs)).list();
     }
 
     @Transactional
@@ -74,21 +92,27 @@ class JournalTags {
         var j = journal(journalId);
         mayChange(j);
         var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase();
-        if (!kind.equals("PRIOR_PERIOD_ERROR") && !kind.equals("COA_AUDIT_ADJUSTMENT")) {
-            throw new Errors.RuleViolation("TAG_KIND", "Tag a journal as a PRIOR_PERIOD_ERROR correction or a COA_AUDIT_ADJUSTMENT");
+        if (!KINDS.contains(kind)) {
+            throw new Errors.RuleViolation("TAG_KIND", "Tag a journal as the correction of a prior-period error, a change in accounting policy,"
+                    + " a change in an accounting estimate or an adjustment asked for by the COA auditor");
         }
         var reference = in.reference() == null ? "" : in.reference().trim();
         if (reference.isEmpty() || reference.length() > 200) {
-            throw new Errors.RuleViolation("REFERENCE_REQUIRED", kind.equals("COA_AUDIT_ADJUSTMENT")
-                    ? "Name the audit observation memorandum or report that asked for the adjustment"
-                    : "Say how the error was found (e.g. the audit finding or review) in up to 200 characters");
+            throw new Errors.RuleViolation("REFERENCE_REQUIRED", switch (kind) {
+                case "COA_AUDIT_ADJUSTMENT" -> "Name the audit observation memorandum or report that asked for the adjustment";
+                case "CHANGE_IN_ACCOUNTING_POLICY" -> "Name the new policy and why it gives more relevant and reliable information (PAS 8 ¶29), in up to 200 characters";
+                case "CHANGE_IN_ESTIMATE" -> "Say what estimate changed and why (PAS 8 ¶39), in up to 200 characters";
+                default -> "Say how the error was found (e.g. the audit finding or review) in up to 200 characters";
+            });
         }
         Integer year = null;
-        if (kind.equals("PRIOR_PERIOD_ERROR")) {
+        if (restates(kind)) {
             year = in.restatesYear();
             var posting = (LocalDate) j.get("posting");
             if (year == null || posting == null || year >= posting.getYear() || year < 2000) {
-                throw new Errors.RuleViolation("RESTATED_YEAR", "A prior-period error correction restates a year before the journal's own");
+                throw new Errors.RuleViolation("RESTATED_YEAR", kind.equals("PRIOR_PERIOD_ERROR")
+                        ? "A prior-period error correction restates a year before the journal's own"
+                        : "A change in accounting policy is applied retrospectively: name the earliest earlier year it restates");
             }
         }
         var before = get(journalId);
@@ -176,7 +200,7 @@ class JournalTagsController {
     }
 
     @GetMapping("/journal-tags")
-    public List<JournalTags.TagView> list(@RequestParam int year) {
-        return tags.list(year);
+    public List<JournalTags.TagView> list(@RequestParam int year, @RequestParam(required = false) String kind) {
+        return tags.list(year, kind);
     }
 }

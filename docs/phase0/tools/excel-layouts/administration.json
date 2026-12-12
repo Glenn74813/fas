@@ -1,0 +1,28 @@
+{
+  "USER_MASTER_LIST": {
+    "source": "User_Master_List_20261110.xlsx",
+    "cells": {
+      "A5": "Entity Name: {{taxpayerName}}"
+    },
+    "lists": [
+      {
+        "name": "rows",
+        "row": 8,
+        "deleteRows": [
+          9,
+          19
+        ],
+        "columns": {
+          "A": "name",
+          "B": "email",
+          "C": "role",
+          "D": "office",
+          "E": "active",
+          "F": "twoFactor",
+          "G": "lastActive",
+          "H": "created"
+        }
+      }
+    ]
+  }
+}

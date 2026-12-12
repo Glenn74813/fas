@@ -69,9 +69,12 @@ class RegisterService {
     private final BusinessClock clock;
     private final AuditTrail audit;
 
-    RegisterService(AssetClassRepository classes, AssetRepository assets, AssetHistory history, ReceiptApi receipts, PurchaseOrderApi orders,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    RegisterService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, AssetClassRepository classes, AssetRepository assets, AssetHistory history, ReceiptApi receipts, PurchaseOrderApi orders,
             SupplierDirectory suppliers, EmployeeDirectory employees, AccountDetermination rules, NumberingApi numbering, OrgDirectory org, FaSettings settings, WorkflowApi workflow,
             AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, PostingApi posting) {
+        this.validation = validation;
         this.posting = posting;
         this.classes = classes;
         this.assets = assets;
@@ -101,7 +104,7 @@ class RegisterService {
     }
 
     record ClassView(UUID id, String code, String name, String kind, Integer usefulLifeMonths, BigDecimal residualPercent, String status, String decisionReason,
-            boolean depreciable) {
+            boolean depreciable, String measurement) {
     }
 
     @Transactional
@@ -121,11 +124,11 @@ class RegisterService {
         try {
             kind = AssetClass.Kind.valueOf(in.kind() == null ? "" : in.kind().trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new Errors.RuleViolation("INVALID_KIND", "The kind is PPE, SEMI_EXPENDABLE or INTANGIBLE");
+            throw new Errors.RuleViolation("INVALID_KIND", "The kind is PPE, SEMI_EXPENDABLE, INTANGIBLE or INVESTMENT_PROP (investment property, PAS 40)");
         }
         var depreciable = !Boolean.FALSE.equals(in.depreciable());
-        if (!depreciable && kind != AssetClass.Kind.PPE) {
-            throw new Errors.RuleViolation("NOT_PPE", "Only a PPE class can be non-depreciable");
+        if (!depreciable && kind != AssetClass.Kind.PPE && kind != AssetClass.Kind.INVESTMENT_PROP) {
+            throw new Errors.RuleViolation("NOT_PPE", "Only a PPE or investment property class (land, construction in progress) can be non-depreciable");
         }
         if (kind != AssetClass.Kind.SEMI_EXPENDABLE && depreciable && (in.usefulLifeMonths() == null || in.usefulLifeMonths() <= 0 || in.residualPercent() == null
                 || in.residualPercent().signum() < 0 || in.residualPercent().compareTo(BigDecimal.valueOf(100)) >= 0)) {
@@ -167,7 +170,7 @@ class RegisterService {
 
     static ClassView view(AssetClass c) {
         return new ClassView(c.getPublicId(), c.getCode(), c.getName(), c.getKind().name(), c.getUsefulLifeMonths(), c.getResidualPercent(), c.getStatus().name(),
-                c.getDecisionReason(), c.depreciable());
+                c.getDecisionReason(), c.depreciable(), c.getMeasurement());
     }
 
     AssetClass activeClass(String code) {
@@ -260,6 +263,9 @@ class RegisterService {
                     new Asset.Details(description, blank(u.model()), blank(u.serialNo()), blank(u.location()), receipt.siNo(), date(in.warrantyUntil()), null,
                             null, null, null, null), currentUser.requireId(), clock.now());
             a.itemCode(pl.itemCode());
+            // TOR 1.11, 1.12: the user-defined rules for property records
+            validation.enforce(AssetValidationTarget.CODE, receipt.deliveryDate(), AssetValidationTarget.subject(a, cls.getCode(), unit.get().code()),
+                    "property record (unit " + (i + 1) + ")");
             assets.saveAndFlush(a);
             number(a, cls, unit.get());
             history.record(a, receipt.deliveryDate(), "ACQUIRED", "IAR", receipt.iarNo(), cost, "Registered from " + receipt.iarNo() + " (PO " + receipt.poNo()
@@ -367,6 +373,8 @@ class RegisterService {
         if (accumulated.signum() > 0) {
             a.openingDepreciation(accumulated, YearMonth.from(in.depreciatedThrough()).atEndOfMonth());
         }
+        validation.enforce(AssetValidationTarget.CODE, in.acquisitionDate(), AssetValidationTarget.subject(a, cls.getCode(), unit.get().code()),
+                "property record");
         assets.saveAndFlush(a);
         workflow.start(new WorkflowApi.StartRequest(Fa.REGISTER_WORKFLOW, a.getPublicId().toString(), SOURCE_LABEL.get(source) + " · " + cls.getCode() + " · "
                 + abbreviate(a.getDescription()), in.cost(), "PHP", fund, unit.get().id(), Set.of()));
@@ -428,6 +436,8 @@ class RegisterService {
             throw new Errors.RuleViolation("REQUIRED", "The description is required");
         }
         a.edit(d);
+        validation.enforce(AssetValidationTarget.CODE, clock.today(), AssetValidationTarget.subject(a, classes.findById(a.getClassId())
+                .map(AssetClass::getCode).orElse(null), org.unit(a.getOrgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null)), "property record");
         history.record(a, clock.today(), "UPDATED", null, null, null, "Details updated", currentUser.requireId());
         return view(a);
     }
@@ -474,7 +484,7 @@ class RegisterService {
             BigDecimal accumulatedDepreciation, BigDecimal accumulatedImpairment, LocalDate depreciatedThrough, BigDecimal bookValue, String fundCode, String orgUnitCode, String location,
             String supplierName, String poNo, String iarNo, String drNo, String invoiceNo, LocalDate warrantyUntil, String insurancePolicyNo,
             String insuranceCompany, BigDecimal insuranceAmount, LocalDate insuranceFrom, LocalDate insuranceTo, String source, String status,
-            String custodianNo, String custodianName, boolean expensed, String itemCode) {
+            String custodianNo, String custodianName, boolean expensed, String itemCode, boolean heldForSale, BigDecimal revaluationSurplus) {
     }
 
     @Transactional(readOnly = true)
@@ -499,7 +509,7 @@ class RegisterService {
                         .orElse(null), a.getPoNo(), a.getIarNo(), a.getDrNo(), a.getInvoiceNo(), a.getWarrantyUntil(), a.getInsurancePolicyNo(),
                 a.getInsuranceCompany(), a.getInsuranceAmount(), a.getInsuranceFrom(), a.getInsuranceTo(), a.getSource().name(), a.getStatus().name(),
                 custodian.map(EmployeeDirectory.EmployeeRef::employeeNo).orElse(null), custodian.map(EmployeeDirectory.EmployeeRef::name).orElse(null),
-                a.isExpensed(), a.getItemCode());
+                a.isExpensed(), a.getItemCode(), a.isHeldForSale(), a.getRevaluationSurplus());
     }
 
     private static LocalDate date(String s) {

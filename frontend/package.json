@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p tsconfig.json && vite build",
-    "deploy:pages": "wrangler pages deploy dist --project-name fas",
+    "build": "node scripts/gen-search-tabs.mjs && tsc --noEmit -p tsconfig.json && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "gen:api": "node scripts/gen-endpoints.mjs",
+    "gen:search-tabs": "node scripts/gen-search-tabs.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -19,7 +19,7 @@
     "@tanstack/react-query": "5.104.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router": "8.4.0"
+    "react-router": "8.5.3"
   },
   "devDependencies": {
     "@playwright/test": "1.64.0",

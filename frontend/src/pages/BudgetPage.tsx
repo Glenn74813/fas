@@ -29,10 +29,13 @@ import type {
   Voucher, VoucherPreview,
 } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, formatDateTime, useAction } from '../app/components'
-import { ACCOUNTS, AccountField } from '../app/AccountField'
+import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 import { AppTab, BudgetReportsTab, ProposalsTab } from './BudgetPlanning'
+import { PickField } from '../app/PickField'
+import { useReportBy } from '../app/ReportBy'
 
 /** Share of the budget already used (all stages), for the utilization column. Null when there is no budget. */
 export function utilization(a: Pick<BudgetAvailability, 'budget' | 'available'>): number | null {
@@ -96,18 +99,25 @@ export function BudgetPage() {
 }
 
 function Utilization({ year }: { year: number }) {
+  const accountNames = useAccountNames()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
   const [fund, setFund] = useState('')
-  const lines = useQuery({ queryKey: ['budget', year, fund], enabled: year > 1999,
-    queryFn: () => api<BudgetAvailability[]>(`/api/v1/budget/utilization?year=${year}${fund ? `&fund=${fund}` : ''}`) })
+  const by = useReportBy()
+  const lines = useQuery({ queryKey: ['budget', year, fund, by.unitId], enabled: year > 1999,
+    queryFn: () => api<BudgetAvailability[]>(`/api/v1/budget/utilization?year=${year}${fund ? `&fund=${fund}` : ''}${by.param}`) })
   const [ledgerOf, setLedgerOf] = useState<BudgetAvailability | null>(null)
   const sum = (k: keyof BudgetAvailability) => (lines.data ?? []).reduce((s, l) => s + (l[k] as number), 0)
   return (
     <>
-      <TextField select label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 180, mb: 2 }}>
-        <MenuItem value="">All funds</MenuItem>
-        {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-      </TextField>
+      <Stack direction="row" sx={{ gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <PickField label="Fund" value={fund} onChange={(e) => setFund(e.target.value)} sx={{ minWidth: 180 }}>
+          <MenuItem value="">All funds</MenuItem>
+          {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
+        </PickField>
+        {by.field}
+      </Stack>
       <ErrorAlert error={lines.error} />
       <Table size="small" aria-label="Budget utilization">
         <TableHead>
@@ -120,8 +130,8 @@ function Utilization({ year }: { year: number }) {
         <TableBody>
           {(lines.data ?? []).map((l) => (
             <TableRow key={l.budgetLineId} hover sx={{ cursor: 'pointer' }} onClick={() => setLedgerOf(l)}>
-              <TableCell>{l.fundCode}</TableCell><TableCell>{l.orgUnitCode}</TableCell>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{l.budgetAccountCode}</TableCell>
+              <TableCell>{fundName(l.fundCode)}</TableCell><TableCell>{officeName(l.orgUnitCode)}</TableCell>
+              <TableCell><span style={{ fontFamily: 'monospace' }}>{l.budgetAccountCode}</span> {accountNames.get(l.budgetAccountCode ?? '') ?? ''}</TableCell>
               <TableCell>{l.controlMode ? <Chip size="small" label={l.controlMode.toLowerCase()} color={l.controlMode === 'HARD' ? 'error' : 'warning'} variant="outlined" /> : <Chip size="small" label="not set" />}</TableCell>
               <TableCell align="right">{peso(l.budget)}</TableCell><TableCell align="right">{peso(l.preCommitment)}</TableCell>
               <TableCell align="right">{peso(l.commitment)}</TableCell><TableCell align="right">{peso(l.actual)}</TableCell>
@@ -148,10 +158,13 @@ function Utilization({ year }: { year: number }) {
 }
 
 function LedgerDialog({ line, onClose }: { line: BudgetAvailability; onClose: () => void }) {
+  const accountNames = useAccountNames()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const entries = useQuery({ queryKey: ['budget-ledger', line.budgetLineId], queryFn: () => api<BudgetLedgerEntry[]>(`/api/v1/budget/lines/${line.budgetLineId}/ledger`) })
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="lg">
-      <DialogTitle>Budget ledger — {line.fundCode} · {line.orgUnitCode} · {line.budgetAccountCode}</DialogTitle>
+      <DialogTitle>Budget ledger — {fundName(line.fundCode)} · {officeName(line.orgUnitCode)} · {line.budgetAccountCode} {accountNames.get(line.budgetAccountCode ?? '') ?? ''}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={entries.error} />
         <Table size="small">
@@ -180,6 +193,9 @@ function Amendments({ year }: { year: number }) {
   const { can } = useSession()
   const list = useQuery({ queryKey: ['budget-amendments', year], enabled: year > 1999, queryFn: () => api<BudgetAmendment[]>(`/api/v1/budget/amendments?year=${year}`) })
   const [creating, setCreating] = useState(false)
+  const accountNames = useAccountNames()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   return (
     <>
       {can('bud:budget:manage') && <Button variant="contained" sx={{ mb: 2 }} onClick={() => setCreating(true)}>Request amendment</Button>}
@@ -191,7 +207,7 @@ function Amendments({ year }: { year: number }) {
             <TableRow key={a.id}>
               <TableCell>{new Date(a.requestedAt).toLocaleDateString()}</TableCell><TableCell>{a.kind.toLowerCase()}</TableCell>
               <TableCell>{a.reference ?? '—'}</TableCell><TableCell>{a.reason}</TableCell>
-              <TableCell>{a.lines.map((l, i) => <div key={i}>{l.fundCode} {l.orgUnitCode} {l.accountCode}: {peso(l.delta)}</div>)}</TableCell>
+              <TableCell>{a.lines.map((l, i) => <div key={i}>{fundName(l.fundCode)} · {officeName(l.orgUnitCode)} · {l.accountCode} {accountNames.get(l.accountCode ?? '') ?? ''}: {peso(l.delta)}</div>)}</TableCell>
               <TableCell><Chip size="small" label={a.status.replace('_', ' ').toLowerCase()} /></TableCell>
             </TableRow>
           ))}
@@ -220,11 +236,11 @@ function AmendmentDialog({ year, onClose }: { year: number; onClose: () => void 
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1 }}>
-          <TextField select label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 180 }}>
+          <PickField label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 180 }}>
             <MenuItem value="SUPPLEMENTAL">Supplemental (adds)</MenuItem>
             <MenuItem value="REDUCTION">Reduction (subtracts)</MenuItem>
             <MenuItem value="REALIGNMENT">Realignment (nets to zero per fund)</MenuItem>
-          </TextField>
+          </PickField>
           <TextField label="Authority (e.g. board resolution)" value={reference} onChange={(e) => setReference(e.target.value)} sx={{ flex: 1 }} />
         </Stack>
         <Table size="small">
@@ -232,12 +248,12 @@ function AmendmentDialog({ year, onClose }: { year: number; onClose: () => void 
           <TableBody>
             {lines.map((l, i) => (
               <TableRow key={i}>
-                <TableCell><TextField select size="small" value={l.fundCode} onChange={(e) => setLine(i, { fundCode: e.target.value })} sx={{ minWidth: 120 }} aria-label="Fund">
+                <TableCell><PickField size="small" value={l.fundCode} onChange={(e) => setLine(i, { fundCode: e.target.value })} sx={{ minWidth: 120 }} aria-label="Fund">
                   {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-                </TextField></TableCell>
-                <TableCell><TextField select size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ minWidth: 180 }} aria-label="Org unit">
+                </PickField></TableCell>
+                <TableCell><PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ minWidth: 180 }} aria-label="Org unit">
                   {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-                </TextField></TableCell>
+                </PickField></TableCell>
                 <TableCell><AccountField label="" ariaLabel="Account" value={l.accountCode} onChange={(code) => setLine(i, { accountCode: code })} rule={ACCOUNTS.expense} width={240} /></TableCell>
                 <TableCell><TextField size="small" value={l.delta} onChange={(e) => setLine(i, { delta: e.target.value })} aria-label="Change" slotProps={{ htmlInput: { inputMode: 'decimal' } }} /></TableCell>
                 <TableCell><IconButton size="small" aria-label={`Remove line ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</IconButton></TableCell>
@@ -259,6 +275,9 @@ function AmendmentDialog({ year, onClose }: { year: number; onClose: () => void 
 
 function Overrides({ year }: { year: number }) {
   const { can } = useSession()
+  const accountNames = useAccountNames()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const list = useQuery({ queryKey: ['budget-overrides'], queryFn: () => api<BudgetOverride[]>('/api/v1/budget/overrides') })
   const [requesting, setRequesting] = useState(false)
   // The list has no year filter of its own; an override counts in the year it was requested.
@@ -273,7 +292,7 @@ function Overrides({ year }: { year: number }) {
           {rows.map((o) => (
             <TableRow key={o.id}>
               <TableCell>{formatDateTime(o.requestedAt)}</TableCell><TableCell>{sourceLabel(o.sourceType)} {o.sourceRef}</TableCell>
-              <TableCell>{o.fundCode} {o.orgUnitCode} {o.accountCode}</TableCell>
+              <TableCell>{fundName(o.fundCode)} · {officeName(o.orgUnitCode)} · {o.accountCode} {accountNames.get(o.accountCode ?? '') ?? ''}</TableCell>
               <TableCell align="right">{peso(o.amount)}</TableCell><TableCell align="right">{peso(o.availableAtRequest)}</TableCell>
               <TableCell>{o.reason}</TableCell><TableCell>{o.requestedBy}</TableCell><TableCell>{o.decidedBy ?? '—'}</TableCell>
               <TableCell><Chip size="small" label={OVERRIDE_STATUS[o.status] ?? o.status.replace(/_/g, ' ').toLowerCase()} /></TableCell>
@@ -370,6 +389,9 @@ async function overrideDocuments(kind: OverrideKind): Promise<OverrideDoc[]> {
  */
 export function RequestOverrideDialog({ kind: fixedKind, id: fixedId, onClose }: { kind?: OverrideKind; id?: string; onClose: () => void }) {
   const [kind, setKind] = useState<OverrideKind>(fixedKind ?? 'voucher')
+  const accountNames = useAccountNames()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const [id, setId] = useState(fixedId ?? '')
   const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
   const docs = useQuery({ queryKey: ['override-docs', kind], enabled: !fixedId, queryFn: () => overrideDocuments(kind) })
@@ -392,13 +414,13 @@ export function RequestOverrideDialog({ kind: fixedKind, id: fixedId, onClose }:
         <ErrorAlert error={units.error ?? docs.error ?? target.error ?? save.error} />
         {!fixedId && (
           <Stack direction="row" sx={{ gap: 2, my: 1 }}>
-            <TextField select label="Document type" value={kind} onChange={(e) => { setKind(e.target.value as OverrideKind); setId(''); pick(0) }} sx={{ minWidth: 180 }}>
+            <PickField label="Document type" value={kind} onChange={(e) => { setKind(e.target.value as OverrideKind); setId(''); pick(0) }} sx={{ minWidth: 180 }}>
               {(Object.keys(OVERRIDE_SOURCE) as OverrideKind[]).map((k) => <MenuItem key={k} value={k}>{OVERRIDE_SOURCE[k].label}</MenuItem>)}
-            </TextField>
-            <TextField select label="Document" value={id} onChange={(e) => { setId(e.target.value); pick(0) }} sx={{ flex: 1 }}
+            </PickField>
+            <PickField label="Document" value={id} onChange={(e) => { setId(e.target.value); pick(0) }} sx={{ flex: 1 }}
               helperText={docs.data?.length === 0 ? 'No document of this type is waiting for its budget check.' : kind === 'voucher' ? 'Vouchers awaiting approval' : undefined}>
               {(docs.data ?? []).map((d) => <MenuItem key={d.id} value={d.id}>{d.label}</MenuItem>)}
-            </TextField>
+            </PickField>
           </Stack>
         )}
         {t && (
@@ -409,11 +431,11 @@ export function RequestOverrideDialog({ kind: fixedKind, id: fixedId, onClose }:
             {t.choices.length === 0 && <Alert severity="info">This document charges no budget-controlled line.</Alert>}
             {t.choices.length > 0 && (
               <>
-                <TextField select label="Budget line" value={choice} onChange={(e) => pick(Number(e.target.value))} fullWidth sx={{ mb: 2 }}>
+                <PickField label="Budget line" value={choice} onChange={(e) => pick(Number(e.target.value))} fullWidth sx={{ mb: 2 }}>
                   {t.choices.map((c, i) => (
-                    <MenuItem key={i} value={i}>{c.lineNo ? `Line ${c.lineNo}: ` : ''}{t.fundCode} · {c.orgUnitCode} · {c.accountCode} — short by {peso(c.shortfall)}</MenuItem>
+                    <MenuItem key={i} value={i}>{c.lineNo ? `Line ${c.lineNo}: ` : ''}{fundName(t.fundCode)} · {officeName(c.orgUnitCode)} · {c.accountCode} {accountNames.get(c.accountCode ?? '') ?? ''} — short by {peso(c.shortfall)}</MenuItem>
                   ))}
-                </TextField>
+                </PickField>
                 <TextField label="Amount beyond the budget" value={amount ?? String(line?.shortfall ?? '')} onChange={(e) => setAmount(e.target.value)} fullWidth sx={{ mb: 2 }}
                   slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
                 <TextField label="Why the budget must be exceeded" value={reason} onChange={(e) => setReason(e.target.value)} fullWidth multiline minRows={2} required

@@ -91,7 +91,7 @@ Still open, as they wait on PCSO or COA:
 - **Item 10:** closing through the Revenue and Expense Summary account.
 - **Item 17:** whether PCSO, as a GOCC, presents a budget-versus-actual statement.
 - **Item 20:** whether the GAM cash journals are kept as books besides the PFRS/BIR books.
-- **Item 16:** PCSO's own SPLC, IIRUP and RegSPI workbooks have no cells for the UACS, impairment, repair, officer and re-issue fields. They print as PCSO keeps them; adding the fields means a revised workbook from PCSO.
+- **Item 16:** addressed in [increment 61](../increment-61.md): the SPLC, IIRUP and nine other property and supply forms now print from COA's own layouts. The UACS code, impairment and repair cells of the SPLC print blank until the data is held.
 
 7. **PPE depreciation:**
    - the GAM 15th-of-month start rule cannot be set;

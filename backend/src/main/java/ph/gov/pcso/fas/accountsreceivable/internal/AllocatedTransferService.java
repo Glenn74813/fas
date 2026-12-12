@@ -15,8 +15,10 @@ import ph.gov.pcso.fas.accounting.PostingApi;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
 import ph.gov.pcso.fas.cashmanagement.BankAccountDirectory;
+import ph.gov.pcso.fas.cashmanagement.TransferControls;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
+import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
@@ -45,10 +47,12 @@ class AllocatedTransferService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final TransferControls limits;
 
     AllocatedTransferService(RemittanceTransferRepository transfers, RemittanceRepository remittances, BankAccountDirectory banks,
             PostingApi posting, AccountDetermination rules, OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser,
-            BusinessClock clock, AuditTrail audit) {
+            BusinessClock clock, AuditTrail audit, TransferControls limits) {
+        this.limits = limits;
         this.transfers = transfers;
         this.remittances = remittances;
         this.banks = banks;
@@ -111,23 +115,38 @@ class AllocatedTransferService {
     @Transactional
     public TransferView request(UUID collectingAccountId, UUID fundAccountId, BigDecimal amount, LocalDate date, String reference) {
         access.require(REQUEST);
-        var from = banks.find(collectingAccountId).orElseThrow(() -> new Errors.NotFound("Collecting account"));
-        var to = banks.find(fundAccountId).orElseThrow(() -> new Errors.NotFound("Fund account"));
-        if (from.id() == to.id()) {
-            throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose the fund's own account as the destination");
-        }
-        if (!from.active() || !to.active()) {
-            throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Both bank accounts must be active");
-        }
-        if (amount == null || amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) {
-            throw new Errors.RuleViolation("INVALID_AMOUNT", "A positive amount in centavos is required");
-        }
-        var d = date == null ? clock.today() : date;
-        var position = positions(from.id(), null).get(to.fundCode());
-        var available = position == null ? BigDecimal.ZERO : position.available();
-        if (amount.compareTo(available) > 0) {
-            throw new Errors.RuleViolation("BEYOND_ALLOCATION", "Only " + money(available) + " of the collections in " + from.code()
-                    + " is allocated to the " + to.fundCode() + " fund and not yet transferred");
+        // TOR 1.20: the approved transfer limits apply, and every refusal is kept in the transfer exception log
+        BankAccountDirectory.BankAccountRef from;
+        BankAccountDirectory.BankAccountRef to;
+        LocalDate d;
+        try {
+            from = banks.find(collectingAccountId).orElseThrow(() -> new Errors.NotFound("Collecting account"));
+            to = banks.find(fundAccountId).orElseThrow(() -> new Errors.NotFound("Fund account"));
+            if (from.id() == to.id()) {
+                throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose the fund's own account as the destination");
+            }
+            if (!from.active() || !to.active()) {
+                throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Both bank accounts must be active");
+            }
+            if (amount == null || amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) {
+                throw new Errors.RuleViolation("INVALID_AMOUNT", "A positive amount in centavos is required");
+            }
+            d = date == null ? clock.today() : date;
+            var position = positions(from.id(), null).get(to.fundCode());
+            var available = position == null ? BigDecimal.ZERO : position.available();
+            if (amount.compareTo(available) > 0) {
+                throw new Errors.RuleViolation("BEYOND_ALLOCATION", "Only " + money(available) + " of the collections in " + from.code()
+                        + " is allocated to the " + to.fundCode() + " fund and not yet transferred");
+            }
+            limits.enforce(new TransferControls.Attempt(TransferControls.Kind.ALLOCATED_TRANSFER, from.id(), to.id(), amount, d));
+        } catch (DomainException refusal) {
+            if (!TransferControls.logged(refusal)) {
+                limits.refused(new TransferControls.Attempt(TransferControls.Kind.ALLOCATED_TRANSFER,
+                        collectingAccountId == null ? null : banks.find(collectingAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(null),
+                        fundAccountId == null ? null : banks.find(fundAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(null), amount, date),
+                        refusal);
+            }
+            throw refusal;
         }
         var t = transfers.save(new RemittanceTransfer(from.id(), to.id(), to.fundCode(), amount, d,
                 reference == null || reference.isBlank() ? null : reference.trim(), currentUser.requireId(), clock.now()));
@@ -157,7 +176,8 @@ class AllocatedTransferService {
                                 new PostingApi.Line(to.glAccountCode(), t.getFundCode(), org.unit(to.orgUnitId()).orElseThrow().publicId(),
                                         t.getAmount(), null, text, null, null),
                                 new PostingApi.Line(rules.account(RemittanceService.EVENT, RemittanceService.UNTRANSFERRED, t.getFundCode(), null, d),
-                                        t.getFundCode(), org.unit(from.orgUnitId()).orElseThrow().publicId(), null, t.getAmount(), text, null, null))));
+                                        t.getFundCode(), org.unit(from.orgUnitId()).orElseThrow().publicId(), null, t.getAmount(), text, null, null)))
+                .approvedBy(e.initiatorUserId(), null, e.actorUserId(), clock.now()));
                 t.decide("POSTED", e.actorUserId(), clock.now(), posted.journalId());
             }
             case REJECTED, RETURNED -> t.decide("REJECTED", e.actorUserId(), clock.now(), null);

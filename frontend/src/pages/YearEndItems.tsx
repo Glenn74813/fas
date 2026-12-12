@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
 import { ErrorAlert, formatDate } from '../app/components'
+import { useAccountNames } from '../app/AccountField'
+import { useFundNames } from '../app/names'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
 
@@ -16,6 +18,8 @@ interface Checks { asOf: string; checks: { bankAccountCode: string; checkNo: str
  */
 export function YearEndItems() {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const accountNames = useAccountNames()
   const [asOf, setAsOf] = useState(`${new Date().getFullYear()}-12-31`)
   const pcvs = useQuery({ queryKey: ['year-end-pcvs', asOf], enabled: can('cash:pcf:manage'), queryFn: () => api<Pcvs>(`/api/v1/cash/petty-cash/unreplenished?asOf=${asOf}`) })
   const checks = useQuery({ queryKey: ['year-end-checks', asOf], enabled: can('chk:check:read'), queryFn: () => api<Checks>(`/api/v1/checks/unreleased?asOf=${asOf}`) })
@@ -38,7 +42,7 @@ export function YearEndItems() {
             <TableBody>
               {(pcvs.data?.vouchers ?? []).map((v) => (
                 <TableRow key={v.pcvNo}><TableCell>{v.pcvNo}</TableCell><TableCell>{formatDate(v.pcvDate)}</TableCell><TableCell>{v.payee}</TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace' }}>{v.accountCode}</TableCell><TableCell align="right">{peso(v.amount)}</TableCell></TableRow>
+                  <TableCell><span style={{ fontFamily: 'monospace' }}>{v.accountCode}</span> {accountNames.get(v.accountCode) ?? ''}</TableCell><TableCell align="right">{peso(v.amount)}</TableCell></TableRow>
               ))}
               {pcvs.data?.vouchers.length === 0 && <TableRow><TableCell colSpan={5}>None.</TableCell></TableRow>}
             </TableBody>
@@ -66,7 +70,7 @@ export function YearEndItems() {
             </TableBody>
           </Table>
           {(checks.data?.byBankAccount ?? []).map((t) => (
-            <Typography key={t.bankAccountCode} variant="body2">Dr {t.glAccountCode} ({t.bankAccountCode}, {t.fundCode}): {peso(t.amount)} for {t.checks} check(s)</Typography>
+            <Typography key={t.bankAccountCode} variant="body2">Dr {t.glAccountCode} {accountNames.get(t.glAccountCode) ?? ''} ({t.bankAccountCode}, {fundName(t.fundCode)}): {peso(t.amount)} for {t.checks} check(s)</Typography>
           ))}
         </>
       )}

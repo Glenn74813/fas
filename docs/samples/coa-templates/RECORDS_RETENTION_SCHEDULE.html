@@ -1,0 +1,23 @@
+<!-- Sample template: the records retention schedule as approved (TOR 1.13; NAP General Records Disposition Schedule,
+     General Circular No. 5, s. 2023). PCSO approves its own form under Document templates. -->
+<style>
+  .f { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; color: #000; }
+  .f .copy { text-align: right; font-size: 7pt; }
+  .f h1 { font-size: 11pt; text-align: center; margin: 0; }
+  .f .sub { text-align: center; margin: 0 0 8pt; }
+  .f table { width: 100%; border-collapse: collapse; }
+  .f th, .f td { border: 0.75pt solid #000; padding: 2pt 3pt; vertical-align: top; }
+  .f th { background: #f2f2f2; }
+  .f .sig td { border: none; text-align: center; padding-top: 30pt; }
+</style>
+<div class="f">
+  <div class="copy">{{copyLabel}}</div>
+  <h1>{{taxpayerName}}<div style="text-align: center; font-size: 9px; font-weight: normal">{{taxpayerAddress}}</div>RECORDS RETENTION SCHEDULE</h1>
+  <div class="sub">In force on {{asOf}} · {{count}} kinds of record</div>
+  <table>
+    <tr><th>Records</th><th>Kept by</th><th>Records series</th><th>GRDS item</th><th>Retention</th><th>Active years</th><th>Period starts</th><th>Legal basis</th><th>From</th><th>Records</th><th>Archived</th><th>Disposed of</th><th>Holds</th></tr>
+    {{#rows}}<tr><td>{{name}}</td><td>{{module}}</td><td>{{series}}</td><td>{{grdsItem}}</td><td>{{retention}}</td><td>{{activeYears}}</td><td>{{trigger}}</td><td>{{legalBasis}}</td><td>{{effectiveFrom}}</td><td>{{records}}</td><td>{{archived}}</td><td>{{disposed}}</td><td>{{holds}}</td></tr>{{/rows}}
+  </table>
+  <table class="sig"><tr><td>______________________________<br>Records Officer</td><td>______________________________<br>Records Management Committee</td></tr></table>
+  <p style="font-size: 7pt">Printed by {{printedBy}}, {{printedAt}}.</p>
+</div>

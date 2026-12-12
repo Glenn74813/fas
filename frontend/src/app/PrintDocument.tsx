@@ -2,6 +2,8 @@ import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { api, downloadPost } from '../api/client'
 import { ErrorAlert, today as todayIso, useAction } from './components'
+import { PickField } from './PickField'
+import { useReportBy } from './ReportBy'
 
 interface Printed { documentType: string; ref: string; templateName: string; templateVersion: number; copyNo: number; reprint: boolean; html: string; excel: boolean }
 
@@ -22,12 +24,14 @@ export function PrintDialog({ type, docRef, params, title, onClose, children }: 
   const p = print.data
   const body = { documentType: type, ref: docRef, params: params ?? {} }
   const excel = useAction(() => downloadPost('/api/v1/documents/export-excel', body, `${type.toLowerCase()}.xlsx`), [])
+  // a PDF made on the server (fonts embedded, the template's page size); each download is a logged copy, like Print
+  const pdf = useAction(() => downloadPost('/api/v1/documents/print?format=pdf', body, `${type.toLowerCase()}.pdf`), [])
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="lg">
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         {children}
-        <ErrorAlert error={print.error ?? excel.error} />
+        <ErrorAlert error={print.error ?? excel.error ?? pdf.error} />
         {p && (
           <>
             <Stack direction="row" sx={{ gap: 1, alignItems: 'center', mb: 1 }}>
@@ -44,6 +48,7 @@ export function PrintDialog({ type, docRef, params, title, onClose, children }: 
         <Button onClick={onClose}>Close</Button>
         <Button disabled={!p} onClick={() => void downloadPost('/api/v1/documents/export', body, `${type.toLowerCase()}.csv`)}>Save as CSV</Button>
         {p?.excel && <Button disabled={excel.isPending} onClick={() => excel.mutate(undefined)}>Save as Excel</Button>}
+        <Button disabled={!p || pdf.isPending} onClick={() => pdf.mutate(undefined)} title="A PDF made on the server; it is logged as another copy">Download PDF</Button>
         <Button variant="contained" disabled={!p} onClick={() => frame.current?.contentWindow?.print()}>Print</Button>
       </DialogActions>
     </Dialog>
@@ -71,6 +76,8 @@ export interface CoaReport {
   params?: Record<string, string>
   /** A value to pick first (an item, a class, an employee); without `param` the picked value is the ref, and the as-of date goes to params.asOf. */
   choose?: { label: string; param?: string; options: { value: string; label: string }[] }
+  /** Can be printed for the offices under a sector, region, branch … (TOR 1.2): shows "Report by". */
+  byDimension?: boolean
 }
 
 /** Pick a COA report, its dates and any choice it needs, then print it in its approved template. */
@@ -81,25 +88,28 @@ export function CoaReports({ reports, title = 'Print a COA report' }: { reports:
   const [to, setTo] = useState(today)
   const [choice, setChoice] = useState('')
   const [open, setOpen] = useState(false)
+  const by = useReportBy(to)
   const r = reports.find((x) => x.label === picked)
   if (!r) return null
   const ref = r.choose && !r.choose.param ? choice : r.dates === 'period' ? `${from}:${to}` : r.dates === 'asOf' ? to : 'today'
   const params: Record<string, string> = { ...(r.params ?? {}) }
   if (r.choose?.param) params[r.choose.param] = choice
   if (r.choose && !r.choose.param && r.dates !== 'none') params.asOf = to
+  if (r.byDimension) Object.assign(params, by.params)
   const ready = !r.choose || !!choice
   return (
     <Stack direction="row" sx={{ gap: 1.5, alignItems: 'center', flexWrap: 'wrap', my: 1 }}>
-      <TextField select size="small" label={title} value={picked} onChange={(e) => { setPicked(e.target.value); setChoice('') }} sx={{ minWidth: 320 }}>
+      <PickField size="small" label={title} value={picked} onChange={(e) => { setPicked(e.target.value); setChoice('') }} sx={{ minWidth: 320 }}>
         {reports.map((x) => <MenuItem key={x.label} value={x.label}>{x.label}</MenuItem>)}
-      </TextField>
+      </PickField>
       {r.choose && (
-        <TextField select size="small" label={r.choose.label} value={choice} onChange={(e) => setChoice(e.target.value)} sx={{ minWidth: 240 }}>
+        <PickField size="small" label={r.choose.label} value={choice} onChange={(e) => setChoice(e.target.value)} sx={{ minWidth: 240 }}>
           {r.choose.options.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
-        </TextField>
+        </PickField>
       )}
       {r.dates === 'period' && <TextField type="date" size="small" label="From" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />}
       {r.dates !== 'none' && <TextField type="date" size="small" label={r.dates === 'period' ? 'To' : 'As of'} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />}
+      {r.byDimension && by.field}
       <Button variant="outlined" disabled={!ready} onClick={() => setOpen(true)}>Print</Button>
       {open && <PrintDialog type={r.type} docRef={ref} params={params} title={r.label} onClose={() => setOpen(false)} />}
     </Stack>

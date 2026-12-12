@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.accountsreceivable.EmployeeDirectory;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
@@ -33,9 +34,12 @@ class FaReports {
     private final AccessGuard access;
     private final CurrentUser currentUser;
     private final BusinessClock clock;
+    private final ReportingDimensions dimensions;
 
     FaReports(AssetRepository assets, AssetEventRepository events, AccountabilityRepository accountabilities, RegisterService register,
-            EmployeeDirectory employees, OrgDirectory org, AccessGuard access, CurrentUser currentUser, BusinessClock clock) {
+            EmployeeDirectory employees, OrgDirectory org, AccessGuard access, CurrentUser currentUser, BusinessClock clock,
+            ReportingDimensions dimensions) {
+        this.dimensions = dimensions;
         this.currentUser = currentUser;
         this.assets = assets;
         this.events = events;
@@ -47,15 +51,23 @@ class FaReports {
         this.clock = clock;
     }
 
-    record MasterList(List<RegisterService.AssetView> rows, BigDecimal cost, BigDecimal accumulated, BigDecimal bookValue) {
+    /** {@code coverage}: the reporting dimension covered (TOR 1.2; assets by their accountable office), empty for all offices. */
+    record MasterList(List<RegisterService.AssetView> rows, BigDecimal cost, BigDecimal accumulated, BigDecimal bookValue, String coverage) {
     }
 
     /** Every registered asset; filters are optional (status, class, kind, office, text in number/description/serial). */
     @Transactional(readOnly = true)
     public MasterList masterList(String status, String classCode, String kind, String orgUnitCode, String q) {
+        return masterList(status, classCode, kind, orgUnitCode, q, ReportingDimensions.By.ALL, null);
+    }
+
+    /** As above for the assets of the offices under a unit of a reporting dimension (TOR 1.2) as the structure stood on {@code asOf}. */
+    @Transactional(readOnly = true)
+    public MasterList masterList(String status, String classCode, String kind, String orgUnitCode, String q, ReportingDimensions.By dimension, LocalDate asOf) {
         access.require(Fa.READ);
+        var by = dimensions.filter(dimension, asOf == null ? clock.today() : asOf);
         var text = q == null || q.isBlank() ? null : q.trim().toLowerCase(Locale.ROOT);
-        var rows = assets.register().stream().map(register::view)
+        var rows = assets.register().stream().filter(a -> by.includes(a.getOrgUnitId())).map(register::view)
                 .filter(a -> status == null || status.isBlank() ? !"DISPOSED".equals(a.status()) : a.status().equalsIgnoreCase(status))
                 .filter(a -> classCode == null || classCode.isBlank() || a.classCode().equalsIgnoreCase(classCode))
                 .filter(a -> kind == null || kind.isBlank() || a.kind().equalsIgnoreCase(kind))
@@ -65,11 +77,11 @@ class FaReports {
                 .toList();
         return new MasterList(rows, rows.stream().map(RegisterService.AssetView::acquisitionCost).reduce(BigDecimal.ZERO, BigDecimal::add),
                 rows.stream().map(RegisterService.AssetView::accumulatedDepreciation).reduce(BigDecimal.ZERO, BigDecimal::add),
-                rows.stream().map(RegisterService.AssetView::bookValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+                rows.stream().map(RegisterService.AssetView::bookValue).reduce(BigDecimal.ZERO, BigDecimal::add), by.label());
     }
 
     record CardLine(LocalDate date, String event, String docType, String docNo, String custodian, String orgUnitCode, BigDecimal amount,
-            BigDecimal accumulated, String status, String remarks) {
+            BigDecimal accumulated, String status, String remarks, java.time.Instant recordedAt) {
     }
 
     record PropertyCard(RegisterService.AssetView asset, List<CardLine> lines) {
@@ -82,7 +94,7 @@ class FaReports {
         var lines = events.card(a.getId()).stream().map(e -> new CardLine(e.getEventDate(), e.getEventType(), e.getDocType(), e.getDocNo(),
                 e.getCustodianId() == null ? null : employees.findById(e.getCustodianId()).map(EmployeeDirectory.EmployeeRef::name).orElse(null),
                 e.getOrgUnitId() == null ? null : org.unit(e.getOrgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null), e.getAmount(), e.getAccumulatedAfter(),
-                e.getStatusAfter(), e.getRemarks())).toList();
+                e.getStatusAfter(), e.getRemarks(), e.getCreatedAt())).toList();
         return new PropertyCard(register.view(a), lines);
     }
 
@@ -169,13 +181,14 @@ class FaReports {
                 }).map(a -> new InactiveRow(register.view(a), last.getOrDefault(a.getId(), a.getAcquisitionDate()))).toList();
     }
 
-    record EmployeeOption(UUID id, String employeeNo, String name, String orgUnitCode) {
+    /** {@code employmentType}: PLANTILLA, CONTRACT_OF_SERVICE or JOB_ORDER. */
+    record EmployeeOption(UUID id, String employeeNo, String name, String orgUnitCode, String employmentType) {
     }
 
     @Transactional(readOnly = true)
     public List<EmployeeOption> employees() {
         access.require(Fa.READ);
         return employees.active().stream().map(e -> new EmployeeOption(e.publicId(), e.employeeNo(), e.name(),
-                org.unit(e.orgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null))).toList();
+                org.unit(e.orgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null), e.employmentType())).toList();
     }
 }

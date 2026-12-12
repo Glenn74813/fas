@@ -25,4 +25,14 @@ public interface NumberingApi {
             String documentRef);
 
     void voidNumber(UUID allocationId, String reason);
+
+    /**
+     * Creates a series a module needs, on its first use, when no administrator has: by the system (no creator), audited,
+     * with no scope dimensions, and with {@code placeholderFormat} as its number format in force from the start (a version
+     * set by the system, no approver) until PCSO approves another under Settings.
+     *
+     * @param resetPolicy NEVER, YEARLY or MONTHLY
+     * @return whether it was created now (false when it already existed)
+     */
+    boolean ensureSeries(String code, String name, String documentType, String resetPolicy, String placeholderFormat);
 }

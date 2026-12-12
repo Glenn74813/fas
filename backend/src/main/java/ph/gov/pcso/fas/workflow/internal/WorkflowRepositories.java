@@ -67,10 +67,25 @@ interface ApprovalTaskRepository extends JpaRepository<ApprovalTask, Long> {
     @Query("select t from ApprovalTask t where t.status = 'OPEN' and t.dueAt < :now and t.escalatedAt is null")
     List<ApprovalTask> findOverdue(@Param("now") Instant now);
 
+    @Query("select t from ApprovalTask t where t.status = 'OPEN' and t.reminderAt < :now and t.remindedAt is null")
+    List<ApprovalTask> findReminderDue(@Param("now") Instant now);
+
+    /** Claims a task's reminder; 0 if another node already sent it. */
+    @Modifying
+    @Query("update ApprovalTask t set t.remindedAt = :now where t.id = :id and t.remindedAt is null and t.status = 'OPEN'")
+    int claimReminder(@Param("id") long id, @Param("now") Instant now);
+
+    @Query("select t from ApprovalTask t where t.openedAt >= :from and t.openedAt < :to order by t.openedAt")
+    List<ApprovalTask> findOpenedBetween(@Param("from") Instant from, @Param("to") Instant to);
+
     /** Claims an overdue task for escalation; returns 0 if another node already did (safe across instances). */
     @Modifying
     @Query("update ApprovalTask t set t.escalatedAt = :now where t.id = :id and t.escalatedAt is null and t.status = 'OPEN'")
     int claimEscalation(@Param("id") long id, @Param("now") Instant now);
+}
+
+interface WorkflowEscalationTierRepository extends JpaRepository<WorkflowEscalationTier, Long> {
+    List<WorkflowEscalationTier> findByStepIdOrderByTierNoAsc(long stepId);
 }
 
 interface DelegationRepository extends JpaRepository<Delegation, Long> {
@@ -82,6 +97,14 @@ interface DelegationRepository extends JpaRepository<Delegation, Long> {
               and (d.documentType is null or d.documentType = :documentType)
             """)
     List<Delegation> findActiveFor(@Param("delegate") long delegate, @Param("documentType") String documentType,
+            @Param("date") LocalDate date);
+
+    @Query("""
+            select d from Delegation d
+            where d.delegatorUserId = :delegator and d.status = 'ACTIVE' and d.validFrom <= :date and d.validTo >= :date
+              and (d.documentType is null or d.documentType = :documentType)
+            """)
+    List<Delegation> findActiveFrom(@Param("delegator") long delegator, @Param("documentType") String documentType,
             @Param("date") LocalDate date);
 
     @Query("""

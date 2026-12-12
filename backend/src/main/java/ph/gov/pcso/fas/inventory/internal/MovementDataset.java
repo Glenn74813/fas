@@ -33,7 +33,8 @@ class MovementDataset implements AdHocDataset {
         return """
                 inv.stock_movement m
                 JOIN inv.item i ON i.id = m.item_id
-                JOIN inv.warehouse w ON w.id = m.warehouse_id""";
+                JOIN inv.warehouse w ON w.id = m.warehouse_id
+                LEFT JOIN org.v_unit u ON u.id = COALESCE(m.org_unit_id, w.org_unit_id)""";
     }
 
     @Override
@@ -48,7 +49,8 @@ class MovementDataset implements AdHocDataset {
 
     @Override
     public List<Field> fields() {
-        return List.of(
+        // a movement is reported under the requesting office of an issue, else the office that keeps the warehouse (TOR 1.2)
+        var out = new java.util.ArrayList<Field>(List.of(
                 Field.date("movementDate", "Date", "m.movement_date"),
                 Field.choice("type", "Movement", "m.movement_type", List.of("RECEIPT", "ISSUE", "TRANSFER", "ADJUST", "RETURN", "REVALUE")),
                 Field.text("docType", "Document type", "m.doc_type"),
@@ -62,7 +64,11 @@ class MovementDataset implements AdHocDataset {
                 Field.amount("totalCost", "Total cost", "m.total_cost"),
                 Field.amount("balanceQty", "Balance quantity", "m.balance_qty"),
                 Field.amount("balanceCost", "Balance cost", "m.balance_cost"),
-                Field.text("createdAt", "Recorded at (UTC)", "CONVERT(NVARCHAR(19), m.created_at, 120)"));
+                Field.text("createdAt", "Recorded at (Manila time)", "CONVERT(NVARCHAR(19), DATEADD(HOUR, 8, m.created_at), 120)"),
+                Field.text("officeCode", "Office code", "u.code"),
+                Field.text("officeName", "Office", "u.name")));
+        out.addAll(AdHocDataset.dimensionFields("u"));
+        return out;
     }
 
     @Override

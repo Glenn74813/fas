@@ -182,37 +182,6 @@
    }
   ]
  },
- "RPCI": {
-  "source": "RPCI_20261110.xlsx",
-  "cells": {
-   "B6": "As at {{asOf}}",
-   "B8": "Fund Cluster: {{fundCluster}}",
-   "C27": "{{preparedBy}}",
-   "G27": "{{approvedBy}}"
-  },
-  "lists": [
-   {
-    "name": "rows",
-    "row": 15,
-    "deleteRows": [
-     16,
-     22
-    ],
-    "columns": {
-     "B": "article",
-     "C": "description",
-     "D": "stockNo",
-     "E": "unit",
-     "F": "unitValue",
-     "G": "perCard",
-     "H": "perCount",
-     "I": "shortageQty",
-     "J": "shortageValue",
-     "K": "remarks"
-    }
-   }
-  ]
- },
  "ITEM_MASTER_LIST": {
   "source": "Item_Master_List_20261110.xlsx",
   "cells": {

@@ -25,7 +25,8 @@ import { api, type Violation } from '../api/client'
 import type { ValidationField, ValidationRule, ValidationRulesView, ValidationTarget } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
 import { useSession } from '../app/session'
-import { CHECKS, CONDITIONS, STATUS_LABELS, checksFor, cleanRule, conditionFields, conditionsFor, describeRule, newRule, ruleReady, splitValues } from './validation'
+import { CHECKS, CONDITIONS, STATUS_LABELS, checksFor, cleanRule, comparableFields, conditionFields, conditionsFor, describeRule, newRule, ruleReady, splitValues } from './validation'
+import { PickField } from '../app/PickField'
 
 const KIND_LABELS = { TEXT: 'text', AMOUNT: 'amount', DATE: 'date' }
 
@@ -188,16 +189,16 @@ function RuleEditor({ view, onClose }: { view: ValidationRulesView; onClose: () 
               <Paper key={i} variant="outlined" sx={{ p: 1.5 }}>
                 <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
                   <TextField size="small" label="Rule name" value={r.name} onChange={(e) => set(i, { name: e.target.value })} sx={compact} />
-                  <TextField size="small" select label="Field" value={r.field} sx={compact}
+                  <PickField size="small" label="Field" value={r.field} sx={compact}
                     onChange={(e) => {
                       const f = fields.find((x) => x.key === e.target.value)
                       set(i, { field: e.target.value, check: checksFor(f?.kind).includes(r.check) ? r.check : 'REQUIRED', when: null })
                     }}>
                     {fields.map((f) => <MenuItem key={f.key} value={f.key}>{fieldLabel(f)}</MenuItem>)}
-                  </TextField>
-                  <TextField size="small" select label="Check" value={r.check} onChange={(e) => set(i, { check: e.target.value })} sx={compact}>
+                  </PickField>
+                  <PickField size="small" label="Check" value={r.check} onChange={(e) => set(i, { check: e.target.value, values: null, otherField: null })} sx={compact}>
                     {checksFor(field?.kind).map((c) => <MenuItem key={c} value={c}>{CHECKS[c]?.label}</MenuItem>)}
-                  </TextField>
+                  </PickField>
                   {(needs === 'number' || needs === 'whole') && (
                     <TextField size="small" type="number" label={needs === 'whole' ? (r.check === 'MAX_AGE_DAYS' ? 'Days' : 'Characters') : 'Amount'}
                       value={r.number ?? ''} onChange={(e) => set(i, { number: e.target.value === '' ? null : Number(e.target.value) })} sx={{ width: 130 }} />
@@ -207,25 +208,54 @@ function RuleEditor({ view, onClose }: { view: ValidationRulesView; onClose: () 
                       sx={compact} helperText="e.g. \d{3}-\d{3}-\d{3}" />
                   )}
                   {needs === 'values' && (
-                    <TextField size="small" label="Values, separated by commas" defaultValue={(r.values ?? []).join(', ')}
+                    <TextField size="small" label={r.check === 'STARTS_WITH' ? 'Beginnings, separated by commas' : 'Values, separated by commas'}
+                      defaultValue={(r.values ?? []).join(', ')}
                       onBlur={(e) => set(i, { values: splitValues(e.target.value) })} sx={compact} />
+                  )}
+                  {needs === 'range' && (
+                    <>
+                      <TextField size="small" label="From" value={r.values?.[0] ?? ''} sx={{ width: 150 }}
+                        onChange={(e) => set(i, { values: [e.target.value, r.values?.[1] ?? ''] })} />
+                      <TextField size="small" label="To" value={r.values?.[1] ?? ''} sx={{ width: 150 }}
+                        onChange={(e) => set(i, { values: [r.values?.[0] ?? '', e.target.value] })} />
+                    </>
+                  )}
+                  {needs === 'field' && (
+                    <PickField size="small" label="Compared with" value={r.otherField ?? ''} sx={compact}
+                      onChange={(e) => set(i, { otherField: e.target.value || null })}>
+                      {comparableFields(fields, r.field, !!field?.line).map((f) => <MenuItem key={f.key} value={f.key}>{fieldLabel(f)}</MenuItem>)}
+                    </PickField>
                   )}
                   <IconButton aria-label={`Remove rule ${i + 1}`} onClick={() => setRules(rules.filter((_, j) => j !== i))} size="small">✕</IconButton>
                 </Stack>
                 <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }}>
-                  <TextField size="small" select label="Only when" value={r.when?.field ?? ''} sx={compact}
+                  <PickField size="small" label="Only when" value={r.when?.field ?? ''} sx={compact}
                     slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
                     onChange={(e) => set(i, { when: e.target.value ? { field: e.target.value, op: 'IS', values: [] } : null })}>
                     <MenuItem value="">Always</MenuItem>
                     {condFields.map((f) => <MenuItem key={f.key} value={f.key}>{fieldLabel(f)}</MenuItem>)}
-                  </TextField>
+                  </PickField>
                   {r.when && (
-                    <TextField size="small" select label="Condition" value={r.when.op} sx={compact}
-                      onChange={(e) => set(i, { when: { ...r.when!, op: e.target.value } })}>
+                    <PickField size="small" label="Condition" value={r.when.op} sx={compact}
+                      onChange={(e) => set(i, { when: { ...r.when!, op: e.target.value, values: [], otherField: null } })}>
                       {conditionsFor(condField?.kind).map((c) => <MenuItem key={c} value={c}>{CONDITIONS[c]?.label}</MenuItem>)}
-                    </TextField>
+                    </PickField>
                   )}
-                  {r.when && CONDITIONS[r.when.op]?.values && (
+                  {r.when && CONDITIONS[r.when.op]?.input === 'range' && (
+                    <>
+                      <TextField size="small" label="From" value={r.when.values?.[0] ?? ''} sx={{ width: 150 }}
+                        onChange={(e) => set(i, { when: { ...r.when!, values: [e.target.value, r.when!.values?.[1] ?? ''] } })} />
+                      <TextField size="small" label="To" value={r.when.values?.[1] ?? ''} sx={{ width: 150 }}
+                        onChange={(e) => set(i, { when: { ...r.when!, values: [r.when!.values?.[0] ?? '', e.target.value] } })} />
+                    </>
+                  )}
+                  {r.when && CONDITIONS[r.when.op]?.input === 'field' && (
+                    <PickField size="small" label="Compared with" value={r.when.otherField ?? ''} sx={compact}
+                      onChange={(e) => set(i, { when: { ...r.when!, otherField: e.target.value || null } })}>
+                      {comparableFields(fields, r.when.field, !!field?.line).map((f) => <MenuItem key={f.key} value={f.key}>{fieldLabel(f)}</MenuItem>)}
+                    </PickField>
+                  )}
+                  {r.when && CONDITIONS[r.when.op]?.values && !CONDITIONS[r.when.op]?.input && (
                     <TextField size="small" label={condField?.kind === 'AMOUNT' && r.when.op !== 'IS' && r.when.op !== 'IS_NOT' ? 'Amount' : 'Values, separated by commas'}
                       defaultValue={(r.when.values ?? []).join(', ')} sx={compact}
                       onBlur={(e) => set(i, { when: { ...r.when!, values: splitValues(e.target.value) } })} />

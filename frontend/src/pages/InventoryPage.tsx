@@ -27,13 +27,17 @@ import { api } from '../api/client'
 import type { Iar, InvCategory, InvItem, InvSummary, InvWarehouse, ReceivablePo, Ref, Ris, Rsmi, StockCard, UnitNode } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { WriteDowns } from './WriteDowns'
-import { DocumentHistory } from '../app/DocumentHistory'
+import { DocumentHistory, HistoryButton, manilaTime, postedText } from '../app/DocumentHistory'
 import { CoaReports, PrintButton } from '../app/PrintDocument'
+import { useAccountNames } from '../app/AccountField'
+import { useFundNames, useOfficeNames } from '../app/names'
 import { useSession } from '../app/session'
 import { InventoryAnalysisTab } from './InventoryAnalysis'
 import { Counts, Movements } from './InventoryMovements'
 import { peso } from './JournalsPage'
 import { RequestOverrideButton } from './BudgetPage'
+import { PickField } from '../app/PickField'
+import { CoverageNote, useReportBy } from '../app/ReportBy'
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
   DRAFT: 'info', PENDING: 'warning', ACCEPTED: 'success', APPROVED: 'success', ISSUED: 'default', REJECTED: 'error', CANCELLED: 'default',
@@ -132,16 +136,16 @@ function ReplenishDialog({ items, onClose, onDrafted }: { items: InvItem[]; onCl
       <DialogContent>
         <ErrorAlert error={draft.error} />
         <Stack direction="row" sx={{ gap: 2, mt: 1, mb: 2, flexWrap: 'wrap' }}>
-          <TextField select label="Warehouse" value={f.warehouseId} onChange={(e) => setF({ ...f, warehouseId: e.target.value })} sx={{ minWidth: 240 }}>
+          <PickField label="Warehouse" value={f.warehouseId} onChange={(e) => setF({ ...f, warehouseId: e.target.value })} sx={{ minWidth: 240 }}>
             {(warehouses.data ?? []).map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-          </TextField>
-          <TextField select label="Fund" value={f.fundCode} onChange={(e) => setF({ ...f, fundCode: e.target.value })}>
+          </PickField>
+          <PickField label="Fund" value={f.fundCode} onChange={(e) => setF({ ...f, fundCode: e.target.value })}>
             {(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           {(cats.data ?? []).length > 0 && (
-            <TextField select label="PR category" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
+            <PickField label="PR category" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
               {cats.data!.map((c) => <MenuItem key={c.code} value={c.code}>{c.name}</MenuItem>)}
-            </TextField>
+            </PickField>
           )}
           <TextField label="Purpose (optional)" value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} sx={{ flex: 1, minWidth: 260 }} />
         </Stack>
@@ -189,9 +193,9 @@ function ItemDialog({ item, onClose }: { item: InvItem | null; onClose: () => vo
           <TextField label="Name" value={f.name} onChange={set('name')} required />
           <TextField label="Description" value={f.description} onChange={set('description')} multiline />
           <Stack direction="row" sx={{ gap: 2 }}>
-            <TextField select label="Category" value={f.categoryCode} onChange={set('categoryCode')} required sx={{ flex: 2 }}>
+            <PickField label="Category" value={f.categoryCode} onChange={set('categoryCode')} required sx={{ flex: 2 }}>
               {(cats.data ?? []).map((c) => <MenuItem key={c.code} value={c.code}>{c.code} · {c.name}</MenuItem>)}
-            </TextField>
+            </PickField>
             <TextField label="Unit" value={f.unit} onChange={set('unit')} required sx={{ flex: 1 }} />
           </Stack>
           <TextField label="Standard code (optional)" value={f.standardCode} onChange={set('standardCode')}
@@ -217,6 +221,7 @@ function ItemDialog({ item, onClose }: { item: InvItem | null; onClose: () => vo
 
 function Receiving() {
   const { can } = useSession()
+  const fundName = useFundNames()
   const pos = useQuery({ queryKey: ['receivable-pos'], queryFn: () => api<ReceivablePo[]>('/api/v1/inventory/receivable-pos') })
   const iars = useQuery({ queryKey: ['iars'], queryFn: () => api<Iar[]>('/api/v1/inventory/iars') })
   const keys = [['iars'], ['receivable-pos'], ['inv-items']]
@@ -234,7 +239,7 @@ function Receiving() {
         <TableBody>
           {(pos.data ?? []).map((p) => (
             <TableRow key={p.id}>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{p.poNo}</TableCell><TableCell>{p.supplierCode} · {p.supplierName}</TableCell><TableCell>{p.fundCode}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{p.poNo}</TableCell><TableCell>{p.supplierCode} · {p.supplierName}</TableCell><TableCell>{fundName(p.fundCode)}</TableCell>
               <TableCell>{formatDate(p.expectedDelivery)}</TableCell>
               <TableCell>{p.lines.filter((l) => l.receivable > 0).map((l) => `${l.description}: ${qty(l.receivable)} ${l.unit}`).join('; ') || 'awaiting acceptance'}</TableCell>
               <TableCell align="right">{can('inv:iar:create') && p.lines.some((l) => l.receivable > 0) && <Button size="small" onClick={() => setReceiving(p)}>Record delivery…</Button>}</TableCell>
@@ -286,9 +291,9 @@ function IarDialog({ po, onClose }: { po: ReceivablePo; onClose: () => void }) {
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack direction="row" sx={{ gap: 2, my: 1, flexWrap: 'wrap' }}>
-          <TextField select label="Warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} sx={{ minWidth: 220 }} required>
+          <PickField label="Warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} sx={{ minWidth: 220 }} required>
             {(warehouses.data ?? []).filter((w) => w.active).map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           <TextField type="date" label="Delivered" value={h.deliveryDate} onChange={(e) => setH({ ...h, deliveryDate: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label="Delivery receipt no." value={h.drNo} onChange={(e) => setH({ ...h, drNo: e.target.value })} required />
           <TextField label="Sales invoice no." value={h.siNo} onChange={(e) => setH({ ...h, siNo: e.target.value })} />
@@ -350,6 +355,8 @@ function IarView({ iar, onClose }: { iar: Iar; onClose: () => void }) {
 
 function Requisitions() {
   const { can } = useSession()
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const list = useQuery({ queryKey: ['ris'], queryFn: () => api<Ris[]>('/api/v1/inventory/ris') })
   const keys = [['ris'], ['inv-items']]
   const [submitting, setSubmitting] = useState<Ris | null>(null)
@@ -362,15 +369,18 @@ function Requisitions() {
       <ErrorAlert error={list.error} />
       {can('inv:ris:create') && <Button variant="contained" sx={{ mb: 1 }} onClick={() => setCreating(true)}>New requisition</Button>}
       <Table size="small" aria-label="Requisitions">
-        <TableHead><TableRow><TableCell>RIS</TableCell><TableCell>Date</TableCell><TableCell>Office</TableCell><TableCell>Warehouse</TableCell><TableCell>Fund</TableCell><TableCell>Items</TableCell><TableCell>Status</TableCell><TableCell /></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>RIS</TableCell><TableCell>Date</TableCell><TableCell>Office</TableCell><TableCell>Warehouse</TableCell><TableCell>Fund</TableCell><TableCell>Items</TableCell><TableCell>Status</TableCell><TableCell>Approved on</TableCell><TableCell>Posted on</TableCell><TableCell /></TableRow></TableHead>
         <TableBody>
           {(list.data ?? []).map((r) => (
             <TableRow key={r.id}>
-              <TableCell sx={{ fontFamily: 'monospace' }}>{r.risNo ?? '—'}</TableCell><TableCell>{formatDate(r.risDate)}</TableCell><TableCell>{r.orgUnitCode}</TableCell>
-              <TableCell>{r.warehouseCode}</TableCell><TableCell>{r.fundCode}</TableCell>
+              <TableCell sx={{ fontFamily: 'monospace' }}>{r.risNo ?? '—'}</TableCell><TableCell>{formatDate(r.risDate)}</TableCell><TableCell>{officeName(r.orgUnitCode)}</TableCell>
+              <TableCell>{r.warehouseCode}</TableCell><TableCell>{fundName(r.fundCode)}</TableCell>
               <TableCell>{r.lines.map((l) => `${l.itemCode} × ${qty(r.status === 'ISSUED' ? l.issued : l.requested)}`).join(', ')}</TableCell>
               <TableCell><Chip size="small" color={STATUS_COLOR[r.status] ?? 'default'} label={r.status.toLowerCase()} /></TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.approvedAt ? manilaTime(r.approvedAt) : ''}</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{postedText(r.journalNo, r.postedAt)}</TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                <HistoryButton types={['INV_RIS']} refs={[r.id, r.risNo]} title={`Requisition ${r.risNo ?? '(draft)'}`} />
                 {r.status !== 'DRAFT' && <PrintButton size="small" type="REQUISITION_ISSUE_SLIP" docRef={r.id} label="Print RIS" title={`Requisition and Issue Slip ${r.risNo ?? ''}`} />}
                 {r.status === 'DRAFT' && r.mine && <Button size="small" onClick={() => setSubmitting(r)}>Submit…</Button>}
                 {r.status === 'APPROVED' && can('inv:issue') && !r.mine && <Button size="small" onClick={() => setIssuing(r)}>Issue…</Button>}
@@ -378,7 +388,7 @@ function Requisitions() {
               </TableCell>
             </TableRow>
           ))}
-          {list.data?.length === 0 && <TableRow><TableCell colSpan={8}>No requisitions.</TableCell></TableRow>}
+          {list.data?.length === 0 && <TableRow><TableCell colSpan={10}>No requisitions.</TableCell></TableRow>}
         </TableBody>
       </Table>
       {creating && <RisDialog onClose={() => setCreating(false)} />}
@@ -395,6 +405,7 @@ interface BudgetLine { accountCode: string; estimate: number; available: number;
 
 /** Submission, with the item-level budget check when the fund is budget-controlled (MP 11-10). */
 function SubmitRisDialog({ ris, onClose }: { ris: Ris; onClose: () => void }) {
+  const accountNames = useAccountNames()
   const check = useQuery({ queryKey: ['ris-budget', ris.id], queryFn: () => api<BudgetLine[]>(`/api/v1/inventory/ris/${ris.id}/budget`) })
   const [ack, setAck] = useState('')
   const submit = useAction(() => api(`/api/v1/inventory/ris/${ris.id}/submit`, { method: 'POST', body: { budgetAcknowledgement: ack || null } }), [['ris'], ['inv-items']])
@@ -414,7 +425,7 @@ function SubmitRisDialog({ ris, onClose }: { ris: Ris; onClose: () => void }) {
               <TableHead><TableRow><TableCell>Expense account</TableCell><TableCell align="right">Estimate</TableCell><TableCell align="right">Available</TableCell><TableCell /></TableRow></TableHead>
               <TableBody>
                 {lines.map((l) => (
-                  <TableRow key={l.accountCode}><TableCell sx={{ fontFamily: 'monospace' }}>{l.accountCode}</TableCell><TableCell align="right">{peso(l.estimate)}</TableCell>
+                  <TableRow key={l.accountCode}><TableCell><span style={{ fontFamily: 'monospace' }}>{l.accountCode}</span> {accountNames.get(l.accountCode) ?? ''}</TableCell><TableCell align="right">{peso(l.estimate)}</TableCell>
                     <TableCell align="right">{peso(l.available)}</TableCell><TableCell>{l.exceeds ? <Chip size="small" color={l.controlMode === 'HARD' ? 'error' : 'warning'} label="Over budget" /> : <Chip size="small" color="success" label="Within budget" />}</TableCell></TableRow>
                 ))}
               </TableBody>
@@ -451,12 +462,12 @@ function Availability() {
     <>
       <Typography variant="subtitle2" sx={{ mt: 3, mb: 1 }}>Stock held for approved requisitions</Typography>
       <Stack direction="row" sx={{ gap: 2, mb: 1, flexWrap: 'wrap' }}>
-        <TextField select size="small" label="Warehouse" value={wh} onChange={(e) => setWh(e.target.value)} sx={{ minWidth: 240 }}>
+        <PickField size="small" label="Warehouse" value={wh} onChange={(e) => setWh(e.target.value)} sx={{ minWidth: 240 }}>
           {(warehouses.data ?? []).map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-        </TextField>
-        <TextField select size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)}>
+        </PickField>
+        <PickField size="small" label="Fund" value={fund} onChange={(e) => setFund(e.target.value)}>
           {(funds.data ?? []).map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
-        </TextField>
+        </PickField>
       </Stack>
       <ErrorAlert error={rows.error} />
       {rows.data && (
@@ -490,24 +501,24 @@ function RisDialog({ onClose }: { onClose: () => void }) {
         <ErrorAlert error={save.error} />
         <Stack sx={{ gap: 2, mt: 1 }}>
           <Stack direction="row" sx={{ gap: 2 }}>
-            <TextField select label="Requesting office" value={h.orgUnitId} onChange={(e) => setH({ ...h, orgUnitId: e.target.value })} sx={{ flex: 1 }} required>
+            <PickField label="Requesting office" value={h.orgUnitId} onChange={(e) => setH({ ...h, orgUnitId: e.target.value })} sx={{ flex: 1 }} required>
               {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
-            </TextField>
-            <TextField select label="From warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} sx={{ flex: 1 }} required>
+            </PickField>
+            <PickField label="From warehouse" value={h.warehouseId} onChange={(e) => setH({ ...h, warehouseId: e.target.value })} sx={{ flex: 1 }} required>
               {(warehouses.data ?? []).filter((w) => w.active).map((w) => <MenuItem key={w.id} value={w.id}>{w.code} · {w.name}</MenuItem>)}
-            </TextField>
-            <TextField select label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ flex: 1 }} required>
+            </PickField>
+            <PickField label="Fund" value={h.fundCode} onChange={(e) => setH({ ...h, fundCode: e.target.value })} sx={{ flex: 1 }} required>
               {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
-            </TextField>
+            </PickField>
           </Stack>
           <TextField label="Purpose" value={h.purpose} onChange={(e) => setH({ ...h, purpose: e.target.value })} required />
           {lines.map((l, i) => {
             const it = (items.data ?? []).find((x) => x.itemCode === l.itemCode)
             return (
               <Stack key={i} direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-                <TextField select size="small" label="Item" value={l.itemCode} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, itemCode: e.target.value } : x)))} sx={{ flex: 1 }}>
+                <PickField size="small" label="Item" value={l.itemCode} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, itemCode: e.target.value } : x)))} sx={{ flex: 1 }}>
                   {(items.data ?? []).filter((x) => x.active).map((x) => <MenuItem key={x.itemCode} value={x.itemCode}>{x.itemCode} · {x.name}</MenuItem>)}
-                </TextField>
+                </PickField>
                 <TextField size="small" label="Quantity" value={l.quantity} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} sx={{ width: 120 }} />
                 <Typography variant="body2" sx={{ width: 160 }}>{it ? `${qty(it.onHand)} ${it.unit} on hand` : ''}</Typography>
               </Stack>
@@ -525,16 +536,18 @@ function RisDialog({ onClose }: { onClose: () => void }) {
 }
 
 function IssueDialog({ ris, onClose }: { ris: Ris; onClose: () => void }) {
+  const fundName = useFundNames()
+  const officeName = useOfficeNames()
   const [q, setQ] = useState<Record<string, string>>(Object.fromEntries(ris.lines.map((l) => [l.itemCode, String(qty(Math.min(l.requested, l.onHand)))])))
   const issue = useAction(() => api(`/api/v1/inventory/ris/${ris.id}/issue`, { method: 'POST', body: { quantities: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v || '0'])) } }),
     [['ris'], ['inv-items']])
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
-      <DialogTitle>Issue {ris.risNo} to {ris.orgUnitCode}</DialogTitle>
+      <DialogTitle>Issue {ris.risNo} to {officeName(ris.orgUnitCode)}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={issue.error} />
         <Table size="small">
-          <TableHead><TableRow><TableCell>Item</TableCell><TableCell align="right">Approved</TableCell><TableCell align="right">On hand ({ris.warehouseCode}, {ris.fundCode})</TableCell><TableCell>Issue</TableCell></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>Item</TableCell><TableCell align="right">Approved</TableCell><TableCell align="right">On hand ({ris.warehouseCode}, {fundName(ris.fundCode)})</TableCell><TableCell>Issue</TableCell></TableRow></TableHead>
           <TableBody>
             {ris.lines.map((l) => (
               <TableRow key={l.lineNo}>
@@ -555,18 +568,21 @@ function IssueDialog({ ris, onClose }: { ris: Ris; onClose: () => void }) {
 }
 
 function Reports() {
+  const fundName = useFundNames()
   const items = useQuery({ queryKey: ['inv-items'], queryFn: () => api<InvItem[]>('/api/v1/inventory/items') })
   const [itemCode, setItemCode] = useState('')
   const [asOf, setAsOf] = useState(today())
   const card = useQuery({ queryKey: ['stock-card', itemCode, asOf], enabled: !!itemCode, queryFn: () => api<StockCard>(`/api/v1/inventory/stock-card?itemCode=${encodeURIComponent(itemCode)}&asOf=${asOf}`) })
-  const summary = useQuery({ queryKey: ['inv-summary', asOf], queryFn: () => api<InvSummary>(`/api/v1/inventory/summary?asOf=${asOf}`) })
+  // TOR 1.2, 1.4: the summary by the warehouses' offices, the RSMI by the requesting offices, under a sector, region, branch …
+  const by = useReportBy(asOf)
+  const summary = useQuery({ queryKey: ['inv-summary', asOf, by.param], queryFn: () => api<InvSummary>(`/api/v1/inventory/summary?asOf=${asOf}${by.param}`) })
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
-  const rsmi = useQuery({ queryKey: ['rsmi', from, asOf], queryFn: () => api<Rsmi>(`/api/v1/inventory/rsmi?from=${from}&to=${asOf}`) })
+  const rsmi = useQuery({ queryKey: ['rsmi', from, asOf, by.param], queryFn: () => api<Rsmi>(`/api/v1/inventory/rsmi?from=${from}&to=${asOf}${by.param}`) })
   const itemOptions = (items.data ?? []).map((i) => ({ value: i.itemCode, label: `${i.itemCode} · ${i.name}` }))
   return (
     <>
       <CoaReports reports={[
-        { type: 'RSMI', label: 'RSMI · Report of supplies and materials issued', dates: 'period' },
+        { type: 'RSMI', label: 'RSMI · Report of supplies and materials issued', dates: 'period', byDimension: true },
         { type: 'STOCK_CARD', label: 'Stock card', dates: 'asOf', choose: { label: 'Item', options: itemOptions } },
         { type: 'SUPPLIES_LEDGER_CARD', label: 'Supplies ledger card', dates: 'asOf', choose: { label: 'Item', options: itemOptions } },
         { type: 'ITEM_MASTER_LIST', label: 'Item master list', dates: 'asOf' },
@@ -580,15 +596,17 @@ function Reports() {
       ]} />
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
         <TextField type="date" label="As of" value={asOf} onChange={(e) => setAsOf(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        {by.field}
       </Stack>
       <ErrorAlert error={card.error ?? summary.error ?? rsmi.error} />
+      <CoverageNote coverage={summary.data?.coverage} />
       <Typography variant="subtitle2">Inventory summary (weighted-average cost)</Typography>
       <Table size="small" aria-label="Inventory summary" sx={{ mb: 3 }}>
         <TableHead><TableRow><TableCell>Item</TableCell><TableCell>Warehouse</TableCell><TableCell>Fund</TableCell><TableCell align="right">Quantity</TableCell><TableCell align="right">Unit cost</TableCell><TableCell align="right">Total cost</TableCell><TableCell>Last supplier / SI / DR</TableCell></TableRow></TableHead>
         <TableBody>
           {(summary.data?.rows ?? []).map((r, i) => (
             <TableRow key={i}>
-              <TableCell>{r.itemCode} · {r.itemName}</TableCell><TableCell>{r.warehouseCode}</TableCell><TableCell>{r.fundCode}</TableCell>
+              <TableCell>{r.itemCode} · {r.itemName}</TableCell><TableCell>{r.warehouseCode}</TableCell><TableCell>{fundName(r.fundCode)}</TableCell>
               <TableCell align="right">{qty(r.quantity)} {r.unit}</TableCell><TableCell align="right">{peso(r.averageCost)}</TableCell><TableCell align="right">{peso(r.totalCost)}</TableCell>
               <TableCell>{[r.lastSupplier, r.lastSiNo, r.lastDrNo].filter(Boolean).join(' / ')}</TableCell>
             </TableRow>
@@ -597,16 +615,16 @@ function Reports() {
         </TableBody>
       </Table>
       <Typography variant="subtitle2">Stock card</Typography>
-      <TextField select size="small" label="Item" value={itemCode} onChange={(e) => setItemCode(e.target.value)} sx={{ minWidth: 300, my: 1 }}>
+      <PickField size="small" label="Item" value={itemCode} onChange={(e) => setItemCode(e.target.value)} sx={{ minWidth: 300, my: 1 }}>
         {(items.data ?? []).map((i) => <MenuItem key={i.itemCode} value={i.itemCode}>{i.itemCode} · {i.name}</MenuItem>)}
-      </TextField>
+      </PickField>
       {card.data && (
         <Table size="small" aria-label="Stock card" sx={{ mb: 3 }}>
           <TableHead><TableRow><TableCell>Date</TableCell><TableCell>Reference</TableCell><TableCell>Office / supplier</TableCell><TableCell>DR / SI</TableCell><TableCell>Batch / expiry</TableCell><TableCell align="right">In</TableCell><TableCell align="right">Out</TableCell><TableCell align="right">Unit cost</TableCell><TableCell align="right">Balance</TableCell><TableCell align="right">Balance cost</TableCell></TableRow></TableHead>
           <TableBody>
             {card.data.lines.map((l, i) => (
               <TableRow key={i}>
-                <TableCell>{formatDate(l.date)}</TableCell><TableCell>{l.docNo}{l.poNo ? ` (PO ${l.poNo})` : ''} · {l.warehouseCode} · {l.fundCode}</TableCell>
+                <TableCell>{formatDate(l.date)}</TableCell><TableCell>{l.docNo}{l.poNo ? ` (PO ${l.poNo})` : ''} · {l.warehouseCode} · {fundName(l.fundCode)}</TableCell>
                 <TableCell>{l.type === 'ISSUE' ? l.office : l.supplier}</TableCell><TableCell>{[l.drNo, l.siNo].filter(Boolean).join(' / ')}</TableCell>
                 <TableCell>{[l.batchNo, l.expiryDate && formatDate(l.expiryDate)].filter(Boolean).join(' / ')}</TableCell>
                 <TableCell align="right">{l.qtyIn !== null ? `${qty(l.qtyIn)} (${peso(l.costIn ?? 0)})` : ''}</TableCell>
@@ -636,6 +654,7 @@ function Reports() {
 
 function Setup() {
   const { can } = useSession()
+  const officeName = useOfficeNames()
   const cats = useQuery({ queryKey: ['inv-categories'], queryFn: () => api<InvCategory[]>('/api/v1/inventory/categories') })
   const whs = useQuery({ queryKey: ['warehouses'], queryFn: () => api<InvWarehouse[]>('/api/v1/inventory/warehouses') })
   const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
@@ -667,9 +686,9 @@ function Setup() {
         <Stack direction="row" sx={{ gap: 1, mb: 3 }}>
           <TextField size="small" label="Code" value={cat.code} onChange={(e) => setCat({ ...cat, code: e.target.value })} />
           <TextField size="small" label="Name" value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} />
-          <TextField select size="small" label="Costing" value={cat.costingMethod} onChange={(e) => setCat({ ...cat, costingMethod: e.target.value })} sx={{ minWidth: 180 }}>
+          <PickField size="small" label="Costing" value={cat.costingMethod} onChange={(e) => setCat({ ...cat, costingMethod: e.target.value })} sx={{ minWidth: 180 }}>
             <MenuItem value="WEIGHTED_AVERAGE">Weighted average</MenuItem><MenuItem value="FIFO">FIFO</MenuItem>
-          </TextField>
+          </PickField>
           <Button disabled={addCat.isPending || !cat.code || !cat.name} onClick={() => addCat.mutate(undefined, { onSuccess: () => setCat({ code: '', name: '', costingMethod: 'WEIGHTED_AVERAGE' }) })}>Add category</Button>
         </Stack>
       )}
@@ -677,19 +696,19 @@ function Setup() {
       <Table size="small" sx={{ mb: 1 }}>
         <TableHead><TableRow><TableCell>Code</TableCell><TableCell>Name</TableCell><TableCell>Office</TableCell><TableCell>Under</TableCell></TableRow></TableHead>
         <TableBody>
-          {(whs.data ?? []).map((w) => <TableRow key={w.id}><TableCell>{w.code}</TableCell><TableCell>{w.name}</TableCell><TableCell>{w.orgUnitCode}</TableCell><TableCell>{w.parentCode ?? '—'}</TableCell></TableRow>)}
+          {(whs.data ?? []).map((w) => <TableRow key={w.id}><TableCell>{w.code}</TableCell><TableCell>{w.name}</TableCell><TableCell>{officeName(w.orgUnitCode)}</TableCell><TableCell>{w.parentCode ?? '—'}</TableCell></TableRow>)}
         </TableBody>
       </Table>
       {manage && (
         <Stack direction="row" sx={{ gap: 1 }}>
           <TextField size="small" label="Code" value={wh.code} onChange={(e) => setWh({ ...wh, code: e.target.value })} />
           <TextField size="small" label="Name" value={wh.name} onChange={(e) => setWh({ ...wh, name: e.target.value })} />
-          <TextField select size="small" label="Office" value={wh.orgUnitId} onChange={(e) => setWh({ ...wh, orgUnitId: e.target.value })} sx={{ minWidth: 180 }}>
+          <PickField size="small" label="Office" value={wh.orgUnitId} onChange={(e) => setWh({ ...wh, orgUnitId: e.target.value })} sx={{ minWidth: 180 }}>
             {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code}</MenuItem>)}
-          </TextField>
-          <TextField select size="small" label="Under" value={wh.parentCode} onChange={(e) => setWh({ ...wh, parentCode: e.target.value })} sx={{ minWidth: 140 }}>
+          </PickField>
+          <PickField size="small" label="Under" value={wh.parentCode} onChange={(e) => setWh({ ...wh, parentCode: e.target.value })} sx={{ minWidth: 140 }}>
             <MenuItem value="">—</MenuItem>{(whs.data ?? []).map((w) => <MenuItem key={w.code} value={w.code}>{w.code}</MenuItem>)}
-          </TextField>
+          </PickField>
           <Button disabled={addWh.isPending || !wh.code || !wh.name || !wh.orgUnitId} onClick={() => addWh.mutate(undefined, { onSuccess: () => setWh({ code: '', name: '', orgUnitId: '', parentCode: '' }) })}>Add warehouse</Button>
         </Stack>
       )}

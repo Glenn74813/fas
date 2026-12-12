@@ -1,0 +1,73 @@
+<style>
+  .c { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #000; width: 190mm; margin: 0 auto; line-height: 1.25; }
+  .c table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: inherit; }
+  .c .r { text-align: right; } .c .ce { text-align: center; } .c .b { font-weight: bold; }
+  .c .hd td { border: none; padding: 0; vertical-align: top; }
+  .c .seller { font-size: 13px; font-weight: bold; }
+  .c .copy { display: inline-block; font-size: 8px; border: 1px solid #000; padding: 1px 5px; white-space: nowrap; }
+  .c .title { font-size: 15px; font-weight: bold; text-align: center; letter-spacing: 1px; margin: 8px 0 6px; }
+  .c .meta td { border: none; padding: 0 0 3px; vertical-align: bottom; }
+  .c .no { font-size: 12px; font-weight: bold; }
+  .c .g td, .c .g th { border: 1px solid #000; padding: 3px 5px; vertical-align: middle; overflow: hidden; }
+  .c .g th { font-weight: bold; text-align: center; background: #f2f2f2; }
+  .c .g .lb { background: #f7f7f7; }
+  .c .g .ln td { height: 14px; }
+  .c .g .num { text-align: right; white-space: nowrap; }
+  .c .g .tot td { font-weight: bold; background: #f2f2f2; border-top: 2px solid #000; }
+  .c .g .side { border: none; padding: 6px 10px 0 0; vertical-align: top; font-size: 9.5px; }
+  .c .ft { margin-top: 12px; border-top: 1px solid #000; padding-top: 4px; font-size: 8.5px; }
+  .c .ft td { border: none; padding: 0; vertical-align: top; }
+  .c .qr { text-align: center; font-size: 7.5px; }
+  .c .sig td { border: none; text-align: center; vertical-align: bottom; padding: 24px 0 0; font-size: 9px; }
+  .c .sig .line { border-top: 1px solid #000; padding-top: 1px; }
+  .c .sig .who { font-weight: bold; text-transform: uppercase; }
+  .c .note { font-size: 8px; color: #444; margin-top: 6px; }
+</style>
+<div class="c">
+  <table class="hd">
+    <colgroup><col style="width: 22%"><col><col style="width: 22%"></colgroup>
+    <tr>
+      <td></td>
+      <td class="ce"><div class="seller">{{sellerName}}</div><div>{{sellerAddress}}</div><div>{{taxpayerTin}}</div></td>
+      <td class="r"><span class="copy">{{copyLabel}}</span></td>
+    </tr>
+  </table>
+  <div class="title">{{title}}</div>
+  <table class="meta">
+    <tr><td>No. <span class="no">{{docNo}}</span></td><td class="r">Date: <b>{{date}}</b></td></tr>
+  </table>
+  {{#barcodeImage}}<div class="barcode" style="text-align: right; margin: 1mm 0"><img src="{{barcodeImage}}" alt="Barcode of the receipt number" style="height: 9mm"></div>{{/barcodeImage}}
+  <table class="g">
+    <colgroup><col style="width: 15%"><col><col style="width: 17%"><col style="width: 18%"></colgroup>
+    <tr><td class="lb">Registered Name</td><td colspan="3"><b>{{buyerName}}</b></td></tr>
+    <tr><td class="lb">TIN</td><td colspan="3">{{buyerTin}}</td></tr>
+    <tr><td class="lb">Address</td><td colspan="3">{{buyerAddress}}</td></tr>
+    <tr><th colspan="3">Nature of Collection</th><th>Amount</th></tr>
+    {{#lines}}<tr class="ln"><td colspan="3">{{description}}</td><td class="num">{{amount}}</td></tr>{{/lines}}
+    <tr><td class="side" colspan="2" rowspan="5">Order of Payment No. {{opNo}}<br>Cash: {{cash}}<br>Check: {{check}} {{checks}}<br>{{otherPayments}}{{#isCancelled}}<br><b>CANCELLED</b>{{/isCancelled}}</td><td>VATable Sales</td><td class="num">{{vatableSales}}</td></tr>
+    <tr><td>VAT</td><td class="num">{{vatAmount}}</td></tr>
+    <tr><td>VAT-Exempt Sales</td><td class="num">{{vatExemptSales}}</td></tr>
+    <tr><td>Zero-Rated Sales</td><td class="num">{{zeroRatedSales}}</td></tr>
+    <tr class="tot"><td>TOTAL AMOUNT DUE</td><td class="num">{{total}}</td></tr>
+  </table>
+  <div style="margin-top: 5px">Amount in words: <b>{{amountInWords}}</b></div>
+  <table class="sig">
+    <colgroup><col><col style="width: 35%"></colgroup>
+    <tr><td></td><td><div class="who">{{printedBy}}</div><div class="line">Collecting Officer / Cashier</div></td></tr>
+  </table>
+  <div class="ft">
+    <table>
+      <tr>
+        <td>
+          Acknowledgment Certificate No.: <b>{{acNumber}}</b> · Date Issued: <b>{{acDate}}</b><br>
+          Series: {{invoiceSeries}}<br>
+          {{#ptiNumber}}Permit to Issue Electronic Invoices No.: <b>{{ptiNumber}}</b><br>{{/ptiNumber}}
+          <b>THIS INVOICE SHALL BE VALID FOR FIVE (5) YEARS FROM THE DATE OF ACKNOWLEDGMENT CERTIFICATE.</b>
+          {{#viewUrl}}<br>This is an electronic invoice. View it online, with its data in the BIR's format: {{viewUrl}}{{/viewUrl}}
+        </td>
+        {{#qrImage}}<td class="qr" style="width: 28mm"><img src="{{qrImage}}" alt="QR code of the online copy" style="width: 24mm; height: 24mm; display: block; margin: 0 auto">Scan to view online</td>{{/qrImage}}
+      </tr>
+    </table>
+  </div>
+  <div class="note">{{taxpayerName}} · {{taxpayerAddress}} · {{taxpayerTin}} · {{softwareName}} version {{softwareVersion}} · generated {{printedAt}} by {{printedBy}}. Sample format after the COA Government Accounting Manual; for confirmation by PCSO.</div>
+</div>

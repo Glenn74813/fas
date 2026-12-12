@@ -12,7 +12,16 @@ class CashWorkflowListener {
     private final CollectionService collections;
     private final FundTransferService transfers;
 
-    CashWorkflowListener(BankAccountService banks, CollectionService collections, FundTransferService transfers) {
+    private final TransferLimits limits;
+    private CollectionDesk desk;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setDesk(CollectionDesk desk) {
+        this.desk = desk;
+    }
+
+    CashWorkflowListener(BankAccountService banks, CollectionService collections, FundTransferService transfers, TransferLimits limits) {
+        this.limits = limits;
         this.banks = banks;
         this.collections = collections;
         this.transfers = transfers;
@@ -23,7 +32,9 @@ class CashWorkflowListener {
         switch (e.documentType()) {
             case BankAccountService.WORKFLOW -> banks.complete(e);
             case CollectionService.CANCEL_WORKFLOW -> collections.completeCancel(e);
+            case CollectionDesk.VARIANCE_WORKFLOW -> desk.completeVariance(e);
             case FundTransferService.WORKFLOW -> transfers.complete(e);
+            case TransferLimits.WORKFLOW -> limits.complete(e);
             default -> {
                 // not ours
             }

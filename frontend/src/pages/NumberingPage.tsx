@@ -18,9 +18,10 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { ContinuityReport, NumberSeries } from '../api/types'
+import type { ContinuityReport, NumberScopeSummary, NumberSeries } from '../api/types'
 import { ErrorAlert, PageHeader, useAction } from '../app/components'
 import { useSession } from '../app/session'
+import { PickField } from '../app/PickField'
 
 export function NumberingPage() {
   const { can } = useSession()
@@ -43,7 +44,7 @@ export function NumberingPage() {
               <TableCell sx={{ fontFamily: 'monospace' }}>{s.code}</TableCell>
               <TableCell>{s.name}</TableCell>
               <TableCell>{s.scopeDimensions.length ? s.scopeDimensions.join(', ') : 'whole series'}</TableCell>
-              <TableCell>{s.resetPolicy === 'YEARLY' ? 'Yearly' : 'Never'}</TableCell>
+              <TableCell>{s.resetPolicy === 'YEARLY' ? 'Yearly' : s.resetPolicy === 'MONTHLY' ? 'Monthly' : 'Never'}</TableCell>
               <TableCell sx={{ fontFamily: 'monospace' }}>
                 {s.currentFormat ?? <Chip size="small" color="warning" label="Not approved yet" />}
               </TableCell>
@@ -77,10 +78,11 @@ function CreateSeriesDialog({ onClose }: { onClose: () => void }) {
           <TextField label="Document type" value={form.documentType} onChange={set('documentType')} required />
           <TextField label="Kept separately per (comma-separated)" value={form.scopeDimensions} onChange={set('scopeDimensions')}
             helperText="e.g. FUND for a separate series per fund (TOR 11.2). Leave empty for one series." />
-          <TextField select label="Restart numbering" value={form.resetPolicy} onChange={set('resetPolicy')}>
+          <PickField label="Restart numbering" value={form.resetPolicy} onChange={set('resetPolicy')}>
             <MenuItem value="YEARLY">Every calendar year</MenuItem>
+            <MenuItem value="MONTHLY">Every month (the format shows the year and month)</MenuItem>
             <MenuItem value="NEVER">Never</MenuItem>
-          </TextField>
+          </PickField>
           <Alert severity="info">After creating the series, propose its format under Configuration and have it approved before first use.</Alert>
         </Stack>
       </DialogContent>
@@ -94,6 +96,7 @@ function CreateSeriesDialog({ onClose }: { onClose: () => void }) {
 
 function ContinuityDialog({ series, onClose }: { series: NumberSeries; onClose: () => void }) {
   const [scopeKey, setScopeKey] = useState('')
+  const scopes = useQuery({ queryKey: ['number-scopes', series.code], queryFn: () => api<NumberScopeSummary[]>(`/api/v1/numbering/series/${series.code}/scopes`) })
   const report = useQuery({
     queryKey: ['continuity', series.code, scopeKey],
     queryFn: () => api<ContinuityReport>(`/api/v1/numbering/series/${series.code}/continuity?scopeKey=${encodeURIComponent(scopeKey)}`),
@@ -102,8 +105,25 @@ function ContinuityDialog({ series, onClose }: { series: NumberSeries; onClose: 
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>Sequence continuity — {series.code}</DialogTitle>
       <DialogContent>
+        {(scopes.data ?? []).length > 0 && (
+          <Table size="small" aria-label="Numbers per scope" sx={{ mb: 2 }}>
+            <TableHead><TableRow><TableCell>Kept separately for</TableCell><TableCell>First number</TableCell><TableCell>Last number</TableCell><TableCell align="right">Issued</TableCell>
+              <TableCell align="right">Voided</TableCell><TableCell align="right">Missing</TableCell><TableCell>Last used</TableCell><TableCell /></TableRow></TableHead>
+            <TableBody>
+              {scopes.data!.map((s) => (
+                <TableRow key={s.scopeKey} selected={s.scopeKey === scopeKey}>
+                  <TableCell>{s.scopeKey ? s.scopeKey.split(';').join(', ') : 'One series'}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace' }}>{s.firstNumber}</TableCell><TableCell sx={{ fontFamily: 'monospace' }}>{s.lastNumber}</TableCell>
+                  <TableCell align="right">{s.issued}</TableCell><TableCell align="right">{s.voided}</TableCell>
+                  <TableCell align="right">{s.missing > 0 ? <b>{s.missing}</b> : 0}</TableCell><TableCell>{s.lastDate ?? ''}</TableCell>
+                  <TableCell><Button size="small" onClick={() => setScopeKey(s.scopeKey)}>Numbers</Button></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
         <TextField label="Scope key" value={scopeKey} onChange={(e) => setScopeKey(e.target.value)} sx={{ my: 1 }}
-          helperText="e.g. FUND=CHARITY;YYYY=2027 (empty for a series without scope)" />
+          helperText="Choose Numbers on a scope above, or type it, e.g. FUND=CHARITY;YYYY=2027 (empty for a series without scope)" />
         <ErrorAlert error={report.error} />
         {report.data && (
           <>

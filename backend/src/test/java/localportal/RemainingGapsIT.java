@@ -87,7 +87,9 @@ class RemainingGapsIT {
         assertThat(posted("LEASE_RECOGNITION", "20101070", false)).isEqualByComparingTo((BigDecimal) m[0]);
         // a month-end is posted once: running the job again adds nothing
         var fa = new ph.gov.pcso.fas.fixedassets.internal.FaTestSupport(ctx);
-        var later = today().plusMonths(1).withDayOfMonth(today().plusMonths(1).lengthOfMonth());
+        // next month's end, or this month's in December (the demo data opens only the current fiscal year)
+        var next = today().plusMonths(1);
+        var later = next.getYear() == today().getYear() ? next.withDayOfMonth(next.lengthOfMonth()) : today().withDayOfMonth(today().lengthOfMonth());
         var first = fa.leaseMonthEnds(later);
         assertThat(first).isPositive();
         assertThat(fa.leaseMonthEnds(later)).isZero();
@@ -101,14 +103,18 @@ class RemainingGapsIT {
         assertThat(posted("INVESTMENT", "10211010", true)).isEqualByComparingTo("500000.00");
         var accrued = jdbc.sql("SELECT accrued_interest FROM cash.investment WHERE public_id = :id").param("id", id).query(BigDecimal.class).single();
         assertThat(accrued).isPositive();
-        assertThat(posted("INVESTMENT", "40202210", false)).isEqualByComparingTo(accrued);
+        // other demo investments (increment 67) earn interest to the same account
+        assertThat(posted("INVESTMENT", "40202210", false)).isGreaterThanOrEqualTo(accrued);
         // a second placement, matured with its proceeds: the investment and interest receivable are cleared
         var td = cash.investment(user("Mia Treasury Officer"), user("Noel Treasurer"), "TREASURY_BILL", "Bureau of the Treasury (test)", "TB-TEST-0001",
                 "HO-OPR-01", "100000.00", "4.0", today().minusDays(40), today().plusDays(50));
         cash.accrueInvestments(today());
         cash.matured(user("Mia Treasury Officer"), td, today(), "100986.30");
         assertThat(jdbc.sql("SELECT status FROM cash.investment WHERE public_id = :id").param("id", td).query(String.class).single()).isEqualTo("MATURED");
-        assertThat(posted("INVESTMENT", "10202010", true)).isEqualByComparingTo(posted("INVESTMENT", "10202010", false));
+        // the account then holds only the treasury bills still active (increment 67 adds one bought at a discount, at its amortised cost)
+        var active = jdbc.sql("SELECT COALESCE(SUM(cost + amortisation), 0) FROM cash.investment WHERE kind = 'TREASURY_BILL' AND status = 'ACTIVE'")
+                .query(BigDecimal.class).single();
+        assertThat(posted("INVESTMENT", "10202010", true).subtract(posted("INVESTMENT", "10202010", false))).isEqualByComparingTo(active);
     }
 
     @Test
@@ -156,7 +162,7 @@ class RemainingGapsIT {
         assertThat(print("CUSTOMER_CONFIRMATION", customer.toString(), Map.of("asOf", today().toString()))).contains("Commission on Audit");
         assertThat(print("TAXES_WITHHELD_SCHEDULE", year + "-01-01:" + today(), Map.of())).contains("SCHEDULE OF TAXES WITHHELD");
         assertThat(print("INVENTORY_TRANSFER_REPORT", jdbc.sql("SELECT TOP 1 public_id FROM fa.property_transfer WHERE status = 'APPROVED'").query(UUID.class)
-                .single().toString(), Map.of())).contains("data:image/png;base64,");
+                .single().toString(), Map.of())).contains("INVENTORY TRANSFER REPORT").contains("Annex A.5").doesNotContain("data:image/png;base64,");
     }
 
     @Test

@@ -1,0 +1,37 @@
+<style>
+  .f { font-family: "Times New Roman", Times, serif; font-size: 12px; color: #000; width: 190mm; margin: 0 auto; line-height: 1.4; }
+  .f table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .f td, .f th { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
+  .f th { text-align: center; } .f .r { text-align: right; }
+  .f .head { text-align: center; margin-bottom: 10px; }
+  .f .meta td { border: none; padding: 1px 4px; }
+  .f .sig td { border: none; padding-top: 26px; width: 33%; text-align: center; }
+  .f .note { font-size: 8px; color: #444; margin-top: 10px; font-family: Arial, sans-serif; }
+  .f .copy { text-align: right; font-size: 9px; }
+</style>
+<div class="f">
+  <div class="copy">{{copyLabel}}</div>
+  <div class="head"><b>{{taxpayerName}}</b><br>{{taxpayerAddress}}<br><b>REQUEST FOR WRITE-OFF OF DORMANT RECEIVABLE ACCOUNTS</b><br>and Schedule of Accounts to be Written Off</div>
+  <table class="meta">
+    <tr><td>Request no.: <b>{{requestNo}}</b></td><td>Date: {{requestDate}}</td></tr>
+    <tr><td>Debtor: <b>{{partyName}}</b> ({{partyRef}})</td><td>Kind of debtor: {{debtorKind}}</td></tr>
+    <tr><td>Office: {{office}}</td><td>Status: {{status}}</td></tr>
+    <tr><td>Ground: <b>{{groundName}}</b></td><td>Booking: {{method}}</td></tr>
+    <tr><td colspan="2">Approving authority for the amount: {{bandAuthority}}</td></tr>
+  </table>
+  <p><b>Facts supporting the request:</b> {{reason}}</p>
+  <table>
+    <tr><th>No.</th><th>Reference</th><th>Particulars</th><th>Fund</th><th>Account</th><th>Date incurred</th><th>Last movement</th><th>Amount</th></tr>
+    {{#lines}}<tr><td>{{no}}</td><td>{{reference}}</td><td>{{description}}</td><td>{{fund}}</td><td>{{account}}</td><td>{{incurredOn}}</td><td>{{lastMovementOn}}</td><td class="r">{{amount}}</td></tr>{{/lines}}
+    <tr><th colspan="7" class="r">Total to be written off</th><th class="r">{{total}}</th></tr>
+  </table>
+  <p><b>Supporting documents attached:</b> {{#documents}}{{kind}}; {{/documents}}</p>
+  {{#hasMissing}}<p><b>Still missing:</b> {{#missing}}{{kind}}; {{/missing}}</p>{{/hasMissing}}
+  <p>COA decision: {{externalRef}} {{externalDate}} &nbsp; Posted: {{postedOn}}</p>
+  <table class="sig"><tr>
+    <td>{{preparedBy}}<br>______________________<br>Prepared by (AR Accountant)</td>
+    <td>{{checkedBy}}<br>______________________<br>Certified correct (Chief Accountant)</td>
+    <td>{{approvedBy}}<br>______________________<br>Approved by</td>
+  </tr></table>
+  <div class="note">{{basis}}. Placeholder format (demo) for PCSO and the COA audit team to confirm. Printed by {{printedBy}} on {{printedAt}}.</div>
+</div>

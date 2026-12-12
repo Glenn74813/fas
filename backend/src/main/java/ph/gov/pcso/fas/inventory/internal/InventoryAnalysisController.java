@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 
 /** Inventory valuation, reconciliation and ad hoc reports (TOR 23.18, 23.22(5), 23.25). */
 @RestController
@@ -25,14 +26,16 @@ class InventoryAnalysisController {
     @GetMapping("/aging")
     public InventoryAging.Report aging(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
             @RequestParam(required = false) String fund, @RequestParam(required = false) String category,
-            @RequestParam(required = false) List<Integer> buckets, @RequestParam(required = false) Integer nonMovingDays) {
-        return aging.aging(asOf, fund, category, buckets, nonMovingDays);
+            @RequestParam(required = false) List<Integer> buckets, @RequestParam(required = false) Integer nonMovingDays,
+            @RequestParam(required = false) java.util.UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return aging.aging(asOf, fund, category, buckets, nonMovingDays, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     @GetMapping("/valuation")
     public InventoryAnalysis.Valuation valuation(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
-            @RequestParam(required = false) String fund, @RequestParam(required = false) String category) {
-        return analysis.valuation(asOf, fund, category);
+            @RequestParam(required = false) String fund, @RequestParam(required = false) String category,
+            @RequestParam(required = false) java.util.UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf) {
+        return analysis.valuation(asOf, fund, category, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf));
     }
 
     @GetMapping("/reconciliation")

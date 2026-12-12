@@ -24,6 +24,14 @@ public final class CheckDemoSupport {
         }
     }
 
+    /** As {@link #cancel}, as a SPOILED, RETURNED or CANCELLED check (TOR 10.1.14(6)). */
+    public void cancel(long preparer, Long treasurer, UUID checkId, String reason, String kind) {
+        Actors.as(preparer, () -> checks.requestCancel(checkId, reason, kind));
+        if (treasurer != null) {
+            new WorkflowFixtures(ctx).approve(CheckService.CANCEL_WORKFLOW, checkId, treasurer);
+        }
+    }
+
     /** The preparer reports a released check lost; the treasurer approves taking it off the bank balance. */
     public void lost(long preparer, long treasurer, UUID checkId, String reason) {
         Actors.as(preparer, () -> checks.requestLost(checkId, reason));

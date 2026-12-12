@@ -58,10 +58,21 @@ class ImportController {
     @ResponseStatus(HttpStatus.CREATED)
     public ImportService.JobView upload(@RequestParam String type, @RequestPart("file") MultipartFile file,
             @RequestParam(required = false) Integer declaredRows,
-            @RequestParam(required = false) BigDecimal declaredTotal) throws IOException {
+            @RequestParam(required = false) BigDecimal declaredTotal,
+            @RequestParam(required = false) BigDecimal declaredHash, @RequestParam(required = false) String reference,
+            @RequestParam(required = false) String period, @RequestParam(required = false) String fundCode,
+            @RequestParam(required = false) String officeCode, @RequestParam(required = false) String remarks) throws IOException {
+        // TOR 9.3: the details stated with the file (reference, period yyyy-mm, fund, office, remarks)
+        var details = UploadDetails.of(reference, period, fundCode, officeCode, remarks);
         try (var in = file.getInputStream()) {
-            return imports.upload(type, file.getOriginalFilename(), in, declaredRows, declaredTotal);
+            return imports.upload(type, file.getOriginalFilename(), in, declaredRows, declaredTotal, declaredHash, details);
         }
+    }
+
+    /** Committed uploads whose read-back did not agree with the file's figures (reconciliation exceptions). */
+    @GetMapping("/reconciliation-exceptions")
+    public List<ImportService.JobView> reconciliationExceptions() {
+        return imports.reconciliationExceptions();
     }
 
     @GetMapping
@@ -90,6 +101,11 @@ class ImportController {
     }
 
     record Reason(@NotBlank @Size(max = 1000) String reason) {
+    }
+
+    @PostMapping("/{id}/reconciliation/resolve")
+    public ImportService.JobView resolveReconciliation(@PathVariable UUID id, @Valid @RequestBody Reason body) {
+        return imports.resolveReconciliation(id, body.reason());
     }
 
     @PostMapping("/{id}/cancel")

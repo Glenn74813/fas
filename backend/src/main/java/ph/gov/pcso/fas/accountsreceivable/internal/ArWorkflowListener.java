@@ -14,8 +14,11 @@ class ArWorkflowListener {
     private final LetterService letters;
     private final EmployeeAdvanceService advances;
 
+    private final WriteOffRequestService writeOffRequests;
+
     ArWorkflowListener(WriteOffService writeOffs, AllocatedTransferService transfers, PenaltyService penalties, LetterService letters,
-            EmployeeAdvanceService advances) {
+            EmployeeAdvanceService advances, WriteOffRequestService writeOffRequests) {
+        this.writeOffRequests = writeOffRequests;
         this.writeOffs = writeOffs;
         this.transfers = transfers;
         this.penalties = penalties;
@@ -27,6 +30,8 @@ class ArWorkflowListener {
     void on(WorkflowEvents.InstanceCompleted e) {
         switch (e.documentType()) {
             case WriteOffService.WORKFLOW -> writeOffs.complete(e);
+            case WriteOffRequestService.WORKFLOW -> writeOffRequests.complete(e);
+            case WriteOffRequestService.RECOVERY_WORKFLOW -> writeOffRequests.completeRecovery(e);
             case AllocatedTransferService.WORKFLOW -> transfers.complete(e);
             case PenaltyService.WORKFLOW -> penalties.complete(e);
             case LetterService.WORKFLOW -> letters.complete(e);

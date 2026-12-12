@@ -66,8 +66,15 @@ class Agent extends BaseEntity {
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+    /** The last agent master upload that created or updated the agent (read back by the upload's reconciliation). */
+    @Column(name = "last_import_job", length = 40)
+    private String lastImportJob;
 
     protected Agent() {
+    }
+
+    void imported(String jobId) {
+        this.lastImportJob = jobId;
     }
 
     Agent(String agencyCode, Details d, Instant now) {

@@ -28,6 +28,7 @@ Created in `V3_3__revenue_receivables.sql`.
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `updated_at` | datetime2(3) | no |  | When the row was last changed. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `last_import_job` | nvarchar(40) | yes |  | The last agent master upload that created or updated the agent (read back by the upload's reconciliation). |
 
 - unique: uq_agent_code (agency_code)
 - unique: uq_agent_public (public_id)
@@ -143,9 +144,11 @@ Created in `V3_4__ar_collections_employees.sql`.
 | `updated_at` | datetime2(3) | no |  | When the row was last changed. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
 | `fas_user_id` | bigint | yes | FK → `iam.fas_user.id` |  |
+| `employment_type` | nvarchar(20) | no |  | Allowed values: CONTRACT_OF_SERVICE, JOB_ORDER, PLANTILLA; default `('PLANTILLA')` |
 
 - unique: uq_employee_no (employee_no)
 - unique: uq_employee_public (public_id)
+- check ck_emp_employment_type: `([employment_type]='JOB_ORDER' OR [employment_type]='CONTRACT_OF_SERVICE' OR [employment_type]='PLANTILLA')`
 - check ck_emp_status: `([status]='INACTIVE' OR [status]='ACTIVE')`
 - index unique index: uq_emp_user (fas_user_id) filtered
 
@@ -231,6 +234,7 @@ Created in `V7_7__valuation_acquisitions.sql`.
 | `prepared_at` | datetime2(3) | no |  | When it was prepared. |
 | `decided_by` | bigint | yes |  | User who decided it. |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
 
 - unique: uq_allowance_public (public_id)
 - check ck_allowance_sod: `([decided_by] IS NULL OR [decided_by]<>[prepared_by])`
@@ -484,4 +488,110 @@ Created in `V3_3__revenue_receivables.sql`.
 - unique: uq_wo_public (public_id)
 - check ck_wo_amount: `([amount]>(0))`
 - check ck_wo_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='POSTED' OR [status]='PENDING')`
+
+## ar.writeoff_recovery
+
+A recovery of a written-off account (COA Circular No. 2022-001): the amount collected is reinstated (Dr receivable, Cr allowance or recovery income) and collected (Dr cash, Cr receivable) in one journal, after approval.
+
+Created in `V17_0__writeoff_policy_requests_recoveries.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `request_id` | bigint | no | FK → `ar.writeoff_request.id` | the posted write-off recovered |
+| `amount` | decimal(19,4) | no |  | amount collected |
+| `recovered_on` | date | no |  | date of the collection (journal date) |
+| `receipt_ref` | nvarchar(60) | no |  | official receipt or bank reference of the collection |
+| `note` | nvarchar(1000) | yes |  | how it was recovered |
+| `status` | nvarchar(10) | no |  | where it stands; Allowed values: PENDING, POSTED, REJECTED, WITHDRAWN |
+| `journal_id` | uniqueidentifier | yes |  | the reinstatement and collection journal once posted |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | who recorded it |
+| `requested_at` | datetime2(3) | no |  | when |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | approver or refuser |
+| `decided_at` | datetime2(3) | yes |  | when |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_ar_worc_public (public_id)
+- check ck_ar_worc_amount: `([amount]>(0))`
+- check ck_ar_worc_status: `([status]='WITHDRAWN' OR [status]='REJECTED' OR [status]='POSTED' OR [status]='PENDING')`
+- index ix_ar_worc_request (request_id, status)
+
+## ar.writeoff_request
+
+3. Write-off requests ----------------------------------------------------------------------------------------------- A request to write off one debtor's receivables under the approved write-off policy: drafted (supporting documents are filed with it), checked against the policy and submitted; approved through the levels of its amount band; then the COA decision recorded when the band's authority is outside PCSO; then posted.
+
+Created in `V17_0__writeoff_policy_requests_recoveries.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `request_no` | nvarchar(30) | no |  | WOR-<year>-<4-digit sequence> |
+| `debtor_type` | nvarchar(10) | no |  | kind of debtor (policy rules per kind); Allowed values: AGENT, CUSTOMER, EMPLOYEE, OTHER |
+| `agent_id` | bigint | yes | FK → `ar.agent.id` | the agent, for agents (their open receivables are the lines) |
+| `party_ref` | nvarchar(100) | no |  | agency code, employee number, customer number or the other debtor's identifier (subsidiary ledger reference) |
+| `party_name` | nvarchar(300) | no |  | the debtor's name as printed on the request |
+| `org_unit_id` | bigint | no | FK → `org.org_unit.id` | office whose books carry the receivables (approver scope, journal office) |
+| `ground` | nvarchar(20) | no |  | ground for the write-off; Allowed values: CANNOT_LOCATE, DECEASED, INSOLVENT, NO_DOCUMENTS, PRESCRIBED, UNECONOMICAL |
+| `reason` | nvarchar(2000) | no |  | the facts supporting the ground (efforts to collect, findings) |
+| `amount` | decimal(19,4) | no |  | total of the lines |
+| `method` | nvarchar(10) | yes |  | booking under the policy at submission |
+| `policy_version_id` | uniqueidentifier | yes |  | the approved ar.writeoff-policy version it was checked against at submission |
+| `band_no` | int | yes |  | the policy's amount band (1 = smallest) |
+| `band_authority` | nvarchar(300) | yes |  | the band's approving authority |
+| `band_external` | bit | yes |  | whether that authority is outside PCSO (COA): the COA decision is recorded before posting |
+| `status` | nvarchar(20) | no |  | where it stands; Allowed values: AWAITING_COA, COA_DENIED, DRAFT, PENDING, POSTED, REJECTED, WITHDRAWN |
+| `last_check` | nvarchar(4000) | yes |  | what the policy check found missing when submission was last refused |
+| `refused_at` | datetime2(3) | yes |  | when submission was last refused |
+| `external_ref` | nvarchar(100) | yes |  | COA decision reference (letter or indorsement number) |
+| `external_date` | date | yes |  | date of the COA decision |
+| `external_by` | bigint | yes | FK → `iam.fas_user.id` | who recorded the COA decision |
+| `journal_id` | uniqueidentifier | yes |  | the write-off journal once posted |
+| `posted_on` | date | yes |  | its posting date |
+| `recovered_amount` | decimal(19,4) | no |  | total of posted recoveries; default `((0))` |
+| `requested_by` | bigint | no | FK → `iam.fas_user.id` | who drafted it |
+| `requested_at` | datetime2(3) | no |  | when |
+| `submitted_at` | datetime2(3) | yes |  | when submitted for approval |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | last approver or refuser |
+| `decided_at` | datetime2(3) | yes |  | when |
+| `decision_note` | nvarchar(1000) | yes |  | reason of a refusal, withdrawal or COA denial |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_ar_wor_no (request_no)
+- unique: uq_ar_wor_public (public_id)
+- check ck_ar_wor_agent: `([debtor_type]='AGENT' AND [agent_id] IS NOT NULL OR [debtor_type]<>'AGENT' AND [agent_id] IS NULL)`
+- check ck_ar_wor_amount: `([amount]>=(0))`
+- check ck_ar_wor_ground: `([ground]='UNECONOMICAL' OR [ground]='NO_DOCUMENTS' OR [ground]='CANNOT_LOCATE' OR [ground]='INSOLVENT' OR [ground]='DECEASED' OR [ground]='PRESCRIBED')`
+- check ck_ar_wor_method: `([method] IS NULL OR ([method]='DIRECT' OR [method]='ALLOWANCE'))`
+- check ck_ar_wor_recovered: `([recovered_amount]>=(0) AND [recovered_amount]<=[amount])`
+- check ck_ar_wor_status: `([status]='WITHDRAWN' OR [status]='COA_DENIED' OR [status]='REJECTED' OR [status]='POSTED' OR [status]='AWAITING_COA' OR [status]='PENDING' OR [status]='DRAFT')`
+- check ck_ar_wor_type: `([debtor_type]='OTHER' OR [debtor_type]='CUSTOMER' OR [debtor_type]='EMPLOYEE' OR [debtor_type]='AGENT')`
+- index ix_ar_wor_party (debtor_type, party_ref)
+- index ix_ar_wor_status (status, requested_at)
+
+## ar.writeoff_request_line
+
+One receivable written off by a request: an agent's open receivable (copied from it), or a receivable of another debtor entered with its account, dates and amount.
+
+Created in `V17_0__writeoff_policy_requests_recoveries.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `request_id` | bigint | no | FK → `ar.writeoff_request.id` | the request |
+| `line_no` | int | no |  | order on the request and the schedule |
+| `receivable_id` | bigint | yes | FK → `ar.receivable.id` | the agent's receivable, for agents |
+| `reference` | nvarchar(100) | no |  | source document (sales date and game, invoice, cash advance number ...) |
+| `description` | nvarchar(300) | yes |  | particulars |
+| `fund_code` | nvarchar(30) | no | FK → `org.fund.code` | fund whose books carry it |
+| `category` | nvarchar(30) | yes |  | revenue category of an agent's receivable (posting-rule subtype) |
+| `account_code` | nvarchar(50) | no |  | receivable account credited (agents: from the SALES/RECEIVABLE posting rule) |
+| `incurred_on` | date | no |  | when the receivable arose (age) |
+| `last_movement_on` | date | yes |  | last collection or other movement (dormancy); null = none since it arose |
+| `amount` | decimal(19,4) | no |  | amount written off |
+
+- unique: uq_ar_worl_no (request_id, line_no)
+- check ck_ar_worl_amount: `([amount]>(0))`
+- index ix_ar_worl_receivable (receivable_id) filtered
 

@@ -108,6 +108,9 @@ class DisposalService {
         var lines = new ArrayList<DisposalLine>();
         for (var l : input) {
             var a = assets.findByPublicId(l.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+            if (a.isHeldForSale()) {
+                throw new Errors.Conflict("HELD_FOR_SALE", a.getPropertyNo() + " is held for sale; record its sale under PFRS year-end, Property measurement");
+            }
             if (!DISPOSABLE.contains(a.getStatus()) || (a.getStatus() == Asset.Status.IN_STORAGE && a.getCustodianId() != null)) {
                 throw new Errors.Conflict("NOT_DISPOSABLE", a.getPropertyNo() + " is " + a.getStatus() + "; return issued property to storage first");
             }
@@ -158,7 +161,7 @@ class DisposalService {
     void complete(WorkflowEvents.InstanceCompleted e) {
         var d = disposals.lockByPublicId(UUID.fromString(e.documentRef())).orElseThrow();
         switch (e.outcome()) {
-            case APPROVED -> d.decided(Disposal.Status.APPROVED, e.actorUserId(), Instant.from(clock.now()), e.reason(), apply(d));
+            case APPROVED -> d.decided(Disposal.Status.APPROVED, e.actorUserId(), Instant.from(clock.now()), e.reason(), apply(d, e));
             case REJECTED -> {
                 d.decided(Disposal.Status.REJECTED, e.actorUserId(), Instant.from(clock.now()), e.reason(), null);
                 numbering.voidNumber(d.getNumberAllocationId(), "Disposal rejected: " + e.reason());
@@ -169,7 +172,7 @@ class DisposalService {
                 .severity(AuditEntry.Severity.HIGH).reason(e.reason()).build());
     }
 
-    private UUID apply(Disposal d) {
+    private UUID apply(Disposal d, WorkflowEvents.InstanceCompleted e) {
         var date = d.getDisposalDate();
         var fund = d.getFundCode();
         var text = "Disposal " + d.getDocNo() + " · " + d.getMode();
@@ -216,7 +219,8 @@ class DisposalService {
             return null; // expensed semi-expendables disposed without proceeds: nothing to post
         }
         return posting.post(new PostingApi.PostingRequest(Fa.MODULE, "DISPOSAL", d.getDocNo(), "DISPOSED", "disp:" + d.getPublicId(), date, clock.today(), false,
-                text, lines)).journalId();
+                text, lines)
+                .approvedBy(d.getPreparedBy(), null, e.actorUserId(), clock.now())).journalId();
     }
 
     @Transactional(readOnly = true)

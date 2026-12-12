@@ -24,7 +24,7 @@ Created in `V2_2__suppliers.sql`.
 | `phone` | nvarchar(40) | yes |  |  |
 | `fax` | nvarchar(40) | yes |  |  |
 | `payment_terms_days` | int | yes |  |  |
-| `account_group` | nvarchar(10) | no |  | TOR 12.4; Allowed values: ONE_TIME, REGULAR |
+| `account_group` | nvarchar(20) | no |  | TOR 12.4 |
 | `tax_category` | nvarchar(30) | yes |  | TOR 12.6; categories are PCSO/BIR settings used by AP |
 | `reconciliation_account` | nvarchar(50) | yes |  | GL control account for this supplier's subledger (TOR 12.9) |
 | `philgeps_no` | nvarchar(40) | yes |  |  |
@@ -37,7 +37,6 @@ Created in `V2_2__suppliers.sql`.
 
 - unique: uq_supplier_code (code)
 - unique: uq_supplier_public (public_id)
-- check ck_supplier_group: `([account_group]='ONE_TIME' OR [account_group]='REGULAR')`
 - check ck_supplier_status: `([status]='INACTIVE' OR [status]='BLOCKED' OR [status]='ON_HOLD' OR [status]='ACTIVE')`
 - check ck_supplier_terms: `([payment_terms_days]>=(0) AND [payment_terms_days]<=(365))`
 - check ck_supplier_type: `([supplier_type]='OTHER' OR [supplier_type]='FOREIGN' OR [supplier_type]='GOVERNMENT' OR [supplier_type]='COOPERATIVE' OR [supplier_type]='CORPORATION' OR [supplier_type]='PARTNERSHIP' OR [supplier_type]='SOLE_PROPRIETOR' OR [supplier_type]='INDIVIDUAL')`
@@ -88,6 +87,10 @@ Created in `V2_2__suppliers.sql`.
 | `decided_at` | datetime2(3) | yes |  | When it was decided. |
 | `decision_reason` | nvarchar(1000) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `effective_from` | date | yes |  |  |
+| `correction` | bit | no |  | default `((0))` |
+| `before_json` | nvarchar(max) | yes |  |  |
+| `number_allocation_id` | uniqueidentifier | yes |  |  |
 
 - unique: uq_supplier_change_public (public_id)
 - check ck_sc_sod: `([decided_by] IS NULL OR [decided_by]<>[requested_by])`
@@ -110,6 +113,48 @@ Created in `V2_2__suppliers.sql`.
 | `reason` | nvarchar(1000) | no |  | Reason or authority given by the user. |
 | `changed_by` | bigint | yes |  | User who changed it. |
 | `changed_at` | datetime2(3) | no |  | When it was changed. |
+| `effective_from` | date | yes |  |  |
+| `applied` | bit | no |  | default `((1))` |
+| `change_id` | bigint | yes |  |  |
+
+- index ix_ssh_due (applied, effective_from)
+
+## sup.supplier_version
+
+12.8: every approved version of a supplier's details with the date it took effect. Documents and reports as of a date use the version in force on that date; the supplier row holds the version in force today. Versions are never rewritten or deleted; a future-dated version is applied to the supplier row on its date.
+
+Created in `V10_8__supplier_master_versions_groups.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `supplier_id` | bigint | no | FK → `sup.supplier.id` |  |
+| `version_no` | int | no |  |  |
+| `effective_from` | date | no |  |  |
+| `name` | nvarchar(300) | no |  |  |
+| `trade_name` | nvarchar(300) | yes |  |  |
+| `supplier_type` | nvarchar(20) | no |  |  |
+| `tin` | nvarchar(20) | yes |  |  |
+| `vat_status` | nvarchar(10) | no |  |  |
+| `address` | nvarchar(500) | yes |  |  |
+| `contact_person` | nvarchar(200) | yes |  |  |
+| `email` | nvarchar(254) | yes |  |  |
+| `phone` | nvarchar(40) | yes |  |  |
+| `fax` | nvarchar(40) | yes |  |  |
+| `philgeps_no` | nvarchar(40) | yes |  |  |
+| `payment_terms_days` | int | yes |  |  |
+| `account_group` | nvarchar(20) | no |  |  |
+| `tax_category` | nvarchar(30) | yes |  |  |
+| `reconciliation_account` | nvarchar(50) | yes |  |  |
+| `correction` | bit | no |  |  |
+| `change_id` | bigint | yes | FK → `sup.supplier_change.id` |  |
+| `approved_by` | bigint | yes |  | User who approved it. |
+| `recorded_at` | datetime2(3) | no |  | When it was recorded. |
+| `applied` | bit | no |  |  |
+
+- unique: uq_sv_version (supplier_id, version_no)
+- index ix_sv_due (applied, effective_from)
+- index ix_sv_effective (supplier_id, effective_from)
 
 ## sup.v_supplier (view)
 

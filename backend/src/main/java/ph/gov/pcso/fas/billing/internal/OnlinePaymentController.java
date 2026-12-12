@@ -57,19 +57,42 @@ class OnlinePaymentController {
     record Reason(@NotBlank @Size(max = 500) String reason) {
     }
 
+    /** Asks for a refund; the gateway is called only when another person approves it (BILL_REFUND). */
     @PostMapping("/api/v1/billing/payment-links/{id}/refund")
     public OnlinePayments.IntentView refund(@PathVariable UUID id, @Valid @RequestBody Reason body) {
         return online.refund(id, body.reason());
     }
 
-    /** The gateway's notification; answered 204 when genuine (whatever it said), 401 when its signature fails. */
+    record Resolution(@NotBlank String action, @NotBlank @Size(max = 500) String reason) {
+    }
+
+    /** Asks for the resolution of a mismatched or reversed payment: ACCEPT, REFUND, WRITE_OFF or VOID (approved by another person). */
+    @PostMapping("/api/v1/billing/payment-links/{id}/resolution")
+    public OnlinePayments.IntentView resolve(@PathVariable UUID id, @Valid @RequestBody Resolution body) {
+        return online.resolve(id, body.action(), body.reason());
+    }
+
+    @GetMapping("/api/v1/billing/payment-links/actions")
+    public List<OnlinePayments.ActionView> actions() {
+        return online.actions();
+    }
+
+    @GetMapping("/api/v1/billing/payment-callbacks/rejections")
+    public List<OnlinePayments.RejectionView> rejections() {
+        return online.rejections();
+    }
+
+    /**
+     * The gateway's notification; answered 204 when accepted (whatever it said), 401 when refused (address not allowed,
+     * signature, replay window or a nonce used before; the reason is kept, not told).
+     */
     @PostMapping(CALLBACKS + "{gateway}")
     public ResponseEntity<Void> callback(@PathVariable String gateway, @RequestBody(required = false) String body, HttpServletRequest request) {
         var headers = new HashMap<String, String>();
         for (var name : Collections.list(request.getHeaderNames())) {
             headers.put(name.toLowerCase(Locale.ROOT), request.getHeader(name));
         }
-        var ok = online.callback(gateway, headers, body == null ? "" : body);
+        var ok = online.callback(gateway, headers, body == null ? "" : body, request.getRemoteAddr());
         return ResponseEntity.status(ok ? HttpStatus.NO_CONTENT : HttpStatus.UNAUTHORIZED).build();
     }
 }

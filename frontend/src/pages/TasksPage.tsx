@@ -24,6 +24,7 @@ import { api } from '../api/client'
 import type { Instance, Task, User } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDateTime, readableCode, useAction } from '../app/components'
 import { useSession } from '../app/session'
+import { PickField } from '../app/PickField'
 
 type Decision = 'approve' | 'reject' | 'return'
 
@@ -34,6 +35,8 @@ const DOC_LABELS: Record<string, string> = {
   ACCT_JOURNAL: 'Journal entry',
   ACCT_JOURNAL_REVERSAL: 'Journal reversal',
   ACCT_COA_CHANGE: 'Chart of accounts change',
+  ACCT_COA_SEGMENT: 'Account segment change',
+  ACCT_COA_DELETE: 'Account deletion',
   ACCT_PERIOD_REOPEN: 'Period reopening',
   IMPORT_JOURNALS: 'Journal upload',
   IMPORT_ACCOUNTS: 'Chart of accounts upload',
@@ -50,7 +53,15 @@ const DOC_LABELS: Record<string, string> = {
   RPT_STATEMENT: 'Statement layout',
   ACCT_POSTING_RULE: 'Posting rule',
   ACCT_FX_RATE: 'Exchange rate',
+  ACCT_FX_CURRENCY: 'Currency change',
+  ACCT_FX_REVALUATION: 'Foreign-currency revaluation',
+  BREC_ADJUSTMENT: 'Bank reconciliation adjustment',
+  IMPORT_EXCHANGE_RATES: 'Exchange rates upload (BSP reference rates)',
   ACCT_ALLOC_RULE: 'Allocation rule',
+  ACCT_ALLOC_STAT: 'Allocation statistic',
+  ACCT_ALLOC_STATVAL: 'Allocation statistic figures',
+  ACCT_ALLOC_REVERSE: 'Cost allocation reversal',
+  IMPORT_ALLOC_STATISTICS: 'Allocation statistics upload',
   BREC_RECON: 'Bank reconciliation',
   REV_REALLOCATION: 'Revenue recalculation',
   DOC_TEMPLATE: 'Document template',
@@ -68,11 +79,20 @@ const DOC_LABELS: Record<string, string> = {
   AP_PENALTY: 'Late-delivery penalty',
   CHK_CANCEL: 'Check cancellation',
   CHK_STALE: 'Stale check',
+  CHK_FORM_VOID: 'Spoiled check form',
+  CHK_RELEASED_VOID: 'Void a released check',
+  CHK_OUTSIDE_PAY: 'Payment made outside FAS',
+  CHK_MANUAL: 'Manual check',
+  CHK_ASSIGN_RULE: 'Check assignment rule',
+  CHK_BANK_INTERFACE: 'Bank interface profile',
+  CHK_REPRINT: 'Check reprint',
   IMPORT_BANK_STATEMENT: 'Bank statement upload',
   IMPORT_SALES: 'Sales upload',
   IMPORT_AGENT_MASTER: 'Agent master file upload',
   IMPORT_REMITTANCE: 'Remittance report upload',
   AR_WRITE_OFF: 'AR write-off',
+  AR_WRITE_OFF_REQUEST: 'Write-off of receivables',
+  AR_WRITE_OFF_RECOVERY: 'Recovery of a written-off account',
   AR_REMITTANCE_TRANSFER: 'Transfer of allocated collections',
   AR_FEE: 'Fee charge',
   AR_LETTER_RELEASE: 'Release of letters',
@@ -114,7 +134,10 @@ export function documentLink(type: string, ref: string): string | null {
     case 'ACCT_JOURNAL_REVERSAL':
       return `/journals?id=${encodeURIComponent(ref)}`
     case 'ACCT_COA_CHANGE':
+    case 'ACCT_COA_DELETE':
       return '/accounts'
+    case 'ACCT_COA_SEGMENT':
+      return '/accounts?tab=segments'
     case 'ACCT_PERIOD_REOPEN':
     case 'ACCT_YEAR_END':
       return '/periods'
@@ -123,23 +146,30 @@ export function documentLink(type: string, ref: string): string | null {
     case 'BUDGET_OVERRIDE':
       return '/budget?tab=overrides'
     case 'SUPPLIER_CHANGE':
-      return '/suppliers'
+      return `/suppliers?change=${ref}`
     case 'RPT_STATEMENT':
       return '/statements'
     case 'ACCT_POSTING_RULE':
       return '/posting-rules'
     case 'ACCT_FX_RATE':
+    case 'ACCT_FX_CURRENCY':
+    case 'ACCT_FX_REVALUATION':
       return '/foreign-currency'
     case 'ACCT_ALLOC_RULE':
       return '/cost-allocation'
     case 'BREC_RECON':
+    case 'BREC_ADJUSTMENT':
       return '/bank-reconciliation'
     case 'REV_REALLOCATION':
       return '/revenue?tab=recalculations'
     case 'DOC_TEMPLATE':
       return '/document-templates'
     case 'ACCT_ALLOC_RUN':
+    case 'ACCT_ALLOC_REVERSE':
       return '/cost-allocation?tab=runs'
+    case 'ACCT_ALLOC_STAT':
+    case 'ACCT_ALLOC_STATVAL':
+      return '/cost-allocation?tab=statistics'
     case 'CASH_BANK_ACCOUNT':
       return '/cash?tab=banks'
     case 'CASH_RECEIPT_CANCEL':
@@ -161,6 +191,9 @@ export function documentLink(type: string, ref: string): string | null {
       return '/payables?tab=invoices'
     case 'AR_WRITE_OFF':
       return '/receivables?tab=writeoffs'
+    case 'AR_WRITE_OFF_REQUEST':
+    case 'AR_WRITE_OFF_RECOVERY':
+      return '/receivables?tab=writeoff-requests'
     case 'AR_REMITTANCE_TRANSFER':
       return '/receivables?tab=transfers'
     case 'INV_IAR':
@@ -202,7 +235,21 @@ export function documentLink(type: string, ref: string): string | null {
       return '/employee-receivables'
     case 'CHK_CANCEL':
     case 'CHK_STALE':
-      return '/checks'
+      return `/checks?tab=life-cycle&view=jev&check=${encodeURIComponent(ref)}` // the JEV held for this approval (TOR 15.8)
+    case 'CHK_RELEASED_VOID':
+      return '/checks?tab=life-cycle&view=voids'
+    case 'CHK_OUTSIDE_PAY':
+      return '/checks?tab=life-cycle&view=outside'
+    case 'CHK_FORM_VOID':
+      return '/checks?tab=life-cycle&view=forms'
+    case 'CHK_MANUAL':
+      return '/check-preparation?tab=manual'
+    case 'CHK_ASSIGN_RULE':
+      return '/check-preparation?tab=rules'
+    case 'CHK_BANK_INTERFACE':
+      return '/check-preparation?tab=interfaces'
+    case 'CHK_REPRINT':
+      return '/check-preparation?tab=printing'
     case 'FA_ADJUSTMENT':
       return '/property?tab=activity'
     case 'FA_COUNT':
@@ -246,6 +293,8 @@ export function TasksPage() {
 
 function MyTasks() {
   const { can } = useSession()
+  const [params] = useSearchParams()
+  const linked = params.get('task') // opened from a notice (TOR 8.1)
   const [reassigning, setReassigning] = useState<Task | null>(null)
   const tasks = useQuery({ queryKey: ['tasks'], queryFn: () => api<Task[]>('/api/v1/workflow/tasks'), refetchInterval: 60_000 })
   const [acting, setActing] = useState<{ task: Task; decision: Decision } | null>(null)
@@ -258,6 +307,9 @@ function MyTasks() {
   return (
     <>
       <ErrorAlert error={tasks.error} />
+      {linked && tasks.data && !tasks.data.some((t) => t.taskId === linked) && (
+        <Alert severity="info" sx={{ mb: 2 }}>The approval in the notice no longer waits for you: it was decided, withdrawn or moved to someone else.</Alert>
+      )}
       <Table size="small" aria-label="Tasks waiting for me">
         <TableHead>
           <TableRow>
@@ -267,7 +319,7 @@ function MyTasks() {
         </TableHead>
         <TableBody>
           {(tasks.data ?? []).map((t) => (
-            <TableRow key={t.taskId} hover>
+            <TableRow key={t.taskId} hover selected={t.taskId === linked} ref={t.taskId === linked ? (el) => el?.scrollIntoView({ block: 'center' }) : undefined}>
               <TableCell><Chip size="small" label={docLabel(t.documentType)} /></TableCell>
               <TableCell>
                 {t.summary}
@@ -366,11 +418,11 @@ function ReassignDialog({ task, onClose }: { task: Task; onClose: () => void }) 
         <Typography variant="body2" sx={{ mb: 2 }}>
           Step {task.stepNo} of {task.stepCount} ({task.stepName}) goes to the person you choose, who is notified. Only someone who may approve this step can take it.
         </Typography>
-        <TextField select label="Assign to" value={userId} onChange={(e) => setUserId(e.target.value)} sx={{ mb: 2 }} fullWidth>
+        <PickField label="Assign to" value={userId} onChange={(e) => setUserId(e.target.value)} sx={{ mb: 2 }} fullWidth>
           <MenuItem value="">Everyone who may approve this step</MenuItem>
           {(users.data ?? []).filter((u) => u.status === 'ACTIVE' && u.accountType === 'USER').map((u) =>
             <MenuItem key={u.id} value={u.id}>{u.displayName ?? u.upn}</MenuItem>)}
-        </TextField>
+        </PickField>
         <TextField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} required fullWidth
           slotProps={{ htmlInput: { maxLength: 1000 } }} />
       </DialogContent>

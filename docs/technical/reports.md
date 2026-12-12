@@ -7,6 +7,20 @@ otherwise. Every screen that shows a report can print it, and tables on screen c
 the CSV column says where the API also gives a file. The PCSO-format layouts (COA forms, BIR 2307 and the
 statements) are described in [settings](settings.md) and the document templates.
 
+## Printed forms as PDF (increment 133)
+
+Every document the template engine prints (checks, DVs, JEVs, ORs, COA forms, books and reports such as the stale
+checks list) can also be downloaded as a PDF made on the server: `POST /api/v1/documents/print?format=pdf` (or the same
+call with `Accept: application/pdf`), **Download PDF** in every print dialog. The filled template is parsed as HTML5
+(jsoup), laid out with its own CSS by openhtmltopdf 1.1.117 and written with Apache PDFBox 3
+(`documents/internal/PdfRenderer`). The page size and margins come from the template's `@page` rule (A4 portrait,
+15 mm margins when it has none); a check keeps its print offset. DejaVu Sans, Serif and Sans Mono
+(`backend/src/main/resources/fonts`, Bitstream Vera licence) are embedded as subsets and stand in for Arial,
+Helvetica, Calibri, Times and Courier, so the peso sign prints. Inline SVG (the BIR 2306/2307 forms) is drawn by Batik.
+Only `data:` pictures are read; network, `file:` and `jar:` addresses, scripts, frames and links are refused.
+Each PDF is a logged copy in `doc.print_log` like the browser print (ORIGINAL, then REPRINT — COPY n, printed on
+the page and in the file name) and is audited the same way; the copy is logged only when its PDF was made.
+
 68 reports in 13 modules. See also the [lineage](lineage.md) from tables to reports.
 
 | Module | Reports |

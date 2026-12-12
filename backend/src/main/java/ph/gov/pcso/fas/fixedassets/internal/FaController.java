@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.workflow.WorkflowEvents;
 
 @RestController
@@ -71,8 +72,10 @@ class FaController {
 
     @GetMapping("/assets")
     public FaReports.MasterList masterList(@RequestParam(required = false) String status, @RequestParam(required = false) String classCode,
-            @RequestParam(required = false) String kind, @RequestParam(required = false) String orgUnitCode, @RequestParam(required = false) String q) {
-        return reports.masterList(status, classCode, kind, orgUnitCode, q);
+            @RequestParam(required = false) String kind, @RequestParam(required = false) String orgUnitCode, @RequestParam(required = false) String q,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate asOf) {
+        return reports.masterList(status, classCode, kind, orgUnitCode, q, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf), asOf);
     }
 
     @GetMapping("/assets/pending")
@@ -192,8 +195,10 @@ class FaController {
 
     @GetMapping("/reports/lapsing")
     public DepreciationService.Lapsing lapsing(@RequestParam(required = false) String classCode, @RequestParam(required = false) String orgUnitCode,
-            @RequestParam(required = false) UUID custodianId, @RequestParam(required = false) UUID supplierId, @RequestParam(required = false) String location) {
-        return depreciation.lapsing(classCode, orgUnitCode, custodianId, supplierId, location);
+            @RequestParam(required = false) UUID custodianId, @RequestParam(required = false) UUID supplierId, @RequestParam(required = false) String location,
+            @RequestParam(required = false) UUID dimensionUnitId, @RequestParam(required = false) String dimensionAsOf,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate asOf) {
+        return depreciation.lapsing(classCode, orgUnitCode, custodianId, supplierId, location, new ReportingDimensions.By(dimensionUnitId, dimensionAsOf), asOf);
     }
 
     // --- disposal ---

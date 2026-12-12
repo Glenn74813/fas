@@ -7,6 +7,22 @@ documents of at least that amount, and a step with a time limit escalates to the
 the limit passes. Approval of the last step hands the document back to its module, which posts or releases it.
 A workflow with no steps in force waits for PCSO to define them (Administration › Workflows).
 
+## Cost allocation reversal (`ACCT_ALLOC_REVERSE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Accounting review<br/>acct:alloc:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Cost allocation rule (`ACCT_ALLOC_RULE`)
 
 ```mermaid
@@ -39,6 +55,38 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Allocation statistic (`ACCT_ALLOC_STAT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Accounting review<br/>acct:alloc:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Allocation statistic figures (`ACCT_ALLOC_STATVAL`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Accounting review<br/>acct:alloc:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Chart of accounts change (`ACCT_COA_CHANGE`)
 
 ```mermaid
@@ -55,6 +103,54 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Account deletion (`ACCT_COA_DELETE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>acct:coa:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Account segment change (`ACCT_COA_SEGMENT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>acct:coa:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Currency change (`ACCT_FX_CURRENCY`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Currency verification<br/>acct:fx:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Exchange rate (`ACCT_FX_RATE`)
 
 ```mermaid
@@ -65,6 +161,22 @@ flowchart TD
   returned([Returned to the maker for correction])
   start --> s1
   s1["1. Rate verification<br/>acct:fx:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Foreign-currency revaluation (`ACCT_FX_REVALUATION`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Revaluation review<br/>acct:fx:revaluation_approve"]
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done
@@ -343,6 +455,56 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Recovery of a written-off account (`AR_WRITE_OFF_RECOVERY`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. AR Supervisor approval<br/>ar:writeoff:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Write-off of receivables (`AR_WRITE_OFF_REQUEST`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. AR Supervisor review<br/>ar:writeoff:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| s2
+  s2["2. Chief Accountant certification<br/>ar:writeoff:certify"]
+  s2 -->|reject| rejected
+  s2 -->|return| returned
+  s2 -->|approve| g3
+  g3{"Amount at least 100,000.00?"}
+  g3 -->|yes| s3
+  s3["3. Legal review<br/>ar:writeoff:legal"]
+  s3 -->|reject| rejected
+  s3 -->|return| returned
+  s3 -->|approve| g4
+  g3 -->|no| g4
+  g4{"Amount at least 100,000.00?"}
+  g4 -->|yes| s4
+  s4["4. General Manager approval<br/>ar:writeoff:authorize"]
+  s4 -->|reject| rejected
+  s4 -->|return| returned
+  s4 -->|approve| done
+  g4 -->|no| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Billing cancellation (`BILL_CANCEL`)
 
 ```mermaid
@@ -353,6 +515,38 @@ flowchart TD
   returned([Returned to the maker for correction])
   start --> s1
   s1["1. Cancellation approval<br/>bill:cancel:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Penalty and fee adjustment (`BILL_CHARGE_ADJUST`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Adjustment approval<br/>bill:charge:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Online payment resolution (`BILL_GATEWAY_RESOLUTION`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Billing supervisor approval<br/>bill:gateway:approve"]
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done
@@ -375,6 +569,22 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Gateway refund (`BILL_REFUND`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Billing supervisor approval<br/>bill:gateway:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Billing template (`BILL_TEMPLATE`)
 
 ```mermaid
@@ -385,6 +595,22 @@ flowchart TD
   returned([Returned to the maker for correction])
   start --> s1
   s1["1. Template approval<br/>bill:template:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Bank reconciliation adjustment (`BREC_ADJUSTMENT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Accounting review<br/>acct:journal:approve"]
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done
@@ -471,6 +697,22 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Cash count shortage or overage (`CASH_COUNT_VARIANCE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Supervisor approval<br/>cash:variance:record"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Fund transfer (`CASH_FUND_TRANSFER`)
 
 ```mermaid
@@ -503,6 +745,22 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Petty cash fund (`CASH_PETTY_FUND`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Finance Head approval<br/>cash:pcf:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Receipt cancellation (`CASH_RECEIPT_CANCEL`)
 
 ```mermaid
@@ -513,6 +771,22 @@ flowchart TD
   returned([Returned to the maker for correction])
   start --> s1
   s1["1. Treasurer approval<br/>cash:receipt:cancel_approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Fund transfer limit (`CASH_TRANSFER_LIMIT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Finance Head approval<br/>cash:limit:approve"]
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done
@@ -535,6 +809,40 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Check assignment rule (`CHK_ASSIGN_RULE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:rule:approve, 16 h"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -.->|after 16 h: escalated| s1
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Bank interface profile (`CHK_BANK_INTERFACE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:interface:approve, 16 h"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -.->|after 16 h: escalated| s1
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Check cancellation (`CHK_CANCEL`)
 
 ```mermaid
@@ -548,6 +856,124 @@ flowchart TD
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Spoiled check form (`CHK_FORM_VOID`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:check:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Manual check (`CHK_MANUAL`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:manual:approve, 8 h"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -.->|after 8 h: escalated| s1
+  s1 -->|approve| g2
+  g2{"Amount at least 500,000.00?"}
+  g2 -->|yes| s2
+  s2["2. Finance Head approval<br/>wf:level:finance-head, 8 h"]
+  s2 -->|reject| rejected
+  s2 -->|return| returned
+  s2 -.->|after 8 h: escalated| s2
+  s2 -->|approve| g3
+  g2 -->|no| g3
+  g3{"Amount at least 5,000,000.00?"}
+  g3 -->|yes| s3
+  s3["3. General Manager approval<br/>wf:level:gm, 16 h"]
+  s3 -->|reject| rejected
+  s3 -->|return| returned
+  s3 -.->|after 16 h: escalated| s3
+  s3 -->|approve| done
+  g3 -->|no| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Payment made outside FAS (`CHK_OUTSIDE_PAY`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:check:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Void a released check (`CHK_RELEASED_VOID`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:check:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Check reprint (`CHK_REPRINT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Treasurer approval<br/>chk:reprint:approve, 8 h"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -.->|after 8 h: escalated| s1
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Check signing (`CHK_SIGN`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Countersignature<br/>chk:check:sign1"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| s2
+  s2["2. Principal signature<br/>chk:check:sign2"]
+  s2 -->|reject| rejected
+  s2 -->|return| returned
+  s2 -->|approve| done
   returned -.->|corrected and resubmitted| start
 ```
 
@@ -791,6 +1217,22 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Allocation statistics upload (`IMPORT_ALLOC_STATISTICS`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Accounting review<br/>acct:alloc:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Annual procurement plan upload (`IMPORT_APP_ITEMS`)
 
 ```mermaid
@@ -839,6 +1281,54 @@ flowchart TD
   returned -.->|corrected and resubmitted| start
 ```
 
+## Exchange rate upload (`IMPORT_EXCHANGE_RATES`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Rate verification<br/>acct:fx:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Gateway settlement upload (`IMPORT_GATEWAY_SETTLEMENT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Reconciliation review<br/>brec:recon:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Investment statement upload (`IMPORT_INVESTMENT_STATEMENT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Checker approval<br/>brec:recon:read"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
 ## Journal upload (`IMPORT_JOURNALS`)
 
 ```mermaid
@@ -849,6 +1339,22 @@ flowchart TD
   returned([Returned to the maker for correction])
   start --> s1
   s1["1. Accounting review<br/>acct:journal:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Leave credits upload (`IMPORT_LEAVE_BALANCES`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done
@@ -1169,6 +1675,102 @@ flowchart TD
   returned([Returned to the maker for correction])
   start --> s1
   s1["1. Revenue review<br/>rev:realloc:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Disclosure (`RPT_DISCLOSURE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Grant received (`RPT_GRANT`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Grant income (`RPT_GRANT_INCOME`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Income tax (`RPT_INCOME_TAX`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Leave accrual (`RPT_LEAVE_ACCRUAL`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
+  s1 -->|reject| rejected
+  s1 -->|return| returned
+  s1 -->|approve| done
+  returned -.->|corrected and resubmitted| start
+```
+
+## Statement note (`RPT_NOTE`)
+
+```mermaid
+flowchart TD
+  start((Submitted))
+  done([Approved: the module posts or releases it])
+  rejected([Rejected])
+  returned([Returned to the maker for correction])
+  start --> s1
+  s1["1. Controller approval<br/>rpt:statement:approve"]
   s1 -->|reject| rejected
   s1 -->|return| returned
   s1 -->|approve| done

@@ -22,6 +22,16 @@ public final class ConfigDemoSupport {
         this.ctx = ctx;
     }
 
+    /** Proposes a setting's value, left waiting for approval (Increment 161 demo: one change per module group); the pending version's ID. */
+    public UUID proposeSetting(long maker, String key, String value, LocalDate from, String reason) {
+        return Actors.as(maker, () -> ctx.getBean(ConfigService.class).propose(key, "", value, from, reason)).id();
+    }
+
+    /** Whether a change of the setting is already waiting (so a demo reload does not add a second one). */
+    public boolean pending(long reader, String key) {
+        return Actors.as(reader, () -> ctx.getBean(ConfigService.class).pending()).stream().anyMatch(v -> v.key().equals(key));
+    }
+
     /** Proposes the rule set of a kind of record, in force from {@code from} once approved; the pending version's ID. */
     public UUID proposeRules(long maker, String target, List<Rule> rules, LocalDate from, String reason) {
         var service = ctx.getBean(ValidationRuleService.class);

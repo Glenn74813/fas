@@ -48,6 +48,8 @@ class FundRequest extends BaseEntity {
     private Instant requestedAt;
     @Column(name = "decided_by")
     private Long decidedBy;
+    @Column(name = "decided_at")
+    private Instant decidedAt;
     @Column(name = "decision_reason", length = 1000)
     private String decisionReason;
 
@@ -62,9 +64,10 @@ class FundRequest extends BaseEntity {
         this.requestedAt = requestedAt;
     }
 
-    void decided(String status, Long by, String reason) {
+    void decided(String status, Long by, String reason, Instant now) {
         this.status = status;
         this.decidedBy = by;
+        this.decidedAt = now;
         this.decisionReason = reason;
     }
 
@@ -182,10 +185,10 @@ class FundRequestService {
                     throw new Errors.Conflict("FUND_EXISTS", "Fund " + r.getCode() + " exists already; reject this request");
                 }
                 funds.save(new Fund(r.getCode(), r.getName()));
-                r.decided("APPROVED", e.actorUserId(), e.reason());
+                r.decided("APPROVED", e.actorUserId(), e.reason(), clock.now());
             }
-            case REJECTED, RETURNED -> r.decided("REJECTED", e.actorUserId(), e.reason());
-            case CANCELLED -> r.decided("CANCELLED", e.actorUserId(), e.reason());
+            case REJECTED, RETURNED -> r.decided("REJECTED", e.actorUserId(), e.reason(), clock.now());
+            case CANCELLED -> r.decided("CANCELLED", e.actorUserId(), e.reason(), clock.now());
         }
         audit.record(AuditEntry.of("organization", "funds", "FUND_" + r.getStatus()).object("Fund", r.getCode())
                 .severity(AuditEntry.Severity.HIGH).reason(e.reason()).after(Map.of("name", r.getName())).build());

@@ -67,9 +67,12 @@ class ReceivingService {
     private final BusinessClock clock;
     private final AuditTrail audit;
 
-    ReceivingService(IarRepository iars, ItemRepository items, ItemCategoryRepository categories, WarehouseRepository warehouses, StockLedger ledger,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    ReceivingService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, IarRepository iars, ItemRepository items, ItemCategoryRepository categories, WarehouseRepository warehouses, StockLedger ledger,
             PurchaseOrderApi orders, SupplierDirectory suppliers, BudgetApi budget, PostingApi posting, AccountDetermination rules, NumberingApi numbering,
             OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+        this.validation = validation;
         this.iars = iars;
         this.items = items;
         this.categories = categories;
@@ -215,6 +218,9 @@ class ReceivingService {
                 .toList(), iar.getPublicId()); // re-checks the room left on the PO
         var wh = warehouses.findById(iar.getWarehouseId()).orElseThrow();
         var unit = org.unit(wh.getOrgUnitId()).orElseThrow();
+        // TOR 1.11, 1.12: the user-defined rules for receiving reports
+        validation.enforce(InvValidationTargets.RECEIVING, iar.getDeliveryDate(), InvValidationTargets.receiving(iar, wh.getCode()),
+                "inspection and acceptance report");
         var no = numbering.allocate(SERIES, Map.of("FUND", iar.getFundCode(), "ORG_UNIT", unit.code()), iar.getDeliveryDate(), "IAR", iar.getPublicId().toString());
         workflow.start(new WorkflowApi.StartRequest(WORKFLOW, iar.getPublicId().toString(), "IAR " + no.number() + " · PO " + iar.getPoNo() + " · DR "
                 + iar.getDrNo(), iar.acceptedAmount(), "PHP", iar.getFundCode(), wh.getOrgUnitId(), Set.of()));
@@ -287,7 +293,8 @@ class ReceivingService {
         if (!deliveries.isEmpty()) {
             orders.delivered(iar.getPoId(), deliveries);
             journal = posting.post(new PostingApi.PostingRequest(MasterDataService.MODULE, "IAR", iar.getIarNo(), "ACCEPTED", "iar:" + iar.getPublicId(), d,
-                    clock.today(), false, text, lines)).journalId();
+                    clock.today(), false, text, lines)
+                .approvedBy(iar.getPreparedBy(), iar.getCreatedAt(), e.actorUserId(), clock.now())).journalId();
         }
         iar.decided(Iar.Status.ACCEPTED, e.actorUserId(), clock.now(), e.reason(), journal);
         audit.record(AuditEntry.of(MasterDataService.MODULE, "receiving", "DELIVERY_ACCEPTED").object("Iar", iar.getIarNo()).transactionRef(iar.getPoNo())

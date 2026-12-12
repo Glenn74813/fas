@@ -22,10 +22,40 @@ erDiagram
         nvarchar_30 unit_type FK
         bigint parent_unit_id FK
     }
+    org_unit_dimension {
+        bigint org_unit_id FK
+        nvarchar_30 dimension FK
+        bigint value_unit_id FK
+        bigint set_by FK
+        bigint id PK
+        bigint ended_by FK
+    }
+    org_unit_succession {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint from_unit_id FK
+        bigint to_unit_id FK
+        bigint named_by FK
+        bigint transfer_prepared_by FK
+        bigint withdrawn_by FK
+    }
     org_unit_type {
         nvarchar_30 code PK
+    }
+    iam_fas_user {
+        bigint id PK
     }
     org_org_unit |o--o{ org_org_unit_version : "parent_unit_id"
     org_unit_type ||--o{ org_org_unit_version : "unit_type"
     org_org_unit ||--o{ org_org_unit_version : "org_unit_id"
+    iam_fas_user ||--o{ org_unit_dimension : "set_by"
+    iam_fas_user |o--o{ org_unit_dimension : "ended_by"
+    org_unit_type ||--o{ org_unit_dimension : "dimension"
+    org_org_unit ||--o{ org_unit_dimension : "org_unit_id"
+    org_org_unit ||--o{ org_unit_dimension : "value_unit_id"
+    org_org_unit ||--o{ org_unit_succession : "from_unit_id"
+    iam_fas_user ||--o{ org_unit_succession : "named_by"
+    iam_fas_user |o--o{ org_unit_succession : "transfer_prepared_by"
+    org_org_unit ||--o{ org_unit_succession : "to_unit_id"
+    iam_fas_user |o--o{ org_unit_succession : "withdrawn_by"
 ```

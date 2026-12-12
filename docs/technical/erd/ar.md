@@ -94,6 +94,28 @@ erDiagram
         uniqueidentifier public_id UK
         bigint agent_id FK
     }
+    ar_writeoff_recovery {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint request_id FK
+        bigint requested_by FK
+        bigint decided_by FK
+    }
+    ar_writeoff_request {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint agent_id FK
+        bigint org_unit_id FK
+        bigint external_by FK
+        bigint requested_by FK
+        bigint decided_by FK
+    }
+    ar_writeoff_request_line {
+        bigint id PK
+        bigint request_id FK
+        bigint receivable_id FK
+        nvarchar_30 fund_code FK
+    }
     cash_bank_account {
         bigint id PK
     }
@@ -133,4 +155,15 @@ erDiagram
     cash_bank_account ||--o{ ar_remittance_transfer : "collecting_account_id"
     cash_bank_account ||--o{ ar_remittance_transfer : "fund_account_id"
     ar_agent ||--o{ ar_write_off : "agent_id"
+    iam_fas_user |o--o{ ar_writeoff_recovery : "decided_by"
+    ar_writeoff_request ||--o{ ar_writeoff_recovery : "request_id"
+    iam_fas_user ||--o{ ar_writeoff_recovery : "requested_by"
+    ar_agent |o--o{ ar_writeoff_request : "agent_id"
+    iam_fas_user |o--o{ ar_writeoff_request : "decided_by"
+    iam_fas_user |o--o{ ar_writeoff_request : "external_by"
+    iam_fas_user ||--o{ ar_writeoff_request : "requested_by"
+    org_org_unit ||--o{ ar_writeoff_request : "org_unit_id"
+    org_fund ||--o{ ar_writeoff_request_line : "fund_code"
+    ar_receivable |o--o{ ar_writeoff_request_line : "receivable_id"
+    ar_writeoff_request ||--o{ ar_writeoff_request_line : "request_id"
 ```

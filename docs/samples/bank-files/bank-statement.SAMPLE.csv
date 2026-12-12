@@ -1,0 +1,5 @@
+bank_account_code,txn_date,bank_ref,description,reference,debit,credit,balance,opening_balance,closing_balance
+HO-DSB-01,2026-12-10,SAMPLE-0001,Deposit (SAMPLE),,,25000.00,1275000.00,1250000.00,1197380.00
+HO-DSB-01,2026-12-10,SAMPLE-0002,Check paid (SAMPLE),005001,74500.00,,1200500.00,,
+HO-DSB-01,2026-12-10,SAMPLE-0003,Service charge (SAMPLE),,120.00,,1200380.00,,
+HO-DSB-01,2026-12-10,SAMPLE-0004,Check paid (SAMPLE),005002,3000.00,,1197380.00,,

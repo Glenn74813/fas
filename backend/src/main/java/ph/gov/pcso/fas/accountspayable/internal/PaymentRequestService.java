@@ -67,9 +67,19 @@ class PaymentRequestService {
     private final BusinessClock clock;
     private final AuditTrail audit;
 
-    PaymentRequestService(JdbcClient jdbc, VoucherService vouchers, DisbursementVoucherRepository dvs, SupplierDirectory suppliers, OrgDirectory org,
+    private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+
+    private RequestDocuments requestDocuments;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRequestDocuments(RequestDocuments requestDocuments) {
+        this.requestDocuments = requestDocuments;
+    }
+
+    PaymentRequestService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, JdbcClient jdbc, VoucherService vouchers, DisbursementVoucherRepository dvs, SupplierDirectory suppliers, OrgDirectory org,
             ChartApi chart, PurchaseOrderApi orders, NumberingApi numbering, WorkflowApi workflow, AttachmentApi attachments, AccessGuard access,
             CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+        this.validation = validation;
         this.jdbc = jdbc;
         this.vouchers = vouchers;
         this.dvs = dvs;
@@ -90,7 +100,12 @@ class PaymentRequestService {
     record LineInput(String accountCode, String description, String computation, BigDecimal amount) {
     }
 
-    record BillingInput(String invoiceNo, LocalDate invoiceDate, BigDecimal amount, String description) {
+    /** {@code receivedDate}: when PCSO received the billing (TOR 13.12), from which it is aged; null = the request date. */
+    record BillingInput(String invoiceNo, LocalDate invoiceDate, BigDecimal amount, String description, LocalDate receivedDate) {
+
+        BillingInput(String invoiceNo, LocalDate invoiceDate, BigDecimal amount, String description) {
+            this(invoiceNo, invoiceDate, amount, description, null);
+        }
     }
 
     record RequestInput(String fundCode, UUID orgUnitId, UUID supplierId, LocalDate requestDate, String purpose, UUID poId,
@@ -102,7 +117,8 @@ class PaymentRequestService {
 
     record RequestView(UUID id, String rfpNo, String fundCode, UUID orgUnitId, String orgUnitCode, UUID supplierId, String supplierCode, String payeeName,
             LocalDate requestDate, String purpose, UUID poId, String poNo, BigDecimal totalAmount, String status, boolean mine, String requestedByName,
-            String decisionReason, UUID dvId, String dvNo, String dvStatus, List<LineInput> lines, List<BillingInput> billings, List<FileView> attachments) {
+            String decisionReason, UUID dvId, String dvNo, String dvStatus, List<LineInput> lines, List<BillingInput> billings, List<FileView> attachments,
+            java.time.Instant decidedAt, String journalNo, java.time.Instant postedAt) {
     }
 
     /** A PO's lines as a starting point for a request (TOR 13.2): the accepted part of each, else what was ordered. */
@@ -188,12 +204,11 @@ class PaymentRequestService {
         if (billed.signum() == 0) {
             problems.add(new DomainException.Violation("billings", "REQUIRED", "Add the supplier's billing(s): invoice number, date and amount"));
         }
-        if (jdbc.sql("SELECT COUNT(*) FROM ap.payment_request_attachment WHERE request_id = :r").param("r", r.id).query(Long.class).single() == 0) {
-            problems.add(new DomainException.Violation("attachments", "REQUIRED", "Attach the scanned supporting documents"));
-        }
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("INCOMPLETE_REQUEST", "The request is not complete", problems);
         }
+        // TOR 13.1 (increment 89): the scanned documents, and every document its kind of claim needs (COA Circular 2012-001)
+        requestDocuments.requireComplete(id);
         var unit = org.unit(r.orgUnitId).orElseThrow();
         var number = r.rfpNo;
         var allocation = r.allocation;
@@ -250,6 +265,12 @@ class PaymentRequestService {
         var dv = vouchers.create(new VoucherService.VoucherInput(r.fund, unit.publicId(), payee.publicId(), dvDate,
                 truncate("RFP " + r.rfpNo + " · " + r.purpose, 2000), billings, lines));
         var dvId = dvs.findByPublicId(dv.id()).orElseThrow().getId();
+        // TOR 13.1, 13.12 (increment 89): the voucher keeps the request's kind of claim and when each billing was received
+        jdbc.sql("UPDATE ap.disbursement_voucher SET claim_type = :c WHERE id = :dv").param("c", requestDocuments.claimTypeOf(r.id)).param("dv", dvId).update();
+        jdbc.sql("""
+                UPDATE b SET received_date = (SELECT TOP 1 rb.received_date FROM ap.payment_request_billing rb
+                    WHERE rb.request_id = :r AND rb.invoice_no = b.invoice_no AND rb.invoice_date = b.invoice_date ORDER BY rb.id)
+                FROM ap.dv_billing b WHERE b.dv_id = :dv""").param("r", r.id).param("dv", dvId).update();
         jdbc.sql("UPDATE ap.payment_request SET status = 'VOUCHERED', dv_id = :dv, row_version = row_version + 1 WHERE id = :r AND status = 'APPROVED'")
                 .param("dv", dvId).param("r", r.id).update();
         audit.record(AuditEntry.of(VoucherService.MODULE, "payment-request", "RFP_VOUCHERED").object("PaymentRequest", r.rfpNo)
@@ -359,7 +380,7 @@ class PaymentRequestService {
         var supplier = in.supplierId() == null ? Optional.<SupplierDirectory.SupplierRef>empty() : suppliers.find(in.supplierId());
         if (supplier.isEmpty()) {
             p.add(v("supplierId", "UNKNOWN_SUPPLIER", "Choose the payee from the supplier master"));
-        } else if (!supplier.get().active()) {
+        } else if (!supplier.get().canTransact()) { // TOR 12.5: on hold may still request; payment is held
             p.add(v("supplierId", "SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.get().code() + " is " + supplier.get().status()));
         }
         if (in.purpose() == null || in.purpose().isBlank() || in.purpose().length() > 2000) {
@@ -403,6 +424,9 @@ class PaymentRequestService {
             var b = bs.get(i);
             if (b.invoiceNo() == null || b.invoiceNo().isBlank() || b.invoiceDate() == null || !centavos(b.amount())) {
                 p.add(v("billings[" + i + "]", "INVALID_BILLING", "Billing " + (i + 1) + ": invoice number, date and a positive amount"));
+            } else if (b.receivedDate() != null && (b.receivedDate().isBefore(b.invoiceDate()) || b.receivedDate().isAfter(clock.today()))) {
+                p.add(v("billings[" + i + "].receivedDate", "INVALID_RECEIVED_DATE", "Billing " + (i + 1)
+                        + ": PCSO received it on or after its invoice date and not after today"));
             } else {
                 billed = billed.add(b.amount());
             }
@@ -410,6 +434,12 @@ class PaymentRequestService {
         if (p.isEmpty() && !bs.isEmpty() && billed.compareTo(total) != 0) {
             p.add(v("billings", "BILLINGS_MISMATCH", "Billings total " + billed.toPlainString() + " but charges total " + total.toPlainString()));
         }
+        // TOR 1.11, 1.12: the user-defined rules for requests for payment
+        p.addAll(validation.check(PaymentRequestValidationTarget.CODE, date, new ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("fund", fund,
+                "officeCode", unit.map(OrgDirectory.UnitRef::code).orElse(null), "supplierCode", supplier.map(SupplierDirectory.SupplierRef::code).orElse(null),
+                "payee", supplier.map(SupplierDirectory.SupplierRef::name).orElse(null), "requestDate", date, "purpose", in.purpose() == null ? null
+                        : in.purpose().trim(), "poNo", poNo, "totalAmount", total), ls.stream().map(l -> ph.gov.pcso.fas.systemconfiguration.DataValidation.values("accountCode", l.accountCode() == null
+                                ? null : l.accountCode().trim(), "description", l.description(), "computation", l.computation(), "amount", l.amount())).toList())));
         if (!p.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_REQUEST", "The request has errors", p);
         }
@@ -427,9 +457,11 @@ class PaymentRequestService {
                     .param("c", blank(l.computation())).param("amt", l.amount()).update();
         }
         for (var b : in.billings() == null ? List.<BillingInput>of() : in.billings()) {
-            jdbc.sql("INSERT INTO ap.payment_request_billing (request_id, invoice_no, invoice_date, amount, description) VALUES (:r, :no, :d, :a, :x)")
+            jdbc.sql("""
+                    INSERT INTO ap.payment_request_billing (request_id, invoice_no, invoice_date, amount, description, received_date)
+                    VALUES (:r, :no, :d, :a, :x, :rcv)""")
                     .param("r", rid).param("no", b.invoiceNo().trim()).param("d", b.invoiceDate()).param("a", b.amount()).param("x", blank(b.description()))
-                    .update();
+                    .param("rcv", b.receivedDate() == null ? date : b.receivedDate()).update();
         }
     }
 
@@ -439,15 +471,15 @@ class PaymentRequestService {
     }
 
     private List<BillingInput> billings(long rid) {
-        return jdbc.sql("SELECT invoice_no, invoice_date, amount, description FROM ap.payment_request_billing WHERE request_id = :r ORDER BY id")
+        return jdbc.sql("SELECT invoice_no, invoice_date, amount, description, received_date FROM ap.payment_request_billing WHERE request_id = :r ORDER BY id")
                 .param("r", rid).query((rs, n) -> new BillingInput(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getBigDecimal(3).setScale(2),
-                        rs.getString(4))).list();
+                        rs.getString(4), rs.getObject(5, LocalDate.class))).list();
     }
 
     private RequestView view(UUID id) {
         return jdbc.sql("""
                 SELECT r.id, r.rfp_no, r.fund_code, r.org_unit_id, r.supplier_id, r.request_date, r.purpose, r.po_id, r.po_no, r.total_amount, r.status,
-                    r.requested_by, u.display_name, r.decision_reason, dv.public_id, dv.dv_no, dv.status
+                    r.requested_by, u.display_name, r.decision_reason, dv.public_id, dv.dv_no, dv.status, r.decided_at, dv.journal_id
                 FROM ap.payment_request r JOIN iam.fas_user u ON u.id = r.requested_by
                 LEFT JOIN ap.disbursement_voucher dv ON dv.id = r.dv_id
                 WHERE r.public_id = :id""").param("id", id).query((rs, n) -> {
@@ -458,11 +490,15 @@ class PaymentRequestService {
                     var files = jdbc.sql("SELECT attachment_id, file_name, uploaded_at FROM ap.payment_request_attachment WHERE request_id = :r ORDER BY id")
                             .param("r", rid).query((f, m) -> new FileView(UUID.fromString(f.getString(1)), f.getString(2),
                                     f.getTimestamp(3).toLocalDateTime().toInstant(ZoneOffset.UTC))).list();
+                    var decided = rs.getObject(18, java.time.LocalDateTime.class);
+                    var posted = vouchers.posted(rs.getString(19) == null ? null : UUID.fromString(rs.getString(19)));
                     return new RequestView(id, rs.getString(2), rs.getString(3), unit.map(OrgDirectory.UnitRef::publicId).orElse(null),
                             unit.map(OrgDirectory.UnitRef::code).orElse(null), supplier.publicId(), supplier.code(), supplier.name(),
                             rs.getObject(6, LocalDate.class), rs.getString(7), rs.getString(8) == null ? null : UUID.fromString(rs.getString(8)), rs.getString(9),
                             rs.getBigDecimal(10).setScale(2), rs.getString(11), me != null && me == rs.getLong(12), rs.getString(13), rs.getString(14),
-                            rs.getString(15) == null ? null : UUID.fromString(rs.getString(15)), rs.getString(16), rs.getString(17), lines(rid), billings(rid), files);
+                            rs.getString(15) == null ? null : UUID.fromString(rs.getString(15)), rs.getString(16), rs.getString(17), lines(rid), billings(rid), files,
+                            decided == null ? null : decided.toInstant(ZoneOffset.UTC), posted == null ? null : posted.journalNo(),
+                            posted == null ? null : posted.postedAt());
                 }).single();
     }
 

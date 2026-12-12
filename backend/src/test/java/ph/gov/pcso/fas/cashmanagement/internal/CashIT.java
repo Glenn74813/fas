@@ -189,6 +189,50 @@ class CashIT extends SqlServerIntegrationTest {
         assertThat(pay(op, "200.00", null).status()).isEqualTo("ISSUED");
     }
 
+    /** RMC 98-2026: the cashier's receipt is an e-invoice: queued for the BIR in its format, and sent to the payor. */
+    @Test
+    void aReceiptIsQueuedForTheBirAndSentToThePayor() throws Exception {
+        var op = Actors.as(collector, () -> collections.issueOrder(new CollectionService.OpInput("OPERATING", unit, "Juan dela Cruz", "Quezon City",
+                "123-456-789-00000", null, List.of(new CollectionService.OpLineInput(nature, "Bid documents", new BigDecimal("750.00"))), "juan" + sfx + "@example.test")));
+        assertThat(op.payorEmail()).isEqualTo("juan" + sfx + "@example.test");
+        assertThatThrownBy(() -> Actors.as(collector, () -> collections.issueOrder(new CollectionService.OpInput("OPERATING", unit, "Juan dela Cruz", null, null, null,
+                List.of(new CollectionService.OpLineInput(nature, "Bid documents", new BigDecimal("750.00"))), "not an address")))).isInstanceOf(Errors.RuleViolation.class);
+        var issued = pay(op, "750.00", null);
+        var receipt = Actors.as(cashier, () -> collections.receipt(issued.id()));
+        assertThat(receipt.online()).isNotNull();
+        assertThat(receipt.online().emailStatus()).isEqualTo("SENT");
+        assertThat(receipt.online().email()).isEqualTo("juan" + sfx + "@example.test");
+        assertThat(receipt.online().url()).contains("/e-invoice/");
+        assertThat(receipt.online().birStatus()).isNotNull();
+        // in the BIR's format: not listed in bill.cashier-tax-codes, so VAT-exempt
+        var doc = new com.fasterxml.jackson.databind.ObjectMapper().readTree(jdbc.sql(
+                "SELECT bir_json FROM bill.eis_submission WHERE doc_type = 'CASH_RCPT' AND doc_no = :n AND event = 'ISSUE'").param("n", receipt.receiptNo())
+                .query(String.class).single()).get(0);
+        assertThat(doc.path("CompInvoiceId").asText()).isEqualTo(receipt.receiptNo());
+        assertThat(doc.path("DocType").asText()).isEqualTo("01");
+        assertThat(doc.path("TransClass").asText()).isEqualTo("03");
+        assertThat(doc.path("BuyerInfo").path("RegNm").asText()).isEqualTo("Juan dela Cruz");
+        assertThat(doc.path("BuyerInfo").path("Tin").asText()).isEqualTo("123456789");
+        assertThat(doc.path("NetAmtPay").decimalValue()).isEqualByComparingTo("750");
+        // the BIR-format print of the receipt carries the link as a QR code
+        var printed = Actors.as(cashier, () -> ctx.getBean(CashDocuments.class).data("CASH_RECEIPT_BIR", receipt.id().toString(), java.util.Map.of()));
+        assertThat(printed).containsEntry("docNo", receipt.receiptNo()).containsEntry("vatExemptSales", "750.00").containsEntry("viewUrl", receipt.online().url());
+        assertThat(String.valueOf(printed.get("qrImage"))).startsWith("data:image/png;base64,");
+        // Increment 150: the receipt number as a Code 128 barcode, and the scan field finds the receipt for the cashier
+        assertThat(String.valueOf(printed.get("barcodeImage"))).startsWith("data:image/png;base64,");
+        assertThat(ph.gov.pcso.fas.accountspayable.internal.ApScanTestSupport.links(ctx, cashier, receipt.receiptNo()))
+                .containsExactly("/cash?tab=receipts&date=" + receipt.receiptDate());
+        // sent again to another address
+        assertThat(Actors.as(cashier, () -> collections.send(receipt.id(), "other" + sfx + "@example.test")).online().email())
+                .isEqualTo("other" + sfx + "@example.test");
+        // cancelled: the BIR is told, and the payor's copy says so
+        Actors.as(cashier, () -> collections.requestCancel(receipt.id(), "Wrong payor"));
+        new WorkflowFixtures(ctx).approve(CollectionService.CANCEL_WORKFLOW, receipt.id(), treasurer);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM bill.eis_submission WHERE doc_type = 'CASH_RCPT' AND doc_no = :n AND event = 'CANCEL'")
+                .param("n", receipt.receiptNo()).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT cancelled FROM bill.e_delivery WHERE doc_no = :n").param("n", receipt.receiptNo()).query(Boolean.class).single()).isTrue();
+    }
+
     @Test
     void bankAccountNumberIsRegisteredOnce() {
         var first = openBank("ONE" + sfx, "OPERATING", bankGl);

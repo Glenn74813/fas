@@ -27,6 +27,10 @@ Created in `V1_5__workflow.sql`.
 | `acted_at` | datetime2(3) | yes |  | When it was acted. |
 | `comment` | nvarchar(1000) | yes |  |  |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `sla_hours` | int | yes |  |  |
+| `reminder_at` | datetime2(3) | yes |  | Time of reminder. |
+| `reminded_at` | datetime2(3) | yes |  | When it was reminded. |
+| `reassigned_permission` | nvarchar(100) | yes |  |  |
 
 - unique: uq_wf_task_public (public_id)
 - unique: uq_wft_step (instance_id, step_no)
@@ -34,6 +38,42 @@ Created in `V1_5__workflow.sql`.
 - check ck_wft_status: `([status]='CANCELLED' OR [status]='RETURNED' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='OPEN')`
 - index ix_wft_due (status, due_at) filtered
 - index ix_wft_open (status, opened_at, +instance_id, +approver_permission)
+- index ix_wft_reminder (status, reminder_at) filtered
+
+## wf.business_holiday
+
+1. Business calendar --------------------------------------------------------------------------------------------
+
+Created in `V9_2__workflow_calendar_sla.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `holiday_date` | date | no |  |  |
+| `name` | nvarchar(200) | no |  |  |
+| `kind` | nvarchar(30) | no |  | Allowed values: REGULAR, SPECIAL_NON_WORKING, WORK_SUSPENSION |
+| `authority` | nvarchar(300) | no |  | e.g. Proclamation No. 1006, s. 2025 |
+| `status` | nvarchar(20) | no |  | Allowed values: APPROVED, PENDING_APPROVAL, REJECTED, REMOVAL_PENDING, REMOVED |
+| `proposed_by` | bigint | no | FK → `iam.fas_user.id` | User who proposed it. |
+| `proposed_at` | datetime2(3) | no |  | When it was proposed. |
+| `proposal_reason` | nvarchar(1000) | no |  |  |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+| `removal_requested_by` | bigint | yes | FK → `iam.fas_user.id` | User who removal requested it. |
+| `removal_requested_at` | datetime2(3) | yes |  | When it was removal requested. |
+| `removal_reason` | nvarchar(1000) | yes |  |  |
+| `removal_decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who removal decided it. |
+| `removal_decided_at` | datetime2(3) | yes |  | When it was removal decided. |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_wf_holiday_public (public_id)
+- check ck_wf_holiday_kind: `([kind]='WORK_SUSPENSION' OR [kind]='SPECIAL_NON_WORKING' OR [kind]='REGULAR')`
+- check ck_wf_holiday_removal_sod: `([removal_decided_by] IS NULL OR [removal_decided_by]<>[removal_requested_by])`
+- check ck_wf_holiday_sod: `([decided_by] IS NULL OR [decided_by]<>[proposed_by])`
+- check ck_wf_holiday_status: `([status]='REMOVED' OR [status]='REMOVAL_PENDING' OR [status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING_APPROVAL')`
+- index unique index: uq_wf_holiday_date (holiday_date) filtered
 
 ## wf.delegation
 
@@ -63,9 +103,88 @@ Created in `V1_5__workflow.sql`.
 - check ck_wfd_status: `([status]='REVOKED' OR [status]='ACTIVE')`
 - index ix_wfd_delegate (delegate_user_id, status, valid_from, valid_to)
 
+## wf.escalation_tier
+
+An escalation tier of a workflow step: after so many working hours the task is notified to, or reassigned to, a user or the holders of a permission, optionally repeated (TOR 1.17, 1.18).
+
+Created in `V9_2__workflow_calendar_sla.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `step_id` | bigint | no | FK → `wf.workflow_step.id` |  |
+| `tier_no` | int | no |  |  |
+| `after_hours` | int | no |  | working hours after the task opened |
+| `action` | nvarchar(10) | no |  | Allowed values: NOTIFY, REASSIGN |
+| `target_permission` | nvarchar(100) | yes | FK → `iam.permission.code` |  |
+| `target_user_id` | bigint | yes | FK → `iam.fas_user.id` |  |
+| `repeat_hours` | int | yes |  |  |
+
+- unique: uq_wfet_tier (step_id, tier_no)
+- check ck_wfet_action: `([action]='REASSIGN' OR [action]='NOTIFY')`
+- check ck_wfet_after: `([after_hours]>=(1) AND [after_hours]<=(2160))`
+- check ck_wfet_repeat: `([repeat_hours] IS NULL OR [repeat_hours]>=(1) AND [repeat_hours]<=(720))`
+- check ck_wfet_repeat_notify: `([repeat_hours] IS NULL OR [action]='NOTIFY')`
+- check ck_wfet_target: `([target_permission] IS NOT NULL AND [target_user_id] IS NULL OR [target_permission] IS NULL AND [target_user_id] IS NOT NULL)`
+- check ck_wfet_tier_no: `([tier_no]>=(1) AND [tier_no]<=(5))`
+
+## wf.office_hours
+
+An effective-dated proposal of office hours (day start and end, break, working days) used for SLA due times, approved by another person (TOR 1.18).
+
+Created in `V9_2__workflow_calendar_sla.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `effective_from` | date | no |  |  |
+| `day_start` | time(0) | no |  |  |
+| `day_end` | time(0) | no |  |  |
+| `break_start` | time(0) | yes |  |  |
+| `break_end` | time(0) | yes |  |  |
+| `work_days` | nvarchar(20) | no |  | ISO day numbers, 1 = Monday: '1,2,3,4,5' |
+| `status` | nvarchar(20) | no |  | Allowed values: APPROVED, PENDING_APPROVAL, REJECTED |
+| `proposed_by` | bigint | yes | FK → `iam.fas_user.id` | NULL only for the baseline |
+| `proposed_at` | datetime2(3) | no |  | When it was proposed. |
+| `proposal_reason` | nvarchar(1000) | no |  |  |
+| `decided_by` | bigint | yes | FK → `iam.fas_user.id` | User who decided it. |
+| `decided_at` | datetime2(3) | yes |  | When it was decided. |
+| `decision_reason` | nvarchar(1000) | yes |  |  |
+| `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+
+- unique: uq_wf_office_hours_public (public_id)
+- check ck_wf_office_hours_break: `([break_start] IS NULL AND [break_end] IS NULL OR [break_start] IS NOT NULL AND [break_end] IS NOT NULL AND [break_start]>[day_start] AND [break_end]>[break_start] AND [break_end]<[day_end])`
+- check ck_wf_office_hours_day: `([day_end]>[day_start])`
+- check ck_wf_office_hours_sod: `([decided_by] IS NULL OR [proposed_by] IS NULL OR [decided_by]<>[proposed_by])`
+- check ck_wf_office_hours_status: `([status]='REJECTED' OR [status]='APPROVED' OR [status]='PENDING_APPROVAL')`
+
+## wf.task_escalation
+
+Every reminder, escalation at the due time and tier firing, once per task (the unique key is the claim across nodes).
+
+Created in `V9_2__workflow_calendar_sla.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `task_id` | bigint | no | FK → `wf.approval_task.id` |  |
+| `kind` | nvarchar(10) | no |  | Allowed values: DUE, REMINDER, TIER |
+| `tier_no` | int | no |  |  |
+| `fire_no` | int | no |  |  |
+| `action` | nvarchar(10) | no |  | Allowed values: ESCALATE, NOTIFY, REASSIGN, REMIND |
+| `target_permission` | nvarchar(100) | yes |  |  |
+| `target_user_id` | bigint | yes |  |  |
+| `outcome` | nvarchar(400) | yes |  |  |
+| `fired_at` | datetime2(3) | no |  | When it was fired. |
+
+- unique: uq_wfte_firing (task_id, kind, tier_no, fire_no)
+- check ck_wfte_action: `([action]='REASSIGN' OR [action]='NOTIFY' OR [action]='ESCALATE' OR [action]='REMIND')`
+- check ck_wfte_kind: `([kind]='TIER' OR [kind]='DUE' OR [kind]='REMINDER')`
+
 ## wf.workflow_definition
 
-A kind of document that is approved through a workflow (for example a journal, a voucher or a budget).
+One escalation tier of a step: after afterHours working hours from the task's opening, notify or reassign to a permission's holders or one person; a notification may repeat every repeatHours working hours while the task stays open.
 
 Created in `V1_5__workflow.sql`.
 
@@ -133,9 +252,11 @@ Created in `V1_5__workflow.sql`.
 | `fund_code` | nvarchar(30) | yes | FK → `org.fund.code` | Fund the row belongs to. |
 | `sla_hours` | int | yes |  |  |
 | `escalation_permission` | nvarchar(100) | yes | FK → `iam.permission.code` |  |
+| `reminder_percent` | int | yes |  |  |
 
 - unique: uq_wfs_step (version_id, step_no)
 - check ck_wfs_min_amount: `([min_amount] IS NULL OR [min_amount]>=(0))`
+- check ck_wfs_reminder: `([reminder_percent] IS NULL OR [reminder_percent]>=(10) AND [reminder_percent]<=(99))`
 - check ck_wfs_sla: `([sla_hours] IS NULL OR [sla_hours]>=(1) AND [sla_hours]<=(2160))`
 - check ck_wfs_step_no: `([step_no]>=(1) AND [step_no]<=(10))`
 

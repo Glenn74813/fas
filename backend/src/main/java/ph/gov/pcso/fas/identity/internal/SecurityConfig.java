@@ -73,6 +73,12 @@ class SecurityConfig {
                 .requestMatchers("/login/**", "/oauth2/**", "/error").permitAll()
                 // payment gateways notify without a session; the gateway's signature is checked by billing (MP 14-02)
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/payments/callbacks/*").permitAll()
+                // the SMS gateway reports delivery without a session; its shared token is checked by notifications (TOR 8.1)
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/notifications/sms/delivery-reports").permitAll()
+                // a buyer opens an e-invoice by its private link, without an account (RMC 98-2026: online viewing); the link is the key
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/e-invoice/*", "/e-invoice/*/data.json").permitAll()
+                // a supplier opens its confirmation letter by its private link and replies, without an account (TOR 14.3); the link is the key
+                .requestMatchers("/supplier-confirmation/*").permitAll()
                 .anyRequest().authenticated())
             .oauth2Login(login -> login
                 .loginPage("/oauth2/authorization/entra")
@@ -93,7 +99,9 @@ class SecurityConfig {
                 .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
                 // calls authenticated by an API key carry no session to forge (ApiKeyFilter)
                 .ignoringRequestMatchers(r -> r.getAttribute(ApiKeyFilter.AUTHENTICATED) != null)
-                .ignoringRequestMatchers(new AntPathRequestMatcher("/api/v1/payments/callbacks/*", "POST")))
+                .ignoringRequestMatchers(new AntPathRequestMatcher("/api/v1/payments/callbacks/*", "POST"))
+                .ignoringRequestMatchers(new AntPathRequestMatcher("/api/v1/notifications/sms/delivery-reports", "POST"))
+                .ignoringRequestMatchers(new AntPathRequestMatcher("/supplier-confirmation/*", "POST")))
             .addFilterBefore(new ApiKeyFilter(apiKeys, clientTokens, monitor), org.springframework.security.web.csrf.CsrfFilter.class)
             .addFilterAfter(new CsrfCookieFilter(), SecurityContextHolderAwareRequestFilter.class)
             .addFilterAfter(new IdentityContextFilter(users, monitor), SecurityContextHolderAwareRequestFilter.class)

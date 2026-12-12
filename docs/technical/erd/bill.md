@@ -11,6 +11,12 @@ erDiagram
         bigint customer_id FK
         bigint debit_bill_id FK
         bigint prepared_by FK
+        bigint approved_by FK
+    }
+    bill_bill_revision {
+        bigint id PK
+        bigint bill_id FK
+        bigint revised_by FK
     }
     bill_billing_line {
         bigint id PK
@@ -26,12 +32,36 @@ erDiagram
         bigint prepared_by FK
         bigint replaces_bill_id FK
         bigint penalty_of_bill_id FK
+        nchar_3 currency_code FK
+        bigint content_template_id FK
+    }
+    bill_charge_adjustment {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint bill_id FK
+        bigint of_bill_id FK
+        bigint requested_by FK
+        bigint decided_by FK
+        bigint resubmitted_bill_id FK
+    }
+    bill_content_template {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint customer_id FK
+        nvarchar_30 fund_code FK
+        bigint org_unit_id FK
+        bigint created_by FK
+        bigint updated_by FK
     }
     bill_customer {
         bigint id PK
         uniqueidentifier public_id UK
         bigint org_unit_id FK
         bigint parent_id FK
+    }
+    bill_e_delivery {
+        bigint id PK
+        uniqueidentifier public_id UK
     }
     bill_e_document {
         bigint id PK
@@ -45,12 +75,27 @@ erDiagram
         bigint id PK
         uniqueidentifier public_id UK
     }
+    bill_gateway_action {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint intent_id FK
+        bigint requested_by FK
+        bigint decided_by FK
+    }
+    bill_gateway_callback_nonce {
+        bigint id PK
+    }
+    bill_gateway_callback_rejection {
+        bigint id PK
+        uniqueidentifier public_id UK
+    }
     bill_payment {
         bigint id PK
         uniqueidentifier public_id UK
         bigint customer_id FK
         bigint org_unit_id FK
         bigint prepared_by FK
+        nchar_3 currency_code FK
     }
     bill_payment_application {
         bigint id PK
@@ -70,11 +115,27 @@ erDiagram
         nvarchar_30 fund_code FK
         bigint org_unit_id FK
         bigint owner_id FK
+        bigint content_template_id FK
+        bigint updated_by FK
+    }
+    bill_recurring_change {
+        bigint id PK
+        bigint recurring_id FK
+        bigint changed_by FK
+    }
+    bill_statement_mail {
+        bigint id PK
+        uniqueidentifier public_id UK
+        bigint customer_id FK
+        bigint sent_by FK
     }
     bill_template {
         bigint id PK
         uniqueidentifier public_id UK
         bigint requested_by FK
+    }
+    acct_currency {
+        nchar_3 code PK
     }
     iam_fas_user {
         bigint id PK
@@ -85,11 +146,16 @@ erDiagram
     org_org_unit {
         bigint id PK
     }
+    iam_fas_user |o--o{ bill_adjustment_note : "approved_by"
     bill_billing_statement ||--o{ bill_adjustment_note : "bill_id"
     bill_customer ||--o{ bill_adjustment_note : "customer_id"
     bill_billing_statement |o--o{ bill_adjustment_note : "debit_bill_id"
     iam_fas_user ||--o{ bill_adjustment_note : "prepared_by"
+    bill_billing_statement ||--o{ bill_bill_revision : "bill_id"
+    iam_fas_user ||--o{ bill_bill_revision : "revised_by"
     bill_billing_statement ||--o{ bill_billing_line : "bill_id"
+    bill_content_template |o--o{ bill_billing_statement : "content_template_id"
+    acct_currency |o--o{ bill_billing_statement : "currency_code"
     bill_customer ||--o{ bill_billing_statement : "customer_id"
     org_fund ||--o{ bill_billing_statement : "fund_code"
     bill_billing_statement |o--o{ bill_billing_statement : "penalty_of_bill_id"
@@ -97,12 +163,26 @@ erDiagram
     bill_billing_statement |o--o{ bill_billing_statement : "replaces_bill_id"
     bill_template |o--o{ bill_billing_statement : "template_id"
     org_org_unit ||--o{ bill_billing_statement : "org_unit_id"
+    bill_billing_statement ||--o{ bill_charge_adjustment : "bill_id"
+    iam_fas_user |o--o{ bill_charge_adjustment : "decided_by"
+    bill_billing_statement ||--o{ bill_charge_adjustment : "of_bill_id"
+    iam_fas_user ||--o{ bill_charge_adjustment : "requested_by"
+    bill_billing_statement |o--o{ bill_charge_adjustment : "resubmitted_bill_id"
+    iam_fas_user ||--o{ bill_content_template : "created_by"
+    bill_customer |o--o{ bill_content_template : "customer_id"
+    org_fund |o--o{ bill_content_template : "fund_code"
+    org_org_unit |o--o{ bill_content_template : "org_unit_id"
+    iam_fas_user |o--o{ bill_content_template : "updated_by"
     bill_customer |o--o{ bill_customer : "parent_id"
     org_org_unit |o--o{ bill_customer : "org_unit_id"
     bill_customer ||--o{ bill_e_document : "customer_id"
     bill_payment ||--o{ bill_e_document : "payment_id"
     iam_fas_user ||--o{ bill_e_document : "prepared_by"
     bill_template ||--o{ bill_e_document : "template_id"
+    iam_fas_user |o--o{ bill_gateway_action : "decided_by"
+    bill_payment_intent ||--o{ bill_gateway_action : "intent_id"
+    iam_fas_user ||--o{ bill_gateway_action : "requested_by"
+    acct_currency |o--o{ bill_payment : "currency_code"
     bill_customer ||--o{ bill_payment : "customer_id"
     iam_fas_user ||--o{ bill_payment : "prepared_by"
     org_org_unit ||--o{ bill_payment : "org_unit_id"
@@ -110,9 +190,15 @@ erDiagram
     bill_billing_line ||--o{ bill_payment_application : "bill_line_id"
     bill_payment ||--o{ bill_payment_application : "payment_id"
     bill_billing_statement ||--o{ bill_payment_intent : "bill_id"
+    bill_content_template |o--o{ bill_recurring_bill : "content_template_id"
     bill_customer ||--o{ bill_recurring_bill : "customer_id"
     org_fund ||--o{ bill_recurring_bill : "fund_code"
     iam_fas_user ||--o{ bill_recurring_bill : "owner_id"
     org_org_unit ||--o{ bill_recurring_bill : "org_unit_id"
+    iam_fas_user |o--o{ bill_recurring_bill : "updated_by"
+    bill_recurring_bill ||--o{ bill_recurring_change : "recurring_id"
+    iam_fas_user ||--o{ bill_recurring_change : "changed_by"
+    bill_customer ||--o{ bill_statement_mail : "customer_id"
+    iam_fas_user |o--o{ bill_statement_mail : "sent_by"
     iam_fas_user ||--o{ bill_template : "requested_by"
 ```

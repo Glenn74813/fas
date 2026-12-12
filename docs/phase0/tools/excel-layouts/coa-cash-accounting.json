@@ -178,7 +178,9 @@
     "source": "coa:Appendix 44 - LR.xlsx",
     "align": {
       "A42": "center bottom",
-      "C42": "center bottom"
+      "C42": "center bottom",
+      "C36": "right",
+      "C38": "right"
     },
     "cells": {
       "C5": "Date: {{lrDate}}",

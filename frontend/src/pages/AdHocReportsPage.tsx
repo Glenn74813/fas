@@ -11,6 +11,8 @@ import {
   additiveMeasuresOf, dimensionsOf, pivot, series,
 } from './adhoc'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
+import { AdHocSchedulesPanel } from './AdHocSchedulesPanel'
 
 // Ad hoc reports (MP-5.6-21; TOR 6.2, 6.11, 13.8(5), 25.1.15(3)): choose a module's records, the columns to show or
 // summarise, filters and a period; run, sort, export to CSV, and save for later or for others.
@@ -30,13 +32,14 @@ export function AdHocReportsPage() {
       <PageHeader title="Ad hoc reports" subtitle="Build a report from posted journal lines, vouchers, receivables or the property register: pick the columns, filters and period, then run, export or save it." />
       <ErrorAlert error={datasets.error ?? saved.error} />
       <SavedReports reports={saved.data ?? []} onOpen={(s) => start(s.definition, s)} onHistory={setHistory} />
+      <AdHocSchedulesPanel reports={saved.data ?? []} />
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-          <TextField select size="small" label="Records" value={def?.dataset ?? ''} sx={{ minWidth: 320 }}
+          <PickField size="small" label="Records" value={def?.dataset ?? ''} sx={{ minWidth: 320 }}
             onChange={(e) => { const ds = list.find((d) => d.code === e.target.value); if (ds) start(newDefinition(ds), null) }}
             slotProps={{ select: { SelectDisplayProps: { 'aria-label': 'Records' } as object } }}>
             {list.map((d) => <MenuItem key={d.code} value={d.code}>{d.name}</MenuItem>)}
-          </TextField>
+          </PickField>
           {current && <Typography variant="body2" color="text.secondary">Editing <b>{current.name}</b> (version {current.versionNo})</Typography>}
           {def && <Button onClick={() => { const ds = list.find((d) => d.code === def.dataset); if (ds) start(newDefinition(ds), null) }}>Start over</Button>}
         </Stack>
@@ -128,27 +131,27 @@ function Builder({ ds, initial, current, onSaved }: { ds: AdHocDataset; initial:
           const f = c.field ? fields.get(c.field) : undefined
           return (
             <Stack key={i} direction="row" sx={{ gap: 1, mb: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-              <TextField select size="small" value={c.field ?? COUNT_RECORDS} sx={{ minWidth: 240 }}
+              <PickField size="small" value={c.field ?? COUNT_RECORDS} sx={{ minWidth: 240 }}
                 slotProps={{ select: { SelectDisplayProps: { 'aria-label': `Column ${i + 1} field` } as object } }}
                 onChange={(e) => setDef(setColumn(def, i, e.target.value === COUNT_RECORDS ? { field: null, aggregate: 'COUNT', bucket: null }
                   : { field: e.target.value, aggregate: c.aggregate && summariesFor(fields.get(e.target.value)?.kind).includes(c.aggregate) ? c.aggregate : null, bucket: null }))}>
                 {ds.fields.map((x) => <MenuItem key={x.key} value={x.key}>{x.label}</MenuItem>)}
                 <MenuItem value={COUNT_RECORDS}>Number of records</MenuItem>
-              </TextField>
+              </PickField>
               {c.field && (
-                <TextField select size="small" value={c.aggregate ?? ''} sx={{ minWidth: 140 }}
+                <PickField size="small" value={c.aggregate ?? ''} sx={{ minWidth: 140 }}
                   slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': `Column ${i + 1} summary` } as object } }}
                   onChange={(e) => setDef(setColumn(def, i, { aggregate: e.target.value || null }))}>
                   <MenuItem value="">{isGrouped(def) ? 'Group by' : 'Show'}</MenuItem>
                   {summariesFor(f?.kind).map((a) => <MenuItem key={a} value={a}>{summaryLabel(a, f?.kind)}</MenuItem>)}
-                </TextField>
+                </PickField>
               )}
               {f?.kind === 'DATE' && !c.aggregate && (
-                <TextField select size="small" value={c.bucket ?? 'DAY'} sx={{ minWidth: 120 }}
+                <PickField size="small" value={c.bucket ?? 'DAY'} sx={{ minWidth: 120 }}
                   slotProps={{ select: { SelectDisplayProps: { 'aria-label': `Column ${i + 1} date grouping` } as object } }}
                   onChange={(e) => setDef(setColumn(def, i, { bucket: e.target.value === 'DAY' ? null : e.target.value }))}>
                   {Object.entries(BUCKET_LABELS).map(([k, v]) => <MenuItem key={k} value={k}>By {v.toLowerCase()}</MenuItem>)}
-                </TextField>
+                </PickField>
               )}
               <IconButton size="small" aria-label={`Move column ${i + 1} up`} disabled={i === 0} onClick={() => setDef(moveColumn(def, i, -1))}>↑</IconButton>
               <IconButton size="small" aria-label={`Move column ${i + 1} down`} disabled={i === def.columns.length - 1} onClick={() => setDef(moveColumn(def, i, 1))}>↓</IconButton>
@@ -165,16 +168,16 @@ function Builder({ ds, initial, current, onSaved }: { ds: AdHocDataset; initial:
           const setFilter = (change: Partial<typeof flt>) => setDef({ ...def, filters: def.filters.map((x, j) => (j === i ? { ...x, ...change } : x)) })
           return (
             <Stack key={i} direction="row" sx={{ gap: 1, mb: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-              <TextField select size="small" value={flt.field} sx={{ minWidth: 220 }}
+              <PickField size="small" value={flt.field} sx={{ minWidth: 220 }}
                 slotProps={{ select: { SelectDisplayProps: { 'aria-label': `Filter ${i + 1} field` } as object } }}
                 onChange={(e) => { const nf = fields.get(e.target.value); setFilter({ field: e.target.value, op: operatorsOf(nf)[0] ?? 'EQ', values: [''] }) }}>
                 {ds.fields.map((x) => <MenuItem key={x.key} value={x.key}>{x.label}</MenuItem>)}
-              </TextField>
-              <TextField select size="small" value={flt.op} sx={{ minWidth: 150 }}
+              </PickField>
+              <PickField size="small" value={flt.op} sx={{ minWidth: 150 }}
                 slotProps={{ select: { SelectDisplayProps: { 'aria-label': `Filter ${i + 1} condition` } as object } }}
                 onChange={(e) => setFilter({ op: e.target.value })}>
                 {operatorsOf(f).map((o) => <MenuItem key={o} value={o}>{operatorLabel(o, f?.kind)}</MenuItem>)}
-              </TextField>
+              </PickField>
               <FilterValues field={f} op={flt.op} values={flt.values} index={i} onChange={(values) => setFilter({ values })} />
               <IconButton size="small" aria-label={`Remove filter ${i + 1}`} onClick={() => setDef({ ...def, filters: def.filters.filter((_, j) => j !== i) })}>×</IconButton>
             </Stack>
@@ -205,10 +208,10 @@ function FilterValues({ field, op, values, index, onChange }: { field: AdHocFiel
     const set = (v: string) => { const next = [...values]; next[i] = v; onChange(next) }
     if (field.choices.length > 0 && n === 1) {
       return (
-        <TextField select size="small" value={value} sx={{ minWidth: 180 }} onChange={(e) => set(e.target.value)}
+        <PickField size="small" value={value} sx={{ minWidth: 180 }} onChange={(e) => set(e.target.value)}
           slotProps={{ select: { SelectDisplayProps: { 'aria-label': label } as object } }}>
           {field.choices.map((c) => <MenuItem key={c} value={c}>{humanize(c)}</MenuItem>)}
-        </TextField>
+        </PickField>
       )
     }
     return <TextField size="small" type={type} value={value} onChange={(e) => set(e.target.value)} placeholder={n === 'list' ? 'Values, separated by commas' : undefined}
@@ -250,14 +253,14 @@ function ResultViews(props: { result: AdHocResult; def: AdHocDefinition; fields:
             <ToggleButton value="chart">Chart</ToggleButton>
           </ToggleButtonGroup>
           {shown !== 'table' && (
-            <TextField select size="small" label={shown === 'pivot' ? 'Across' : 'By'} value={a} onChange={(e) => setAcross(Number(e.target.value))} sx={{ width: 190 }}>
+            <PickField size="small" label={shown === 'pivot' ? 'Across' : 'By'} value={a} onChange={(e) => setAcross(Number(e.target.value))} sx={{ width: 190 }}>
               {dims.map((i) => <MenuItem key={i} value={i}>{result.columns[i]!.label}</MenuItem>)}
-            </TextField>
+            </PickField>
           )}
           {shown !== 'table' && (
-            <TextField select size="small" label="Value" value={m} onChange={(e) => setMeasure(Number(e.target.value))} sx={{ width: 190 }}>
+            <PickField size="small" label="Value" value={m} onChange={(e) => setMeasure(Number(e.target.value))} sx={{ width: 190 }}>
               {measures.map((i) => <MenuItem key={i} value={i}>{result.columns[i]!.label}</MenuItem>)}
-            </TextField>
+            </PickField>
           )}
         </Stack>
       )}

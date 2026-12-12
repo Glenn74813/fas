@@ -16,11 +16,19 @@ import ph.gov.pcso.fas.shared.time.BusinessClock;
 class ProcurementDocuments extends ReportDocuments {
 
     private final PurchaseOrderService orders;
+    private final CnasService certificates;
     private final BusinessClock clock;
 
-    ProcurementDocuments(PurchaseOrderService orders, BusinessClock clock) {
+    ProcurementDocuments(PurchaseOrderService orders, CnasService certificates, BusinessClock clock) {
         this.orders = orders;
+        this.certificates = certificates;
         this.clock = clock;
+    }
+
+    /** Readers of the procurement screens see the history of these documents (TOR 1.8); pseudo-types without a workflow show the audit trail. */
+    @Override
+    public Map<String, String> timelinePermissions() {
+        return Map.of("PROC_PR", Proc.READ, "PROC_PO", Proc.READ, "PROC_PO_CANCEL", Proc.READ, "PROC_FRAMEWORK", Proc.READ);
     }
 
     @Override
@@ -33,7 +41,33 @@ class ProcurementDocuments extends ReportDocuments {
         return List.of(new Report("PO_SUMMARY", "Summary of Purchase Orders", "a period, from:to (e.g. 2026-01-01:2026-11-10)",
                 List.of("periodLabel", "rows[poNo, date, prNo, supplier, office, amount, status, qtyOrdered, qtyDelivered, delivered, expected]", "count",
                         "total.amount", "total.qtyOrdered", "total.qtyDelivered", "copyLabel", "printedBy", "printedAt"),
-                this::summary));
+                this::summary),
+                new Report("CNAS", "Certificate of Non-Availability of Stock (PS-DBM)", "the CNAS's ID",
+                        List.of("cnasNo", "date", "aprNo", "aprDate", "prNo", "endUser", "certifiedBy", "remarks",
+                                "rows[itemNo, itemCode, description, unit, quantity, remarks]", "count", "copyLabel", "printedBy", "printedAt"),
+                        this::cnas));
+    }
+
+    /** PCSO's file copy of a CNAS it received from PS-DBM. */
+    private Map<String, Object> cnas(Request r) {
+        var c = certificates.get(r.id("CNAS"));
+        var rows = new ArrayList<Map<String, Object>>();
+        for (var l : c.lines()) {
+            rows.add(row("itemNo", String.valueOf(l.lineNo()), "itemCode", l.itemCode(), "description", l.description(), "unit", l.unit(),
+                    "quantity", qty(l.quantity()), "remarks", l.remarks()));
+        }
+        var m = new HashMap<String, Object>();
+        m.put("cnasNo", c.cnasNo());
+        m.put("date", date(c.issuedOn()));
+        m.put("aprNo", c.aprNo());
+        m.put("aprDate", date(c.aprDate()));
+        m.put("prNo", text(c.prNo()));
+        m.put("endUser", text(c.endUser()));
+        m.put("certifiedBy", text(c.certifiedBy()));
+        m.put("remarks", text(c.remarks()));
+        m.put("rows", rows);
+        m.put("count", String.valueOf(rows.size()));
+        return m;
     }
 
     private Map<String, Object> summary(Request r) {

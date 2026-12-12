@@ -6,6 +6,7 @@ import type { Bir2307Certificate, Bir2307Payee } from '../api/types'
 import { PrintDialog } from '../app/PrintDocument'
 import { ErrorAlert, today } from '../app/components'
 import { peso } from './JournalsPage'
+import { PickField } from '../app/PickField'
 
 // BIR Forms 2307 (creditable tax) and 2306 (final tax) withheld at source: the payees of a quarter, each printed in PCSO's approved template.
 
@@ -18,14 +19,14 @@ export function Bir2307Tab() {
   return (
     <>
       <Stack direction="row" sx={{ gap: 2, mb: 2 }}>
-        <TextField select size="small" label="Form" value={form} onChange={(e) => setForm(e.target.value as '2307' | '2306')} sx={{ minWidth: 300 }}>
+        <PickField size="small" label="Form" value={form} onChange={(e) => setForm(e.target.value as '2307' | '2306')} sx={{ minWidth: 300 }}>
           <MenuItem value="2307">BIR Form 2307 · creditable tax withheld</MenuItem>
           <MenuItem value="2306">BIR Form 2306 · final tax withheld</MenuItem>
-        </TextField>
+        </PickField>
         <TextField type="number" size="small" label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ width: 110 }} />
-        <TextField select size="small" label="Quarter" value={quarter} onChange={(e) => setQuarter(Number(e.target.value))}>
+        <PickField size="small" label="Quarter" value={quarter} onChange={(e) => setQuarter(Number(e.target.value))}>
           {[1, 2, 3, 4].map((q) => <MenuItem key={q} value={q}>Q{q}</MenuItem>)}
-        </TextField>
+        </PickField>
       </Stack>
       <ErrorAlert error={payees.error} />
       <Table size="small" aria-label="Payees with tax withheld">

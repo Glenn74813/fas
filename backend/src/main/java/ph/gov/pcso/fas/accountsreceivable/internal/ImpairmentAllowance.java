@@ -128,6 +128,15 @@ class ImpairmentAllowanceService {
         return compute(asOf == null ? clock.today() : asOf, fund(fundCode));
     }
 
+    /** The provision matrix of a fund without an access check, for the credit risk note (PFRS 7 ¶35M); empty when it cannot be computed. */
+    java.util.Optional<Preview> matrix(LocalDate asOf, String fund) {
+        try {
+            return java.util.Optional.of(compute(asOf, fund));
+        } catch (RuntimeException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
     private Preview compute(LocalDate asOf, String fund) {
         var v = config.effective(RATES_KEY, asOf).orElseThrow(() -> new Errors.RuleViolation("RATES_NOT_SET",
                 "No approved " + RATES_KEY + " is in force on " + asOf + "; ask Accounting to set the expected loss rates"));
@@ -202,14 +211,17 @@ class ImpairmentAllowanceService {
             return;
         }
         var id = UUID.fromString(e.documentRef());
-        var row = jdbc.sql("SELECT as_of, fund_code, org_unit_id, adjustment, status FROM ar.impairment_allowance WHERE public_id = :id").param("id", id)
-                .query((rs, n) -> new Object[] {rs.getObject(1, LocalDate.class), rs.getString(2), rs.getLong(3), rs.getBigDecimal(4), rs.getString(5)}).single();
+        var row = jdbc.sql("SELECT as_of, fund_code, org_unit_id, adjustment, status, prepared_by, prepared_at FROM ar.impairment_allowance WHERE public_id = :id")
+                .param("id", id).query((rs, n) -> new Object[] {rs.getObject(1, LocalDate.class), rs.getString(2), rs.getLong(3), rs.getBigDecimal(4), rs.getString(5),
+                        rs.getLong(6), rs.getObject(7, java.time.LocalDateTime.class).toInstant(java.time.ZoneOffset.UTC)}).single();
+        var now = clock.now();
         if (!"PENDING".equals(row[4])) {
             return;
         }
         if (e.outcome() != WorkflowEvents.Outcome.APPROVED) {
-            jdbc.sql("UPDATE ar.impairment_allowance SET status = :s, decided_by = :by, decision_reason = :r WHERE public_id = :id")
+            jdbc.sql("UPDATE ar.impairment_allowance SET status = :s, decided_by = :by, decided_at = :at, decision_reason = :r WHERE public_id = :id")
                     .param("s", e.outcome() == WorkflowEvents.Outcome.REJECTED ? "REJECTED" : "CANCELLED").param("by", e.actorUserId()).param("r", e.reason())
+                    .param("at", java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC))
                     .param("id", id).update();
             return;
         }
@@ -224,9 +236,10 @@ class ImpairmentAllowanceService {
         var journal = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "IMPAIRMENT_ALLOWANCE", fund + " " + asOf, "APPROVED", "ar-allowance:" + id,
                 asOf, clock.today(), false, text, List.of(
                         new PostingApi.Line(adjustment.signum() > 0 ? loss : allowance, fund, unit, amount, null, text, null, null),
-                        new PostingApi.Line(adjustment.signum() > 0 ? allowance : loss, fund, unit, null, amount, text, null, null)))).journalId();
-        jdbc.sql("UPDATE ar.impairment_allowance SET status = 'APPROVED', journal_id = :j, decided_by = :by, decision_reason = :r WHERE public_id = :id")
-                .param("j", journal).param("by", e.actorUserId()).param("r", e.reason()).param("id", id).update();
+                        new PostingApi.Line(adjustment.signum() > 0 ? allowance : loss, fund, unit, null, amount, text, null, null)))
+                .approvedBy((Long) row[5], (java.time.Instant) row[6], e.actorUserId(), now)).journalId();
+        jdbc.sql("UPDATE ar.impairment_allowance SET status = 'APPROVED', journal_id = :j, decided_by = :by, decided_at = :at, decision_reason = :r WHERE public_id = :id")
+                .param("j", journal).param("by", e.actorUserId()).param("at", java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC)).param("r", e.reason()).param("id", id).update();
         audit.record(AuditEntry.of(AgentService.MODULE, "allowance", "ALLOWANCE_APPROVED").object("ImpairmentAllowance", id).severity(AuditEntry.Severity.HIGH)
                 .reason(e.reason()).build());
     }

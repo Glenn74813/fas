@@ -49,7 +49,7 @@ import { BirJson, OnlineCopy } from './OnlineCopy'
 import { PickField } from '../app/PickField'
 import { useReportBy } from '../app/ReportBy'
 import { RestoreDialog, VersionDiffDialog } from '../app/VersionDiff'
-import { VERSION_STATUS } from '../app/versionDiff'
+import { VERSION_STATUS } from '../app/versionDiffModel'
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
   DRAFT: 'info', FINALIZED: 'success', SENT: 'success', PARTIALLY_PAID: 'warning', PAID: 'default', CANCEL_PENDING: 'warning', CANCELLED: 'default',

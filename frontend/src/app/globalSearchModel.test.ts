@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { searchAll } from './globalSearch'
+import { searchAll } from './globalSearchModel'
 import { NAV } from './nav'
 import type { SettingInfo } from './settingSchema'
 

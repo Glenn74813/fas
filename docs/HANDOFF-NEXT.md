@@ -1,7 +1,7 @@
 # Hand-off: where the TOR gap-closure work stands (2026-12-12)
 
-**Scope now: TOR 1–19 only, top priority the editable-configuration work in to-do 0** (the user, 2026-12-12: "Focus on 1-19"; 20–27 on hold). Remaining time estimate for
-to-dos 1, 4, 5 and 6: about 3–4 hours.
+**Scope now: TOR 1–19 only** (the user, 2026-12-12: "Focus on 1-19"; 20–27 on hold). To-do 0 (editable configuration)
+and to-do 3 (Inc 150) are done. Next up: to-do 1 (finish Inc 102), then 4, 5 and 6 — about 3–4 hours.
 
 Read this first if you are a new Claude session or account taking over the PCSO FAS build. It lists what is done,
 what was still running, and the exact to-dos in order. Plan and per-increment notes: `docs/phase1/tor-1-gap-closure.md`
@@ -12,9 +12,11 @@ what was still running, and the exact to-dos in order. Plan and per-increment no
 - **No gaps.** Never wait for or ask PCSO for formats, rules or values: build our own placeholder, cite the standard or
   law it follows, mark it "(demo)" / PLACEHOLDER, keep it replaceable by an approved setting or template. Only real data
   (real bank accounts and bank file specs, e-mail accounts, SMS subscription) stays as configuration.
-- Keep building without asking. No git commits unless asked. Migrations are append-only (never edit an applied one).
+- Keep building without asking. No git commits unless asked (the 2026-12-13 commit and push of
+  `fix/windows-versiondiff-casing` was at the user's request). Migrations are append-only (never edit an applied one).
 - UI: always light, grouped menu, notifications only via the bell, names not raw codes, shared Export menu and drilldown.
-- Local portal: only port 8181 (`.claude/launch.json` → `fas-backend-local`). A restart resets its demo data. It loads
+- Local portal: only port 8181 (`.claude/launch.json` → `fas-backend-local`; code in
+  `backend/src/test/java/localportal/`, test sources, not production). A restart resets its demo data. It loads
   every demo area at startup and **stops if any one throws** — run `DemoDataIT` (4/4) before restarting.
 - Cloudflare demo (fas-demo.pages.dev) mirrors the :8181 portal; it is open (no passcode, by the user's choice
   2026-12-11). Publishing needs the user's yes.
@@ -22,14 +24,20 @@ what was still running, and the exact to-dos in order. Plan and per-increment no
 
 ## How to build and test
 
+Linux / Git Bash with the project tools set up:
+
 ```
-source .tools/env.sh            # project-local JDK 21 / Node 22
+source .tools/env.sh            # project-local JDK 21 / Node 22 (.tools/ is git-ignored; not every machine has it)
 cd backend
 free -m                         # need "available" >= 3000 MB before every Maven test run
 ./mvnw -o -PcheckN verify -Dmaven.test.failure.ignore=true -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='SomeIT,DemoDataIT'
 cd ../frontend && npx tsc -b && npx vitest run
 ```
 
+- **Windows (this machine, 2026-12-13):** `.tools/` holds only the JDK (`.tools/jdk-21.0.13.1+2`), no `env.sh` and no
+  Node. Set `JAVA_HOME` to that JDK and use a Node 22 on PATH; run `mvnw.cmd` from `backend`. Check free memory with
+  PowerShell `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB` (MB) instead of `free -m`, and use
+  `python` instead of `python3`. File names that differ only by case collide on Windows (see the 2026-12-13 note below).
 - Each builder uses its own profile `-PcheckN` (target-checkN). Profiles check..check11 exist in `backend/pom.xml`.
 - OpenAPI: `-Dit.test=OpenApiSpecIT -Dfas.openapi.write=true`, then `npm run gen:api` in frontend.
 - Schema docs: `-Dit.test=SchemaDocsIT -Dfas.docs.write=true` regenerates `docs/technical/` incl. `migrations.md`
@@ -43,8 +51,8 @@ cd ../frontend && npx tsc -b && npx vitest run
 
 They own: increments 90 (TOR 14), 91–93, 110–111, 130–133 (TOR 15), 94 (TOR 16), 112 (TOR 17), 120 (TOR 18),
 140 (TOR 19); migrations V11_0–V15_5; profiles -Pcheck, -Pcheck3, -Pcheck6–11. This session ("Hello") used increments
-65–89, 100–102, 150; migrations up to V12_2 (V16_0 reserved for 150). Pick fresh numbers (e.g. increments 160+,
-migrations V17_0+) and say so in `tor-1-gap-closure.md` before starting.
+65–89, 100–102, 150, 160–161; migrations up to V12_2 and V17_0–V17_1 (Inc 150 needed no migration, so V16_0 is free
+again). Pick fresh numbers (increments 162+, migrations V17_2+) and say so in `tor-1-gap-closure.md` before starting.
 
 ## Done (audited clause by clause, built, tested)
 
@@ -56,20 +64,32 @@ claim checklists, transmittal slip, DST/LGU/withholding tables). In the inventor
 
 - Sign-in kept dropping back to login: the page now renews the session every 4 minutes while the user is working
   (`useKeepAlive` in `frontend/src/app/session.tsx`, test `session-keepalive.test.tsx`); the local demo portal's idle
-  limit is 8 hours (`localportal/LocalPortal.java`), production stays `FAS_SESSION_IDLE_TIMEOUT` (30 min default).
+  limit is 8 hours (`backend/src/test/java/localportal/LocalPortal.java`), production stays `FAS_SESSION_IDLE_TIMEOUT` (30 min default).
   Note: every :8181 restart still signs everyone out (fresh database each run).
 - Real cause of the sign-outs: one session per user (identity `SessionLimiter`, RMC 5-2021) — everyone shares the demo
-  users, so each sign-in ended the others. The demo sign-in (`localportal/LocalPortalConfig.java`) no longer ends other
+  users, so each sign-in ended the others. The demo sign-in (`backend/src/test/java/localportal/LocalPortalConfig.java`) no longer ends other
   sessions unless `-Dfas.demo.single-session=true`; production unchanged. Takes effect at the next :8181 restart.
   Claude sessions should sign in as "Screen Check (all roles)", not "Demo All Roles".
 - Header search beside the bell (screens, tabs inside screens, how-tos, settings; `GlobalSearch.tsx`, tabs generated by
-  `scripts/gen-search-tabs.mjs` on every build). COA financial statements moved into Financial statements as tabs
+  `frontend/scripts/gen-search-tabs.mjs` on every build). COA financial statements moved into Financial statements as tabs
   (old address /coa-statements opens the tab).
 - :8181 restarted and fas-demo.pages.dev republished with the current frontend (gateway Worker and tunnel unchanged).
 
+## Done on 2026-12-13 (branch `fix/windows-versiondiff-casing`)
+
+- Windows checkout fix: `frontend/src/app/globalSearch.ts` and `versionDiff.ts` clashed with `GlobalSearch.tsx` and
+  `VersionDiff.tsx` (same name apart from case, which Windows treats as one file). Renamed to `globalSearchModel.ts`
+  and `versionDiffModel.ts` (tests renamed with them); imports updated in `GlobalSearch.tsx`, `VersionDiff.tsx`,
+  `BillingPage.tsx`, `DocumentTemplatesPage.tsx`, `TemplatesPage.tsx`; `searchTabs.gen.ts` regenerated. Don't add
+  new files whose names differ from an existing one only by case.
+- This hand-off corrected (paths, Windows build notes, numbering, contradictions).
+
 ## To-dos, in order
 
-0. **DONE 2026-12-12 (Inc 160 write-off policy + Inc 161 setting forms; tests pass, recorded, schema docs regenerated). Only left: open the new screens in the browser after the next :8181 restart (AR › Write-off policy / Write-off requests; Settings grouped by module). Original request: editable configurations — "focus more on the editable configurations where we
+0. **DONE 2026-12-12 (Inc 160 write-off policy, -Pcheck2, V17_0 + Inc 161 setting forms, -Pcheck4, V17_1; tests pass,
+   recorded, schema docs regenerated). Only left: open the new screens in the browser after the next :8181 restart
+   (AR › Write-off policy / Write-off requests; Settings grouped by module) — part of to-do 6. Original request, kept
+   for reference: editable configurations — "focus more on the editable configurations where we
    can edit the configuration of the write-offs and other configurable modules".** Today Settings (frontend
    `ConfigPage.tsx`, backend `systemconfiguration`) is a generic key/value list with effective dates and maker-checker;
    structured settings (value type JSON) are edited as raw JSON text, which ordinary users cannot do safely. About 80
@@ -77,9 +97,9 @@ claim checklists, transmittal slip, DST/LGU/withholding tables). In the inventor
    ar.impairment-rates, ar.penalty-rules, ap.claim-types, ap.dst, ap.lgu-shares, ap.withholding-taxes,
    ap.late-delivery-penalty, ap.match-tolerances, rev.allocation-rules, rev.fund-distribution, cash.receipt-numbering,
    cash.collection-rules, checks.*, accounting.jev-numbering, bill.*, budget.control-mode.
-   Inc 161 DONE 2026-12-12 (57 setting forms, module groups, version diff, import/export, raw JSON only for Configuration Administrator; tests pass; screens not yet opened in a browser). STARTED 2026-12-12 as two builders: Increment 160 (write-off policy, -Pcheck2, V17_0) and Increment 161 (form editors
-   and module grouping, -Pcheck4, V17_1). If they did not finish, check their sections in tor-1-gap-closure.md and
-   inc160/inc161-notes.csv and continue from there. Scope:
+   Result of Inc 161: 57 setting forms, module groups, version diff, import/export, raw JSON only for the
+   Configuration Administrator. Details in their sections of `tor-1-gap-closure.md` and `inc160/inc161-notes.csv`.
+   Scope as requested:
    1. **Write-off configuration** (accountsreceivable `WriteOffService`, `ArSettings`, `ArConfigValidator`): today only a
       threshold (`ar.writeoff-threshold`). Make the write-off policy fully editable as an approved, effective-dated setting
       with its own form: eligibility per receivable type (minimum age in years/days, dormant/no-movement period, debtor
@@ -101,7 +121,7 @@ claim checklists, transmittal slip, DST/LGU/withholding tables). In the inventor
 
 
 1. **Increment 102 — cash and accounting demo settings** (-Pcheck5, V12_2). STOPPED by the user's request on 2026-12-12
-   before its final report. Code, demo (`localportal/PcsoDecisionsDemo.java`), notes (`inc102-notes.csv`) and its
+   before its final report; **still open (2026-12-13)**. Code, demo (`backend/src/test/java/localportal/PcsoDecisionsDemo.java`), notes (`inc102-notes.csv`) and its
    ticked section in `tor-1-gap-closure.md` exist: per-game ratios with authority, the three fund-utilization layouts
    approved, check target 24 working hours, receipt series per cashier (AR_CASHIER: Leo C01, Rod C02), CARD and
    BANK_TRANSFER at the counter with card settlements, JEV series per fund and book with monthly reset. Still to do:
@@ -129,22 +149,18 @@ claim checklists, transmittal slip, DST/LGU/withholding tables). In the inventor
 5. **Full regression.** Run every IT and unit test across all sections together (in batches, memory rule), fix what
    breaks, then `DemoDataIT`, `tsc`, `vitest`, `npm run build`.
 6. **Restart the :8181 portal** (the user asked for this after the to-dos; check no other session is mid-change and
-   `DemoDataIT` passes first), sign in as "Demo All Roles", and walk through the new screens: Accounting › Periods
+   `DemoDataIT` passes first), sign in as "Screen Check (all roles)" (not "Demo All Roles", which people use), and walk through the new screens: Accounting › Periods
    (closing), Treasury › Cash (cashier sessions, deposits, collection summary), Cash and check reports, Payables
    (By fund, Tax compliance, BIR returns, Processing of payments), Suppliers and claimants, Integrations › PCSO system
-   feeds, SMS budget, Revenue allocation.
+   feeds, SMS budget, Revenue allocation, AR › Write-off policy / Write-off requests, Settings grouped by module,
+   and the header search.
 7. **ON HOLD (user, 2026-12-12: "20 to 27, leave it for now") — don't start until the user asks. Audit TOR 20–27 clause by clause** like sections 1–19 (none has been audited with the no-gaps standard yet):
    20 Journal entries (fund charges), 21 Budget, 22 PPE, 23 Inventory, 24 Procurement, 25 Accounts receivable,
    26 E-billing and e-invoice, 27 Technical requirements. One builder per section, own increment/migration/profile.
    28–30 (eligibility, delivery schedule, warranty) are contract terms, not software.
 
-## Prepared migration descriptions (for migrations.md if hand-written)
+## Migration descriptions
 
-| Version | File | Description |
-|---|---|---|
-| 10.5 | `V10_5__cash_management_general.sql` | Inc 85: kind of check cancellation (spoiled/returned/cancelled), check preparation target-hours setting, report indexes on check times and status history. |
-| 10.6 | `V10_6__collections_deposits_counter.sql` | Inc 86: cashier sessions with change fund and closing cash count; receipt session, cash tendered, change and bank account with every assignment kept; deposit denominations and bank validation; collection-rules setting. |
-| 10.7 | `V10_7__accounts_payable_tax_compliance.sql` | Inc 87: tax exemptions, LGUs and agents, DST/LGU computations, DV exemption link, fund prefixes, remittance agencies, tax permissions. |
-| 10.8 | `V10_8__supplier_master_versions_groups.sql` | Inc 88: configurable account groups, dated supplier versions (protected), dated status changes, claimant permission. |
-| 10.9 | `V10_9__processing_of_payments.sql` | Inc 89: kind of claim, billing received dates, DV funding (BURS, allotment class, source), delivery extensions, numbered transmittal slips. |
-| 12.0 | `V12_0__pcso_feeds_sms_budget.sql` | Inc 100: PCSO system feeds (CSIS, HRIS, lottery sales) with runs, records and rejected queue; SMS monthly budget and alerts. |
+Every migration (V1_0 … V17_1) is described in `docs/technical/migrations.md`, generated by `SchemaDocsIT`
+(`-Dfas.docs.write=true`). Describe a new migration through its table/column comments and regenerate, rather than
+keeping a hand-written list here.

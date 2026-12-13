@@ -6,7 +6,7 @@ import { api } from '../api/client'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { RestoreDialog, VersionDiffDialog } from '../app/VersionDiff'
-import { VERSION_STATUS } from '../app/versionDiff'
+import { VERSION_STATUS } from '../app/versionDiffModel'
 
 interface DocType {
   code: string; name: string; refHint: string; fields: string[]; approvedVersion: number | null; pending: boolean

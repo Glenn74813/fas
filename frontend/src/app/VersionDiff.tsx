@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
 import { ErrorAlert } from './components'
-import { collapse, sideBySide, type DiffLine, type VersionComparison } from './versionDiff'
+import { collapse, sideBySide, type DiffLine, type VersionComparison } from './versionDiffModel'
 
 const COLORS = { ADDED: '#e6f4ea', REMOVED: '#fdecea', SAME: 'transparent' } as const
 const MARK = { ADDED: '+', REMOVED: '−', SAME: ' ' } as const

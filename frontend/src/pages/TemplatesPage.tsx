@@ -7,7 +7,7 @@ import type { BillingTemplate } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { RestoreDialog, VersionDiffDialog } from '../app/VersionDiff'
-import { VERSION_STATUS } from '../app/versionDiff'
+import { VERSION_STATUS } from '../app/versionDiffModel'
 
 interface DocType { code: string; name: string; approvedVersion: number | null; inForceFrom: string | null; pending: boolean; scheduled: { versionNo: number; effectiveFrom: string }[] }
 

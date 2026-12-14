@@ -964,7 +964,7 @@ export interface RecurringTemplate {
   endDate: string | null
   active: boolean
   mine: boolean
-  lines: { accountCode: string; fundCode: string; orgUnitId: string; debit: number | null; credit: number | null }[]
+  lines: { accountCode: string; fundCode: string; orgUnitId: string; debit: number | null; credit: number | null; subledgerType?: string | null; subledgerRef?: string | null }[]
   lastJournalId: string | null
 }
 

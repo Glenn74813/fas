@@ -85,6 +85,9 @@ export function SupplierField(field: Field) {
     option={(x) => ({ value: x.code, label: `${x.code} · ${x.name ?? x.tradeName ?? ''}` })} />
 }
 
+/** What each Trans Code (an account's subledger type) is called on a voucher. */
+export const TRANS_CODE_NAMES: Record<string, string> = { SUPPLIER: 'Supplier', EMPLOYEE: 'Employee', AGENT: 'Lotto agent' }
+
 /**
  * The Trans Party of a journal line on a control account, listed from the records its Trans Code (the account's
  * subledger type) names: suppliers, employees or lotto agents. Any other code takes what is typed.

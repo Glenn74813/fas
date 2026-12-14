@@ -128,7 +128,7 @@ export function JournalsPage() {
   const [editing, setEditing] = useState<JournalView | 'new' | null>(null)
   const { paging, setPaging, sortBy, reset } = usePaging('postingDate')
   // TOR 2.1.6: the journals of the offices under a sector, region, branch …, as the structure stood on the "to" date or stands now
-  const by = useReportBy(filter.to || undefined)
+  const by = useReportBy(filter.to || undefined, 'financial units')
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
   const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
   const query = new URLSearchParams([...Object.entries(filter).filter(([, v]) => v), ...Object.entries(by.params)]).toString()

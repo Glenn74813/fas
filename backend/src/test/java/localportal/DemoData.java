@@ -50,8 +50,8 @@ class DemoData {
     static final List<DemoUser> USERS = List.of(
             new DemoUser("Demo All Roles", "Demo only: holds every role, so every menu and action is open."
                     + " A document still needs a different user to approve it", ALL_ROLES),
-            new DemoUser("Ana Administrator", "Security, org structure, workflow admin, auditor",
-                    List.of("SECURITY_ADMIN", "ORG_STRUCTURE_ADMIN", "WORKFLOW_ADMIN", "AUDITOR")),
+            new DemoUser("Ana Administrator", "Security, org structure, workflow admin, auditor; super administrator (AI assistant)",
+                    List.of("SECURITY_ADMIN", "ORG_STRUCTURE_ADMIN", "WORKFLOW_ADMIN", "AUDITOR", "SUPER_ADMIN")),
             new DemoUser("Ben Accountant", "Prepares journals, requests chart changes; budget override requests",
                     List.of("ACCOUNTANT")),
             new DemoUser("Carla Chief Accountant", "Approves journals, manages periods, statement layouts, posting rules",

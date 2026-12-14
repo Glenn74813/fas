@@ -47,14 +47,95 @@ classDiagram
     +LocalDate endDate
     +String status
   }
+  class ForeignExchangeApi["ForeignExchangeApi"] {
+    <<interface>>
+    +FUNCTIONAL$
+    +GAIN$
+    +LOSS$
+    +REALIZED_EVENT$
+    +carrying(String, String, String, String, String) Carrying
+    +foreignBalanceAsOf(String, String, String, LocalDate) BigDecimal
+    +foreignCurrency(String) String
+    +minorUnits(String) int
+    +settle(SettleRequest) Settlement
+    +translate(String, BigDecimal, LocalDate, BigDecimal, String) Translation
+  }
+  class ForeignExchangeApi_Carrying["ForeignExchangeApi.Carrying"] {
+    <<record>>
+    +BigDecimal foreign
+    +BigDecimal php
+  }
+  class ForeignExchangeApi_SettleRequest["ForeignExchangeApi.SettleRequest"] {
+    <<record>>
+    +String controlAccount
+    +String fundCode
+    +UUID orgUnitId
+    +String subledgerType
+    +String subledgerRef
+    +String currency
+    +BigDecimal foreignAmount
+    +boolean liability
+    +LocalDate date
+    +BigDecimal overrideRate
+    +String overrideReason
+    +String text
+  }
+  class ForeignExchangeApi_Settlement["ForeignExchangeApi.Settlement"] {
+    <<record>>
+    +BigDecimal carryingPhp
+    +Translation settled
+    +BigDecimal realized
+    +List~Line~ lines
+  }
+  class ForeignExchangeApi_Translation["ForeignExchangeApi.Translation"] {
+    <<record>>
+    +String currency
+    +BigDecimal foreignAmount
+    +BigDecimal rate
+    +LocalDate rateDate
+    +BigDecimal php
+    +boolean overridden
+    +String overrideReason
+  }
+  class JournalDrafts["JournalDrafts"] {
+    <<interface>>
+    +prepareAndSubmit(LocalDate, String, List~DraftLine~) DraftStatus
+    +status(UUID) Optional~DraftStatus~
+  }
+  class JournalDrafts_DraftLine["JournalDrafts.DraftLine"] {
+    <<record>>
+    +String accountCode
+    +String fundCode
+    +UUID orgUnitId
+    +BigDecimal debit
+    +BigDecimal credit
+    +String description
+    +String currency
+    +BigDecimal foreignDebit
+    +BigDecimal foreignCredit
+  }
+  class JournalDrafts_DraftStatus["JournalDrafts.DraftStatus"] {
+    <<record>>
+    +UUID journalId
+    +String status
+    +String journalNo
+    +LocalDate postingDate
+  }
   class LedgerApi["LedgerApi"] {
     <<interface>>
     +activity(int, int, int, String, String) List~Activity~
     +balances(int, int, String) List~AccountBalance~
+    +balances(int, int, String, Collection~Long~) List~AccountBalance~
+    +balancesBetween(LocalDate, LocalDate, String, Collection~Long~, boolean) List~DatedBalance~
+    +balancesBetweenBySegment(LocalDate, LocalDate, String, Collection~Long~, boolean, String) List~SegmentedBalance~
     +bookBalance(String, String) BigDecimal
     +bookBalanceAsOf(String, String, LocalDate) BigDecimal
     +cashFlows(int, int, String, Collection~Long~) List~AccountBalance~
+    +cashFlows(int, int, String, Collection~Long~, Collection~Long~) List~AccountBalance~
+    +cashFlowsBetween(LocalDate, LocalDate, String, Collection~Long~, Collection~Long~) List~AccountBalance~
     +restatements(Integer, Integer, String) List~Restatement~
+    +restatements(Integer, Integer, String, Collection~Long~) List~Restatement~
+    +segmentNames(String) Optional~SegmentNames~
   }
   class LedgerApi_AccountBalance["LedgerApi.AccountBalance"] {
     <<record>>
@@ -74,16 +155,65 @@ classDiagram
     +BigDecimal debit
     +BigDecimal credit
   }
+  class LedgerApi_DatedBalance["LedgerApi.DatedBalance"] {
+    <<record>>
+    +long accountId
+    +String code
+    +String type
+    +String fundCode
+    +long orgUnitId
+    +BigDecimal before
+    +BigDecimal beforeInYear
+    +BigDecimal debit
+    +BigDecimal credit
+  }
   class LedgerApi_Restatement["LedgerApi.Restatement"] {
     <<record>>
     +long accountId
     +String code
     +BigDecimal amount
   }
+  class LedgerApi_SegmentNames["LedgerApi.SegmentNames"] {
+    <<record>>
+    +String code
+    +String name
+    +Map~String,String~ values
+  }
+  class LedgerApi_SegmentedBalance["LedgerApi.SegmentedBalance"] {
+    <<record>>
+    +DatedBalance balance
+    +String valueCode
+  }
+  class PeriodCloseCheck["PeriodCloseCheck"] {
+    <<interface>>
+    +check(Period) List~Item~
+  }
+  class PeriodCloseCheck_Item["PeriodCloseCheck.Item"] {
+    <<record>>
+    +String code
+    +String name
+    +Status status
+    +String detail
+  }
+  class PeriodCloseCheck_Period["PeriodCloseCheck.Period"] {
+    <<record>>
+    +int yearNo
+    +int periodNo
+    +boolean adjustment
+    +LocalDate startDate
+    +LocalDate endDate
+  }
+  class PeriodCloseCheck_Status["PeriodCloseCheck.Status"] {
+    <<enumeration>>
+    PASS
+    FAIL
+    NOT_APPLICABLE
+  }
   class PostingApi["PostingApi"] {
     <<interface>>
     +journalNo(UUID) Optional~String~
     +post(PostingRequest) Posted
+    +posted(Collection~UUID~) Map~UUID,PostedRef~
     +reverse(UUID, LocalDate, String, String) Posted
   }
   class PostingApi_Foreign["PostingApi.Foreign"] {
@@ -104,12 +234,19 @@ classDiagram
     +String subledgerType
     +String subledgerRef
     +Foreign foreign
+    +Map~String,String~ segments
   }
   class PostingApi_Posted["PostingApi.Posted"] {
     <<record>>
     +UUID journalId
     +String journalNo
     +boolean alreadyPosted
+  }
+  class PostingApi_PostedRef["PostingApi.PostedRef"] {
+    <<record>>
+    +UUID journalId
+    +String journalNo
+    +Instant postedAt
   }
   class PostingApi_PostingRequest["PostingApi.PostingRequest"] {
     <<record>>
@@ -123,17 +260,44 @@ classDiagram
     +boolean adjustment
     +String description
     +List~Line~ lines
+    +SourceApproval sourceApproval
+  }
+  class PostingApi_SourceApproval["PostingApi.SourceApproval"] {
+    <<record>>
+    +Long preparedBy
+    +Instant preparedAt
+    +Long approvedBy
+    +Instant approvedAt
   }
   ChartApi *-- ChartApi_AccountRef
   ChartApi *-- ChartApi_FiscalYearRef
   ChartApi *-- ChartApi_PeriodRef
+  ForeignExchangeApi *-- ForeignExchangeApi_Carrying
+  ForeignExchangeApi *-- ForeignExchangeApi_SettleRequest
+  ForeignExchangeApi *-- ForeignExchangeApi_Settlement
+  ForeignExchangeApi *-- ForeignExchangeApi_Translation
+  ForeignExchangeApi_Settlement --> ForeignExchangeApi_Translation
+  ForeignExchangeApi_Settlement --> PostingApi_Line
+  JournalDrafts *-- JournalDrafts_DraftLine
+  JournalDrafts *-- JournalDrafts_DraftStatus
   LedgerApi *-- LedgerApi_AccountBalance
   LedgerApi *-- LedgerApi_Activity
+  LedgerApi *-- LedgerApi_DatedBalance
   LedgerApi *-- LedgerApi_Restatement
+  LedgerApi *-- LedgerApi_SegmentNames
+  LedgerApi *-- LedgerApi_SegmentedBalance
+  LedgerApi_SegmentedBalance --> LedgerApi_DatedBalance
+  PeriodCloseCheck *-- PeriodCloseCheck_Item
+  PeriodCloseCheck *-- PeriodCloseCheck_Period
+  PeriodCloseCheck *-- PeriodCloseCheck_Status
+  PeriodCloseCheck_Item --> PeriodCloseCheck_Status
   PostingApi *-- PostingApi_Foreign
   PostingApi *-- PostingApi_Line
   PostingApi *-- PostingApi_Posted
+  PostingApi *-- PostingApi_PostedRef
   PostingApi *-- PostingApi_PostingRequest
+  PostingApi *-- PostingApi_SourceApproval
   PostingApi_Line --> PostingApi_Foreign
   PostingApi_PostingRequest --> PostingApi_Line
+  PostingApi_PostingRequest --> PostingApi_SourceApproval
 ```

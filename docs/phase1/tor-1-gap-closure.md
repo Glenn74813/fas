@@ -1179,7 +1179,40 @@ free number when starting).
   - Tests: BranchPayablesScopeIT (2, `SEC-XBRANCH-AP-01..02`), BranchReceivablesScopeIT (1, `-AR-01`, agents and the
     sales allocation), BillingIT `aBranchSeesItsOwnBillsOnly` (`-BILL-01`); the existing AP, AR, billing, supplier,
     check, cash-position and FX suites pass (115, the one failure being the investment-statement listing above).
-- [ ] Increments 166–168: see the plan.
+- [x] Increment 166 procurement, inventory, fixed assets, documents, workflow, notifications, imports (2026-12-14):
+  - Procurement: purchase requests (the requesting office and every line's charged office), canvasses and awards,
+    CNAS, purchase orders, framework call-offs, the APP comparison, attachments. Framework agreements stay entity-wide.
+  - Inventory: deliveries (IAR, by warehouse and the PO's office), requisitions (RIS, the requesting office or the
+    issuing warehouse's), stock transfers and adjustments (sending or receiving warehouse), counts, write-downs,
+    stock cards, summaries, RSMI, aging and valuation. The item catalogue and warehouse list stay reference; on-hand
+    figures count the user's warehouses only. Item and warehouse maintenance and the stock-to-ledger reconciliation
+    stay head office.
+  - Fixed assets: register, PAR/ICS, adjustments, impairments, measures, photos, gate passes, repairs, tags, losses,
+    leases, counts, disposals (when all its assets are the user's), transfers (start at the source office; the
+    receiving office sees them), the property forms and feed. Depreciation runs, asset classes, measurement models and
+    the PPE roll-forward stay head office.
+  - Workflow: another office's approval is not found; the open-tasks monitor, document approvals and the SLA report
+    count the user's offices; branch approvers may delegate within their own authority. Definitions and calendars stay
+    SYSTEM. Document timelines answer not found outside the reader's offices (a never-submitted draft has no office
+    yet, so a branch reader gets not found too).
+  - Notifications and imports: unchanged on purpose. Alerts stay head office (an alert item has no office); every
+    upload stays head office (`imp:job:*` is SYSTEM).
+  - Ratchet: procurement 40 → 3, inventory 45 → 6, fixedassets 87 → 11, workflow 22 → 17, documents 12 → 10.
+  - Tests: ProcurementIT `aBranchSeesAndRaisesItsOwnPurchaseRequestsOnly` (`SEC-XBRANCH-PROC-01`), InventoryIT
+    `aBranchCountsItsOwnWarehousesOnly` (`-INV-01`), FixedAssetsIT `aBranchSeesItsOwnPropertyOnly` (`-FA-01`),
+    WorkflowIT `aBranchOpensItsOwnOfficesApprovalsOnly` (`-WF-01`); the procurement, inventory, fixed-asset,
+    workflow, document-template, data-integration and core scope suites pass (12 classes, 72 tests).
+- [x] Increment 167 frontend and demo (2026-12-14):
+  - `/api/v1/me` gives `headOffice` and `offices` (unit, code, name, fund, includes the units below); the menu footer
+    and top bar show "Head office" or the office; office pickers (`UnitIdField`, `UnitCodeField`,
+    `useOfficeUnits`) offer a branch user its offices and default to the only one on the voucher, order of payment,
+    bank account, payment request, petty cash, purchase request, lease, warehouse, tax voucher, expense schedule and
+    budget amendment forms; Report by reads "All your offices"; any 404 reads "Not found, or outside your offices".
+  - Demo: "Cebu Branch Cashier", "Cebu Branch Accountant", "Davao Branch Cashier", "NCR Region Head" (scoped grants);
+    `BranchScopeDemo` gives Cebu, Davao and NCR Branch 1 budget lines, bank accounts, receipts and a deposit, a
+    voucher, a purchase request and a bill each. Help: Access › "Give a branch its own access", "Try branch access in
+    the demo"; Ledgers › branch figures and the consolidated trial balance. Playwright `branch-scope.spec.ts`.
+- [ ] Increment 168: regression and records.
 
 ## Reference facts for the packages (looked up 2026-12-10)
 

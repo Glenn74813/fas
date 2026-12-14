@@ -12,6 +12,7 @@ arrows are left out.
 flowchart LR
   subgraph business[Business modules]
     direction TB
+    assistant["AI assistant"]
     accounting["Accounting"]
     financialreporting["Financial reporting"]
     budget["Budget"]
@@ -41,8 +42,10 @@ flowchart LR
     audit["Audit"]
     operations["Operations"]
   end
+  assistant --> financialreporting
   financialreporting --> accounting
   financialreporting --> cashmanagement
+  financialreporting --> accountsreceivable
   budget --> accounting
   cashmanagement --> accounting
   cashmanagement --> accountspayable
@@ -51,9 +54,11 @@ flowchart LR
   checkmanagement --> accounting
   checkmanagement --> cashmanagement
   checkmanagement --> accountspayable
+  checkmanagement --> suppliers
   bankreconciliation --> accounting
   bankreconciliation --> cashmanagement
   bankreconciliation --> checkmanagement
+  bankreconciliation --> billing
   accountspayable --> accounting
   accountspayable --> budget
   accountspayable --> suppliers
@@ -66,6 +71,7 @@ flowchart LR
   accountsreceivable --> accountspayable
   accountsreceivable --> suppliers
   revenueallocation --> accounting
+  revenueallocation --> cashmanagement
   revenueallocation --> accountsreceivable
   billing --> accounting
   procurement --> accounting
@@ -102,8 +108,14 @@ flowchart LR
   notifications --> systemconfiguration
   notifications --> audit
   integration["Integration"]
+  integration --> accounting
+  integration --> accountspayable
+  integration --> suppliers
+  integration --> accountsreceivable
   integration --> workflow
+  integration --> imports
   integration --> notifications
+  integration --> organization
   integration --> systemconfiguration
   integration --> audit
   identity["Identity and access"]
@@ -133,16 +145,17 @@ flowchart LR
 
 | Module | Uses |
 |---|---|
+| AI assistant | Financial reporting, Identity and access, Audit, Shared kernel |
 | Accounting | Workflow, Imports, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |
-| Financial reporting | Accounting, Cash management, Workflow, Documents, Identity and access, System configuration, Audit, Shared kernel |
+| Financial reporting | Accounting, Cash management, Accounts receivable, Workflow, Imports, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Budget | Accounting, Workflow, Imports, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Cash management | Accounting, Accounts payable, Suppliers, Billing and e-invoicing, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
-| Check management | Accounting, Cash management, Accounts payable, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
-| Bank reconciliation | Accounting, Cash management, Check management, Workflow, Imports, Identity and access, Audit, Shared kernel |
-| Accounts payable | Accounting, Budget, Suppliers, Procurement, Inventory, Workflow, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |
-| Suppliers | Accounting, Workflow, Imports, Documents, Identity and access, System configuration, Audit, Shared kernel |
+| Check management | Accounting, Cash management, Accounts payable, Suppliers, Workflow, Documents, Notifications, Integration, Identity and access, Organization, System configuration, Audit, Shared kernel |
+| Bank reconciliation | Accounting, Cash management, Check management, Billing and e-invoicing, Workflow, Imports, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
+| Accounts payable | Accounting, Budget, Suppliers, Procurement, Inventory, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
+| Suppliers | Accounting, Workflow, Imports, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Accounts receivable | Accounting, Budget, Cash management, Accounts payable, Suppliers, Workflow, Imports, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
-| Revenue allocation | Accounting, Accounts receivable, Workflow, Imports, Identity and access, Organization, System configuration, Audit, Shared kernel |
+| Revenue allocation | Accounting, Cash management, Accounts receivable, Workflow, Imports, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Billing and e-invoicing | Accounting, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Procurement | Accounting, Budget, Suppliers, Workflow, Imports, Documents, Identity and access, Organization, System configuration, Audit, Shared kernel |
 | Inventory | Accounting, Budget, Suppliers, Procurement, Workflow, Documents, Notifications, Identity and access, Organization, System configuration, Audit, Shared kernel |
@@ -152,7 +165,7 @@ flowchart LR
 | Imports | Workflow, Documents, Audit, Shared kernel |
 | Documents | Workflow, Identity and access, Audit, Shared kernel |
 | Notifications | Workflow, Identity and access, System configuration, Audit, Shared kernel |
-| Integration | Workflow, Notifications, System configuration, Audit, Shared kernel |
+| Integration | Accounting, Accounts payable, Suppliers, Accounts receivable, Workflow, Imports, Notifications, Organization, System configuration, Audit, Shared kernel |
 | Identity and access | Workflow, Audit, Shared kernel |
 | Organization | Workflow, Imports, Identity and access, Audit, Shared kernel |
 | System configuration | Workflow, Documents, Identity and access, Organization, Audit, Shared kernel |

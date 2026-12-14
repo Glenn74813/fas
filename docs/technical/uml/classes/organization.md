@@ -11,6 +11,7 @@ classDiagram
     +fundIsActive(String) boolean
     +lineageOn(long, LocalDate) List~Placement~
     +selfAndAncestorsOn(long, LocalDate) List~Long~
+    +successorOf(long) Optional~Successor~
     +unit(long) Optional~UnitRef~
     +unitByCodeOn(String, LocalDate) Optional~UnitRef~
     +unitExistsOn(UUID, LocalDate) boolean
@@ -29,6 +30,15 @@ classDiagram
     +String name
     +String unitType
   }
+  class OrgDirectory_Successor["OrgDirectory.Successor"] {
+    <<record>>
+    +UUID successionId
+    +long unitId
+    +UUID unitPublicId
+    +String code
+    +LocalDate effectiveDate
+    +UUID transferJournalId
+  }
   class OrgDirectory_UnitRef["OrgDirectory.UnitRef"] {
     <<record>>
     +long id
@@ -36,8 +46,62 @@ classDiagram
     +String code
     +String name
   }
+  class ReportingDimensions["ReportingDimensions"] {
+    <<interface>>
+    +AS_OF_CURRENT$
+    +AS_OF_REPORT_DATE$
+    +dimensionsOf(long, LocalDate) Map~String,Value~
+    +filter(UUID) Filter
+    +filter(UUID, LocalDate) Filter
+    +filter(By, LocalDate) Filter
+    +filter(UUID, String, LocalDate) Filter
+  }
+  class ReportingDimensions_By["ReportingDimensions.By"] {
+    <<record>>
+    +UUID unitId
+    +String basis
+  }
+  class ReportingDimensions_Filter["ReportingDimensions.Filter"] {
+    <<record>>
+    +String dimension
+    +String dimensionName
+    +UUID valueId
+    +String valueName
+    +Set~Long~ unitIds
+    +LocalDate asOf
+    +boolean current
+  }
+  class ReportingDimensions_Value["ReportingDimensions.Value"] {
+    <<record>>
+    +long id
+    +UUID publicId
+    +String code
+    +String name
+  }
+  class UnitClosureCheck["UnitClosureCheck"] {
+    <<interface>>
+    +add(List~Holding~, JdbcClient, String, String, String, long, String) void$
+    +holdings(long) List~Holding~
+  }
+  class UnitClosureCheck_Holding["UnitClosureCheck.Holding"] {
+    <<record>>
+    +String area
+    +String what
+    +long count
+    +BigDecimal amount
+    +String action
+  }
+  class UnitSuccessions["UnitSuccessions"] {
+    <<interface>>
+    +recordTransferJournal(long, UUID, String, long) void
+  }
   OrgDirectory *-- OrgDirectory_AreaRegionBranch
   OrgDirectory *-- OrgDirectory_Placement
+  OrgDirectory *-- OrgDirectory_Successor
   OrgDirectory *-- OrgDirectory_UnitRef
   OrgDirectory_AreaRegionBranch --> OrgDirectory_Placement
+  ReportingDimensions *-- ReportingDimensions_By
+  ReportingDimensions *-- ReportingDimensions_Filter
+  ReportingDimensions *-- ReportingDimensions_Value
+  UnitClosureCheck *-- UnitClosureCheck_Holding
 ```

@@ -154,8 +154,8 @@ claim checklists, transmittal slip, DST/LGU/withholding tables). In the inventor
    (By fund, Tax compliance, BIR returns, Processing of payments), Suppliers and claimants, Integrations › PCSO system
    feeds, SMS budget, Revenue allocation, AR › Write-off policy / Write-off requests, Settings grouped by module,
    and the header search.
-6a. **Branch-scoped access (Inc 162 core done and recorded 2026-12-14; Inc 163 accounting/reporting/budget and Inc 164 cash/checks/bank reconciliation done 2026-12-14; next Inc 165 AP, AR, billing, revenue, suppliers;
-   then 164–168).** Windows note: `~/.wslconfig` was lowered from 8 GB to 4 GB on 2026-12-14 so Maven tests have room
+6a. **Branch-scoped access (Inc 162 core done and recorded 2026-12-14; Inc 163–167 built 2026-12-14 (164–166 recorded in the register); Inc 168 left: the full regression in four
+   batches, `DemoDataIT` with the new `BranchScopeDemo`, `OpenApiSpecIT -Dfas.openapi.write=true`, vitest, then record 167/168).** Windows note: `~/.wslconfig` was lowered from 8 GB to 4 GB on 2026-12-14 so Maven tests have room
    (backup `.wslconfig.bak-before-fas-4gb`). Head office sees everything and consolidates; each
    branch user sees and records only their own branch (TOR 1.6, 11.9, 27.2.10 least privilege, 29.6 branch rollout;
    promised in `F-security-model.md` but not built: ~1,060 permission checks use the system-wide scope and lists are

@@ -3343,3 +3343,38 @@ export interface PcsoFeedFormat {
   records: { type: string; name: string; description: string; amountField: string | null; summaryField: string | null
     fields: { name: string; kind: 'TEXT' | 'CODE' | 'DATE' | 'AMOUNT'; required: boolean; maxLength: number; description: string }[] }[]
 }
+
+// --- AI assistant (/api/v1/assistant) ---
+
+export interface AssistantStatus {
+  enabled: boolean
+  dataTools: boolean
+  model: string | null
+}
+
+export interface AssistantConversationSummary {
+  id: string
+  title: string
+  updatedAt: string
+}
+
+export interface AssistantTurn {
+  seq: number
+  question: string
+  answer: string
+  /** The read-only lookups used for this answer, e.g. "run_report, my_dashboard"; null when none. */
+  toolsUsed: string | null
+  createdAt: string
+}
+
+export interface AssistantConversation {
+  id: string
+  title: string
+  turns: AssistantTurn[]
+}
+
+export interface AssistantAnswer {
+  conversationId: string
+  title: string
+  turn: AssistantTurn
+}

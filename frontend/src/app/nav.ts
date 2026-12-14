@@ -24,6 +24,7 @@ export const NAV: NavItem[] = [
   { path: '/tasks', label: 'Approvals', anyOf: [], group: 'Overview' },
   { path: '/my-accountability', label: 'My accountability', anyOf: [], group: 'Overview' },
   { path: '/alerts', label: 'My alerts', anyOf: [], group: 'Overview' },
+  { path: '/assistant', label: 'AI assistant', anyOf: ['ai:assistant:use'], group: 'Overview' },
   { path: '/journals', label: 'Journal entries', anyOf: ['acct:journal:read', 'acct:journal:create'], group: 'Accounting' },
   { path: '/recurring-journals', label: 'Recurring journals', anyOf: ['acct:journal:create'], group: 'Accounting' },
   { path: '/ledgers', label: 'Ledgers', anyOf: ['acct:report:read'], group: 'Accounting' },

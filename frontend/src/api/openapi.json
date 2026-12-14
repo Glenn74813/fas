@@ -1486,6 +1486,21 @@
         },
         "type" : "object"
       },
+      "Answer" : {
+        "properties" : {
+          "conversationId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "turn" : {
+            "$ref" : "#/components/schemas/Turn"
+          }
+        },
+        "type" : "object"
+      },
       "ApLedger" : {
         "properties" : {
           "agrees" : {
@@ -5845,6 +5860,24 @@
           },
           "subsidiary" : {
             "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ConversationView" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "turns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Turn"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -18925,6 +18958,14 @@
         "required" : [ "reason" ],
         "type" : "object"
       },
+      "Question" : {
+        "properties" : {
+          "question" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Queue" : {
         "properties" : {
           "checks" : {
@@ -26539,6 +26580,28 @@
           },
           "periodDebit" : {
             "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "Turn" : {
+        "properties" : {
+          "answer" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "seq" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "toolsUsed" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -38399,6 +38462,153 @@
           }
         },
         "tags" : [ "ar-controller" ]
+      }
+    },
+    "/api/v1/assistant/conversations" : {
+      "get" : {
+        "operationId" : "conversations",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Summary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assistant-controller" ]
+      },
+      "post" : {
+        "operationId" : "start",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Question"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "assistant-controller" ]
+      }
+    },
+    "/api/v1/assistant/conversations/{id}" : {
+      "delete" : {
+        "operationId" : "archive_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "assistant-controller" ]
+      },
+      "get" : {
+        "operationId" : "conversation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConversationView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assistant-controller" ]
+      }
+    },
+    "/api/v1/assistant/conversations/{id}/questions" : {
+      "post" : {
+        "operationId" : "ask",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Question"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assistant-controller" ]
+      }
+    },
+    "/api/v1/assistant/status" : {
+      "get" : {
+        "operationId" : "status_2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Status"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assistant-controller" ]
       }
     },
     "/api/v1/attachments/{id}/content" : {

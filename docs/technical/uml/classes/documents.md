@@ -27,10 +27,14 @@ classDiagram
   class DocumentDataSource["DocumentDataSource"] {
     <<interface>>
     +BIR_FIELDS$
+    +DOCUMENT_DATE$
+    +NOT_FINAL$
+    +PRINT_OFFSET$
     +SIGNATORY_FIELDS$
     +TRAIL$
     +data(String, String, Map~String,String~) Map~String,Object~
     +documentTypes() List~DocumentType~
+    +relatedRefs(String, List~String~) List~String~
     +sample(String) Map~String,Object~
     +timelinePermissions() Map~String,String~
   }
@@ -40,6 +44,7 @@ classDiagram
     +String name
     +String refHint
     +List~String~ fields
+    +String placeholderTemplate
   }
   class DocumentDataSource_Trail["DocumentDataSource.Trail"] {
     <<record>>
@@ -49,6 +54,7 @@ classDiagram
   class DocumentFormat["DocumentFormat"] {
     +amount(BigDecimal) String$
     +date(LocalDate) String$
+    +dateTime(Instant) String$
     +longDate(LocalDate) String$
     +pesosInWords(BigDecimal) String$
     +quantity(BigDecimal) String$
@@ -115,7 +121,25 @@ classDiagram
   }
   class SupportingDocumentsApi["SupportingDocumentsApi"] {
     <<interface>>
+    +count(String, String) int
     +kinds(String, String) Set~String~
+  }
+  class UploadedFilesApi["UploadedFilesApi"] {
+    <<interface>>
+    +uploads(Instant, Instant, String, Long, String, int) List~UploadedFile~
+  }
+  class UploadedFilesApi_UploadedFile["UploadedFilesApi.UploadedFile"] {
+    <<record>>
+    +UUID id
+    +String ownerType
+    +String ownerRef
+    +String fileName
+    +String contentType
+    +long sizeBytes
+    +String sha256
+    +Long uploadedBy
+    +String uploadedByName
+    +Instant uploadedAt
   }
   AttachmentApi *-- AttachmentApi_StoredFile
   DocumentDataSource *-- DocumentDataSource_DocumentType
@@ -125,4 +149,5 @@ classDiagram
   ReportDocuments *-- ReportDocuments_Request
   ReportDocuments --> DocumentDataSource_DocumentType
   ReportDocuments_Report --> ReportDocuments_Request
+  UploadedFilesApi *-- UploadedFilesApi_UploadedFile
 ```

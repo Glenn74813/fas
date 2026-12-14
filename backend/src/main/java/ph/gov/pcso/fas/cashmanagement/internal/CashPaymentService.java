@@ -160,11 +160,12 @@ class CashPaymentService {
 
     @Transactional
     public PaymentView pay(UUID dvId, LocalDate date, String receivedBy) {
-        access.require(DISBURSE);
+        access.requireAny(DISBURSE);
         if (receivedBy == null || receivedBy.isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Record who received the cash");
         }
         var dv = vouchers.find(dvId).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(DISBURSE, dv.orgUnitId(), dv.fundCode(), "Voucher");
         if (!dv.payable()) {
             throw new Errors.Conflict("DV_NOT_PAYABLE", "Voucher " + dv.dvNo() + " is " + dv.status() + "; only an approved, unpaid voucher is paid");
         }

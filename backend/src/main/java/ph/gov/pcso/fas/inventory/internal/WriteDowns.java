@@ -86,10 +86,11 @@ class WriteDownService {
 
     @Transactional
     public WriteDownView request(WriteDownInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var item = items.findByItemCode(in.itemCode() == null ? "" : in.itemCode().trim()).orElseThrow(() -> new Errors.NotFound("Item"));
         var wh = warehouses.findByCode(in.warehouseCode() == null ? "" : in.warehouseCode().trim()).orElseThrow(() -> new Errors.NotFound("Warehouse"));
         var fund = in.fundCode() == null ? "" : in.fundCode().trim().toUpperCase(Locale.ROOT);
+        access.require(CREATE, AccessGuard.Scope.of(wh.getOrgUnitId(), fund)); // placed by its warehouse (Inc 166)
         var date = in.date() == null ? clock.today() : in.date();
         if (date.isAfter(clock.today())) {
             throw new Errors.RuleViolation("FUTURE_DATE", "The write-down cannot be dated in the future");
@@ -172,8 +173,9 @@ class WriteDownService {
 
     @Transactional(readOnly = true)
     public List<WriteDownView> list() {
-        access.require(MasterDataService.READ);
-        return jdbc.sql("SELECT public_id FROM inv.write_down ORDER BY write_down_date DESC, id DESC").query(UUID.class).list().stream().map(this::get).toList();
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(MasterDataService.READ), "w.org_unit_id", "x.fund_code", "sc");
+        return jdbc.sql("SELECT x.public_id FROM inv.write_down x JOIN inv.warehouse w ON w.id = x.warehouse_id WHERE " + f.sql()
+                + " ORDER BY x.write_down_date DESC, x.id DESC").params(f.params()).query(UUID.class).list().stream().map(this::get).toList();
     }
 
     private WriteDownView get(UUID id) {

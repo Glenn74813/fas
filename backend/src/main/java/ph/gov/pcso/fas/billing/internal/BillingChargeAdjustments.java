@@ -145,16 +145,17 @@ class BillingChargeAdjustments {
 
     @Transactional(readOnly = true)
     public List<ChargeAdjustmentView> list(String status) {
-        access.require(Bill.READ);
+        // placed by the penalty bill's office and fund (Inc 165)
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(Bill.READ), "b.org_unit_id", "b.fund_code", "sc");
         var s = status == null || status.isBlank() ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
-        return jdbc.sql(SELECT + (s == null ? "" : " WHERE a.status = :s") + " ORDER BY a.requested_at DESC").params(s == null ? Map.of() : Map.of("s", s))
-                .query(this::row).list();
+        return jdbc.sql(SELECT + " WHERE " + f.sql() + (s == null ? "" : " AND a.status = :s") + " ORDER BY a.requested_at DESC")
+                .params(s == null ? Map.of() : Map.of("s", s)).params(f.params()).query(this::row).list();
     }
 
     @Transactional(readOnly = true)
     public ChargeAdjustmentView forBill(UUID billId) {
-        access.require(Bill.READ);
-        return jdbc.sql(SELECT + " WHERE b.public_id = :b").param("b", billId).query(this::row).optional()
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(Bill.READ), "b.org_unit_id", "b.fund_code", "sc");
+        return jdbc.sql(SELECT + " WHERE b.public_id = :b AND " + f.sql()).param("b", billId).params(f.params()).query(this::row).optional()
                 .orElseThrow(() -> new Errors.NotFound("Penalty and fee adjustment"));
     }
 

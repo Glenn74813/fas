@@ -96,7 +96,7 @@ export function ByFund() {
         </TableBody>
       </Table>
       <Typography variant="h6" sx={{ mt: 3 }}>Voucher numbers per fund</Typography>
-      <Typography variant="body2" sx={{ mb: 1 }}>Each fund keeps its own number series. A number is taken only when a voucher is submitted, and a rejected or cancelled voucher keeps its number as void, so there are no gaps.</Typography>
+      <Typography variant="body2" sx={{ mb: 1 }}>Each fund keeps its own number series. A number is taken only when a voucher is submitted, and a disapproved or cancelled voucher keeps its number as void, so there are no gaps.</Typography>
       <Table size="small" aria-label="Voucher number series per fund">
         <TableHead><TableRow><TableCell>Fund</TableCell><TableCell>Series</TableCell><TableCell align="right">Issued</TableCell><TableCell align="right">Void</TableCell><TableCell align="right">First</TableCell><TableCell align="right">Last</TableCell><TableCell>Gaps</TableCell></TableRow></TableHead>
         <TableBody>

@@ -942,4 +942,26 @@ class BillingIT extends SqlServerIntegrationTest {
         assertThat(Actors.as(officer, () -> ph.gov.pcso.fas.documents.internal.DocumentPrinting.print(ctx, "BILLING_STATEMENT", issued.id().toString(), Map.of())))
                 .contains("CANCELLED").contains("Replaced by bill " + replacement.billNo());
     }
+
+    /** SEC-XBRANCH-BILL-01 (Inc 165, TOR 1.6): a branch billing officer lists and opens its own office's bills only; another office's bill is not found. */
+    @Test
+    @org.junit.jupiter.api.Tag("TOR-1.6")
+    void aBranchSeesItsOwnBillsOnly() {
+        var fx = new IdentityFixtures(ctx);
+        var chief = user(fx, "Chief Accountant", "CHIEF_ACCOUNTANT");
+        var other = new OrgFixtures(ctx).unit(chief, "BM" + sfx, AccountingFixtures.EPOCH);
+        var mine = Actors.as(officer, () -> bills.create(new BillService.BillInput(customer, "OPERATING", office, today, today.plusDays(30), "Mine " + sfx,
+                List.of(line("ITEM", "PRINCIPAL", "RENT", "Rent", "1", "100.00", null, null)))));
+        var theirs = Actors.as(officer, () -> bills.create(new BillService.BillInput(customer, "OPERATING", other, today, today.plusDays(30), "Theirs " + sfx,
+                List.of(line("ITEM", "PRINCIPAL", "RENT", "Rent", "1", "200.00", null, null)))));
+        var branchOfficer = fx.user("Branch Billing Officer");
+        fx.activeGrant(branchOfficer, "BILLING_OFFICER", ctx.getBean(ph.gov.pcso.fas.identity.OrgScopeResolver.class).idOf(office).orElseThrow(), true);
+        assertThat(Actors.as(branchOfficer, () -> bills.list(customer, null))).extracting(BillService.BillView::id).contains(mine.id()).doesNotContain(theirs.id());
+        assertThat(Actors.as(officer, () -> bills.list(customer, null))).extracting(BillService.BillView::id).contains(mine.id(), theirs.id());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Actors.as(branchOfficer, () -> bills.get(theirs.id())))
+                .isInstanceOf(ph.gov.pcso.fas.shared.error.Errors.NotFound.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Actors.as(branchOfficer, () -> bills.create(new BillService.BillInput(customer, "OPERATING", other,
+                today, today.plusDays(30), "Not mine " + sfx, List.of(line("ITEM", "PRINCIPAL", "RENT", "Rent", "1", "1.00", null, null))))))
+                .isInstanceOf(ph.gov.pcso.fas.shared.error.Errors.Forbidden.class);
+    }
 }

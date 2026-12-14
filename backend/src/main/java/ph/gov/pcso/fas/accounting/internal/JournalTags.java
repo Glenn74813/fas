@@ -44,7 +44,10 @@ class JournalTags {
     private final BusinessClock clock;
     private final AuditTrail audit;
 
-    JournalTags(JdbcClient jdbc, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+    private final JournalScope scope;
+
+    JournalTags(JdbcClient jdbc, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit, JournalScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.access = access;
         this.currentUser = currentUser;
@@ -61,8 +64,10 @@ class JournalTags {
 
     @Transactional(readOnly = true)
     public TagView get(UUID journalId) {
-        access.require(JournalService.READ);
-        return jdbc.sql(SELECT + " WHERE j.public_id = :id").param("id", journalId).query((rs, n) -> view(rs)).optional().orElse(null);
+        var visible = access.requireAny(JournalService.READ);
+        var params = new java.util.HashMap<String, Object>();
+        var inScope = scope.journals(visible, "j", params);
+        return jdbc.sql(SELECT + " WHERE j.public_id = :id" + inScope).params(params).param("id", journalId).query((rs, n) -> view(rs)).optional().orElse(null);
     }
 
     /** The kinds of tag; the first two restate an earlier year. */
@@ -81,9 +86,11 @@ class JournalTags {
     /** As {@link #list(int)}, of one kind of tag when {@code kind} is given. */
     @Transactional(readOnly = true)
     public List<TagView> list(int year, String kind) {
-        access.require(JournalService.READ);
+        var visible = access.requireAny(JournalService.READ);
+        var params = new java.util.HashMap<String, Object>();
+        var inScope = scope.journals(visible, "j", params);
         var k = kind == null || kind.isBlank() ? null : kind.trim().toUpperCase();
-        return jdbc.sql(SELECT + " WHERE YEAR(j.posting_date) = :y AND (:k IS NULL OR t.kind = :k) ORDER BY j.posting_date, j.id").param("y", year)
+        return jdbc.sql(SELECT + " WHERE YEAR(j.posting_date) = :y AND (:k IS NULL OR t.kind = :k)" + inScope + " ORDER BY j.posting_date, j.id").params(params).param("y", year)
                 .param("k", new SqlParameterValue(java.sql.Types.NVARCHAR, k)).query((rs, n) -> view(rs)).list();
     }
 
@@ -143,7 +150,7 @@ class JournalTags {
     private void mayChange(Map<String, Object> j) {
         var status = (String) j.get("status");
         if ("DRAFT".equals(status) || "PENDING_APPROVAL".equals(status)) {
-            access.require(JournalService.CREATE);
+            access.requireAny(JournalService.CREATE);
             if (((Number) j.get("preparedBy")).longValue() != currentUser.requireId()) {
                 throw new Errors.Forbidden("journal preparer");
             }

@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableFooter, TableHead,
   TableRow, Tabs, TextField, Typography,
@@ -8,7 +9,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type {
   BirAlphalist, BirFiling, BirReturn, Form2000, Lgu, RemittanceAgency, RemittanceReport, Supplier, TaxComputation, TaxComputationSummary, TaxExemption,
-  TaxSetting, UnitNode,
+  TaxSetting,
 } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, formatDateTime, today, useAction } from '../app/components'
 import { ExportMenu } from '../app/ExportMenu'
@@ -35,7 +36,7 @@ const TABS = [
 const KINDS: Record<string, string> = { E: 'Expanded withholding', F: 'Final withholding', B: 'VAT and percentage tax withheld' }
 
 const STATUS: Record<string, string> = {
-  PENDING_APPROVAL: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Rejected', VOUCHERED: 'Vouchers generated', PENDING: 'Waiting for approval',
+  PENDING_APPROVAL: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Disapproved', VOUCHERED: 'Vouchers generated', PENDING: 'Waiting for approval',
   REVOKED: 'Revoked',
 }
 
@@ -340,8 +341,8 @@ function ComputationBody({ c }: { c: TaxComputation }) {
 function ComputationDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
   const c = useQuery({ queryKey: ['tax-computation', id], queryFn: () => api<TaxComputation>(`/api/v1/ap/tax-computations/${id}`) })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
-  const [unit, setUnit] = useState('')
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
+  const [unit, setUnit] = useState(units.defaultId)
   const [rejecting, setRejecting] = useState(false)
   const [form, setForm] = useState(false)
   const keys = [['tax-computation', id], ['tax-computations']]
@@ -370,12 +371,12 @@ function ComputationDialog({ id, onClose }: { id: string; onClose: () => void })
       <DialogActions>
         {d?.kind === 'DST' && <Button onClick={() => setForm(true)}>BIR Form 2000</Button>}
         {d?.status === 'PENDING_APPROVAL' && can('ap:tax:approve') && !d.preparedByMe && <>
-          <Button color="error" onClick={() => setRejecting(true)}>Reject</Button>
+          <Button color="error" onClick={() => setRejecting(true)}>Disapprove</Button>
           <Button variant="contained" disabled={decide.isPending} onClick={() => decide.mutate({ approve: true })}>Approve</Button>
         </>}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
-      <ReasonDialog open={rejecting} title="Reject the computation" confirmLabel="Reject" danger busy={decide.isPending} error={decide.error}
+      <ReasonDialog open={rejecting} title="Disapprove the computation" confirmLabel="Disapprove" danger busy={decide.isPending} error={decide.error}
         onConfirm={(reason) => decide.mutate({ approve: false, reason }, { onSuccess: () => setRejecting(false) })} onClose={() => setRejecting(false)} />
     </Dialog>
   )
@@ -501,14 +502,14 @@ function Exemptions() {
               <TableCell>{STATUS[e.status] ?? e.status}{e.decidedBy ? ` · ${e.decidedBy}` : ''}</TableCell>
               <TableCell align="right">{can('ap:tax:approve') && !e.recordedByMe && e.status === 'PENDING' && <>
                 <Button size="small" onClick={() => decide.mutate({ id: e.id, decision: 'APPROVE' })}>Approve</Button>
-                <Button size="small" color="error" onClick={() => setDeciding({ e, decision: 'REJECT' })}>Reject</Button></>}
+                <Button size="small" color="error" onClick={() => setDeciding({ e, decision: 'REJECT' })}>Disapprove</Button></>}
                 {can('ap:tax:approve') && !e.recordedByMe && e.status === 'APPROVED' && <Button size="small" color="error" onClick={() => setDeciding({ e, decision: 'REVOKE' })}>Revoke</Button>}</TableCell></TableRow>
           ))}
           {list.data?.length === 0 && <TableRow><TableCell colSpan={7}>No exemptions recorded.</TableCell></TableRow>}
         </TableBody>
       </Table>
       {adding && <ExemptionDialog suppliers={suppliers.data ?? []} onClose={() => setAdding(false)} />}
-      <ReasonDialog open={!!deciding} title={deciding?.decision === 'REVOKE' ? 'Revoke the exemption' : 'Reject the exemption'} confirmLabel={deciding?.decision === 'REVOKE' ? 'Revoke' : 'Reject'} danger
+      <ReasonDialog open={!!deciding} title={deciding?.decision === 'REVOKE' ? 'Revoke the exemption' : 'Disapprove the exemption'} confirmLabel={deciding?.decision === 'REVOKE' ? 'Revoke' : 'Disapprove'} danger
         busy={decide.isPending} error={decide.error} onClose={() => setDeciding(null)}
         onConfirm={(reason) => deciding && decide.mutate({ id: deciding.e.id, decision: deciding.decision, reason }, { onSuccess: () => setDeciding(null) })} />
     </>

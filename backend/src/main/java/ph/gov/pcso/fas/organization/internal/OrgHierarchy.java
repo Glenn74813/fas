@@ -31,6 +31,26 @@ final class OrgHierarchy {
         return false;
     }
 
+    /** {@code root} and every unit below it (a unit in a cycle is never below anything). */
+    java.util.Set<Long> selfAndDescendants(long root) {
+        var children = new java.util.HashMap<Long, java.util.List<Long>>();
+        parentOf.forEach((unit, parent) -> {
+            if (parent != null) {
+                children.computeIfAbsent(parent, k -> new java.util.ArrayList<>()).add(unit);
+            }
+        });
+        var out = new HashSet<Long>();
+        var todo = new java.util.ArrayDeque<Long>();
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            var u = todo.poll();
+            if (out.add(u)) {
+                todo.addAll(children.getOrDefault(u, java.util.List.of()));
+            }
+        }
+        return java.util.Set.copyOf(out);
+    }
+
     /** Would making {@code newParent} the parent of {@code unit} create a cycle? */
     boolean wouldCycle(long unit, Long newParent) {
         return newParent != null && isSelfOrDescendant(newParent, unit);

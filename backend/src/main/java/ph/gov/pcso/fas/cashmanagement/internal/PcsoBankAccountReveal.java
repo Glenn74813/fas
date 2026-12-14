@@ -39,12 +39,18 @@ class PcsoBankAccountReveal {
 
     @Transactional
     public Revealed reveal(UUID id) {
-        access.require(BankAccountService.READ);
-        if (!access.can(UNMASK, AccessGuard.Scope.ANY)) {
+        access.requireAny(BankAccountService.READ);
+        if (access.scopeOf(UNMASK).isEmpty()) {
             security.signal(SecurityEvents.Kind.UNMASK_DENIED, "PCSO bank account " + id);
             throw new Errors.Forbidden(UNMASK);
         }
         var account = accounts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(BankAccountService.READ, account.getOrgUnitId(), account.getFundCode(), "Bank account");
+        // unmasking is allowed for the accounts of the user's offices and fund (Inc 164)
+        if (!access.can(UNMASK, AccessGuard.Scope.of(account.getOrgUnitId(), account.getFundCode()))) {
+            security.signal(SecurityEvents.Kind.UNMASK_DENIED, "PCSO bank account " + id);
+            throw new Errors.Forbidden(UNMASK);
+        }
         audit.record(AuditEntry.of("cashmanagement", "bank-account", "BANK_ACCOUNT_REVEALED").object("BankAccount", id)
                 .transactionRef(account.getCode()).severity(AuditEntry.Severity.HIGH).build());
         return new Revealed(id, account.getAccountNumber());

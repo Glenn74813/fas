@@ -168,7 +168,7 @@ class CheckAssignmentRules {
     /** Every version of every rule, newest first, with names; the versions in force today are marked. */
     @Transactional(readOnly = true)
     public List<RuleView> list() {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var today = clock.today();
         var all = jdbc.sql(SELECT).query((rs, n) -> rule(rs)).list();
         var inForce = new HashSet<Long>();
@@ -187,6 +187,10 @@ class CheckAssignmentRules {
                 .list().stream().map(x -> {
                     var r = all.stream().filter(a -> a.id() == (long) x[0]).findFirst().orElseThrow();
                     var bank = banks.findById(r.bankAccountId()).orElseThrow();
+                    // Inc 164: a branch user sees the rules drawing on their accounts or naming their office and fund
+                    if (!visible.allows(bank.orgUnitId(), bank.fundCode()) && !visible.allows(r.orgUnitId(), r.fundCode())) {
+                        return null;
+                    }
                     return new RuleView((UUID) x[1], r.code(), r.version(), r.name(), r.priority(), r.fundCode(), r.payeeGroup(),
                             r.payeeGroup() == null ? null : groups.getOrDefault(r.payeeGroup(), words(r.payeeGroup())), r.claimType(),
                             r.claimType() == null ? null : claims.getOrDefault(r.claimType(), words(r.claimType())),
@@ -194,7 +198,7 @@ class CheckAssignmentRules {
                             two(r.maxAmount()), bank.code(), bank.accountName(), bank.bankName(), bank.glAccountCode(), r.effectiveFrom(), r.effectiveTo(),
                             (String) x[2], inForce.contains(r.id()), (String) x[3], name((Long) x[4]), instant((LocalDateTime) x[5]), name((Long) x[6]),
                             instant((LocalDateTime) x[7]), (String) x[8]);
-                }).toList();
+                }).filter(java.util.Objects::nonNull).toList();
     }
 
     /** The payee groups and kinds of claim a rule may name, with their names (PCSO's approved lists, else the built-in ones). */
@@ -332,7 +336,7 @@ class CheckAssignmentRules {
     /** The bank account a voucher's check goes to on {@code date}, and the rule that says so (none: the preparer chooses). */
     @Transactional(readOnly = true)
     public Preview preview(DisbursementApi.Payable dv, LocalDate date) {
-        access.require(CheckService.READ);
+        access.requireRecord(CheckService.READ, dv.orgUnitId(), dv.fundCode(), "Voucher");
         var m = resolve(dv, date);
         if (m.isEmpty()) {
             return new Preview(dv.dvNo(), null, null, null, null, null, false);

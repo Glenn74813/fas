@@ -55,12 +55,13 @@ class ClearanceDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> clearance(Request r) {
-        access.require(EmployeeAdvanceService.MANAGE);
+        access.requireAny(EmployeeAdvanceService.MANAGE);
         var id = r.id("Employee");
         var e = jdbc.sql("""
-                SELECT e.id, e.employee_no, e.name, e.position, u.name, e.fas_user_id FROM ar.employee e JOIN org.v_unit u ON u.id = e.org_unit_id
+                SELECT e.id, e.employee_no, e.name, e.position, u.name, e.fas_user_id, e.org_unit_id FROM ar.employee e JOIN org.v_unit u ON u.id = e.org_unit_id
                 WHERE e.public_id = :id""").param("id", id).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                    rs.getString(5), rs.getObject(6) == null ? null : rs.getLong(6)}).optional().orElseThrow(() -> new Errors.NotFound("Employee " + id));
+                    rs.getString(5), rs.getObject(6) == null ? null : rs.getLong(6), rs.getLong(7)}).optional().orElseThrow(() -> new Errors.NotFound("Employee " + id));
+        ArScopes.requireUnit(access, EmployeeAdvanceService.MANAGE, (Long) e[6], "Employee " + id);
         var items = new ArrayList<ClearanceCheck.Item>();
         checks.forEach(c -> items.addAll(c.open((Long) e[0], (Long) e[5])));
         items.sort(java.util.Comparator.comparing(ClearanceCheck.Item::area));

@@ -69,7 +69,10 @@ class CountService {
         this.clock = clock;
         this.audit = audit;
         this.movementLog = movementLog;
+        this.places = new WarehouseScope(warehouses, access);
     }
+
+    private final WarehouseScope places;
 
     record OpenInput(UUID warehouseId, String fundCode, LocalDate countDate, String remarks) {
     }
@@ -89,7 +92,7 @@ class CountService {
 
     @Transactional
     public CountView open(OpenInput in) {
-        access.require(StockMovementService.ADJUST_CREATE);
+        access.requireAny(StockMovementService.ADJUST_CREATE);
         var wh = in.warehouseId() == null ? null : warehouses.findByPublicId(in.warehouseId()).orElse(null);
         if (wh == null || !wh.isActive()) {
             throw new Errors.RuleViolation("UNKNOWN_WAREHOUSE", "Choose an active warehouse");
@@ -98,6 +101,7 @@ class CountService {
         if (!org.fundIsActive(fund)) {
             throw new Errors.RuleViolation("UNKNOWN_FUND", "Choose an active fund");
         }
+        places.require(StockMovementService.ADJUST_CREATE, wh.getId(), fund); // placed by its warehouse (Inc 166)
         if (counts.existsByWarehouseIdAndFundCodeAndStatusIn(wh.getId(), fund, List.of(PhysicalCount.Status.OPEN, PhysicalCount.Status.PENDING))) {
             throw new Errors.Conflict("COUNT_IN_PROGRESS", "A count of " + wh.getCode() + " for the " + fund + " fund is already in progress");
         }
@@ -223,15 +227,17 @@ class CountService {
 
     @Transactional(readOnly = true)
     public List<CountView> list(String status) {
-        access.require(MasterDataService.READ);
+        var visible = access.requireAny(MasterDataService.READ);
         var s = blank(status) == null ? null : PhysicalCount.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return counts.search(s).stream().map(this::view).toList();
+        return counts.search(s).stream().filter(c -> places.allows(visible, c.getWarehouseId(), c.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public CountView get(UUID id) {
-        access.require(MasterDataService.READ);
-        return view(counts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Physical count")));
+        access.requireAny(MasterDataService.READ);
+        var c = counts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Physical count"));
+        places.requireRecord(MasterDataService.READ, c.getWarehouseId(), c.getFundCode(), "Physical count");
+        return view(c);
     }
 
     private CountView view(PhysicalCount c) {
@@ -271,8 +277,9 @@ class CountService {
     }
 
     private PhysicalCount own(UUID id) {
-        access.require(StockMovementService.ADJUST_CREATE);
+        access.requireAny(StockMovementService.ADJUST_CREATE);
         var c = counts.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Physical count"));
+        places.requireRecord(StockMovementService.ADJUST_CREATE, c.getWarehouseId(), c.getFundCode(), "Physical count");
         if (c.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this count");
         }

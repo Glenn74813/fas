@@ -264,7 +264,7 @@ class SalesService {
      */
     @Transactional(readOnly = true)
     public AllocationReport allocation(LocalDate from, LocalDate to, String level, String salesType, ReportingDimensions.By dimension, String period) {
-        access.require(GameService.READ);
+        var visible = access.requireAny(GameService.READ);
         var per = period == null || period.isBlank() ? "TOTAL" : period.trim().toUpperCase(Locale.ROOT);
         if (!PERIODS.contains(per)) {
             throw new Errors.RuleViolation("INVALID_PERIOD", "Period is TOTAL, DAY or MONTH");
@@ -289,6 +289,9 @@ class SalesService {
         for (var s : sales.between(f, t)) {
             if (type != null && !type.equals(s.getSalesType()) || !by.includes(s.getBranchUnitId())) {
                 continue;
+            }
+            if (!visible.allowsUnit(s.getBranchUnitId())) {
+                continue; // another branch's sales (Inc 165)
             }
             n++;
             unposted += s.getJournalId() == null ? 1 : 0;
@@ -333,11 +336,11 @@ class SalesService {
     /** Advance sales sold in the range, with their draw and whether they are recognized yet (TOR 20.3). */
     @Transactional(readOnly = true)
     public List<AdvanceRow> advanceSales(LocalDate from, LocalDate to) {
-        access.require(GameService.READ);
+        var visible = access.requireAny(GameService.READ);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t : from;
         var places = new HashMap<Long, OrgDirectory.AreaRegionBranch>();
-        return sales.advanceSoldBetween(f, t).stream().map(s -> {
+        return sales.advanceSoldBetween(f, t).stream().filter(s -> visible.allowsUnit(s.getBranchUnitId())).map(s -> {
             var p = places.computeIfAbsent(s.getBranchUnitId(), id -> org.areaRegionBranch(id, s.getBusinessDate()));
             return new AdvanceRow(s.getBusinessDate(), s.getDrawDate(), p.area() == null ? null : p.area().code(),
                     p.region() == null ? null : p.region().code(), org.unit(s.getBranchUnitId()).orElseThrow().code(), s.getGameCode(),

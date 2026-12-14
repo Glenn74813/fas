@@ -71,7 +71,7 @@ const COMPARE_STATUS: Record<string, { label: string; color: 'success' | 'error'
 }
 export const FILE_KIND: Record<string, string> = { BANK_STATEMENT: 'Bank statement', INVESTMENT_STATEMENT: 'Investment statement' }
 const SCHEDULE_STATUS: Record<string, { label: string; color: 'success' | 'warning' | 'error' }> = {
-  APPROVED: { label: 'Approved', color: 'success' }, PENDING: { label: 'Waiting for approval', color: 'warning' }, REJECTED: { label: 'Rejected', color: 'error' },
+  APPROVED: { label: 'Approved', color: 'success' }, PENDING: { label: 'Waiting for approval', color: 'warning' }, REJECTED: { label: 'Disapproved', color: 'error' },
 }
 const WEEKDAYS = [['MON', 'Monday'], ['TUE', 'Tuesday'], ['WED', 'Wednesday'], ['THU', 'Thursday'], ['FRI', 'Friday'], ['SAT', 'Saturday'], ['SUN', 'Sunday']] as const
 
@@ -313,7 +313,7 @@ export function SchedulesTab({ banks }: { banks: BankAccount[] }) {
                 <TableCell align="right">
                   {s.status === 'PENDING' && can('brec:recon:review') && <>
                     <Button size="small" onClick={() => setDeciding({ s, approve: true })}>Approve</Button>
-                    <Button size="small" color="error" onClick={() => setDeciding({ s, approve: false })}>Reject</Button>
+                    <Button size="small" color="error" onClick={() => setDeciding({ s, approve: false })}>Disapprove</Button>
                   </>}
                 </TableCell>
               </TableRow>
@@ -323,7 +323,7 @@ export function SchedulesTab({ banks }: { banks: BankAccount[] }) {
         </TableBody>
       </Table>
       {proposing && <ProposeSchedule banks={banks} onClose={() => setProposing(false)} />}
-      <ReasonDialog open={!!deciding} title={deciding?.approve ? 'Approve this schedule?' : 'Reject this schedule?'} confirmLabel={deciding?.approve ? 'Approve' : 'Reject'}
+      <ReasonDialog open={!!deciding} title={deciding?.approve ? 'Approve this schedule?' : 'Disapprove this schedule?'} confirmLabel={deciding?.approve ? 'Approve' : 'Disapprove'}
         danger={!deciding?.approve} reasonRequired={!deciding?.approve} busy={decide.isPending} error={decide.error}
         description={deciding ? `${deciding.s.bankAccountCode}, ${FILE_KIND[deciding.s.fileKind]?.toLowerCase()}: ${deciding.s.description}.` : undefined}
         onConfirm={(r) => decide.mutate(r, { onSuccess: () => setDeciding(null) })} onClose={() => { setDeciding(null); decide.reset() }} />

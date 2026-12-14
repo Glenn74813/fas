@@ -76,7 +76,7 @@ export const RULE_LABELS: Record<string, string> = { REQUIRED: 'Required', FORBI
 export const APPLIES_LABELS: Record<string, string> = { ENTERED: 'Manual and uploaded journals', ALL: 'All journals, module postings too' }
 const TARGET_LABELS: Record<string, string> = { SEGMENT: 'Segment', VALUE: 'Segment value', RULE: 'Account-segment rule' }
 const ACTION_LABELS: Record<string, string> = { CREATE: 'New', CHANGE: 'Change', END: 'End' }
-const STATUS_LABELS: Record<string, string> = { PENDING_APPROVAL: 'Awaiting approval', APPLIED: 'Approved and applied', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn' }
+const STATUS_LABELS: Record<string, string> = { PENDING_APPROVAL: 'Awaiting approval', APPLIED: 'Approved and applied', REJECTED: 'Disapproved', WITHDRAWN: 'Withdrawn' }
 export const DIFF_LABELS: Record<string, string> = { ADDED: 'Added', REMOVED: 'Removed', RENAMED: 'Retitled', MOVED: 'Moved', CHANGED: 'Changed' }
 const KIND_LABELS: Record<string, string> = { CREATE: 'New account', CHANGE: 'Change', DELETE: 'Deletion' }
 

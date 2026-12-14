@@ -76,9 +76,11 @@ class AllocatedTransferService {
     /** What each fund was allocated from remittances into this collecting account, and how much may still be transferred. */
     @Transactional(readOnly = true)
     public List<FundPosition> positions(UUID collectingAccountId) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var bank = banks.find(collectingAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
-        return positions(bank.id(), null).values().stream().toList();
+        ArScopes.requireUnit(access, AgentService.READ, bank.orgUnitId(), "Bank account");
+        // only the funds the user reaches at the collecting account's office (Inc 165)
+        return positions(bank.id(), null).values().stream().filter(p -> visible.allows(bank.orgUnitId(), p.fundCode())).toList();
     }
 
     private Map<String, FundPosition> positions(long bankId, UUID excluding) {
@@ -108,13 +110,16 @@ class AllocatedTransferService {
 
     @Transactional(readOnly = true)
     public List<TransferView> list() {
-        access.require(AgentService.READ);
-        return transfers.findAllByOrderByRequestedAtDesc().stream().map(this::view).toList();
+        var visible = access.requireAny(AgentService.READ);
+        // a transfer is placed by the fund account's office and the transfer's fund, as its approval (Inc 165)
+        return transfers.findAllByOrderByRequestedAtDesc().stream()
+                .filter(t -> visible.everything() || visible.allows(banks.findById(t.getFundAccountId()).orElseThrow().orgUnitId(), t.getFundCode()))
+                .map(this::view).toList();
     }
 
     @Transactional
     public TransferView request(UUID collectingAccountId, UUID fundAccountId, BigDecimal amount, LocalDate date, String reference) {
-        access.require(REQUEST);
+        access.requireAny(REQUEST);
         // TOR 1.20: the approved transfer limits apply, and every refusal is kept in the transfer exception log
         BankAccountDirectory.BankAccountRef from;
         BankAccountDirectory.BankAccountRef to;
@@ -122,6 +127,8 @@ class AllocatedTransferService {
         try {
             from = banks.find(collectingAccountId).orElseThrow(() -> new Errors.NotFound("Collecting account"));
             to = banks.find(fundAccountId).orElseThrow(() -> new Errors.NotFound("Fund account"));
+            access.require(REQUEST, AccessGuard.Scope.of(to.orgUnitId(), to.fundCode()));
+            ArScopes.requireUnit(access, REQUEST, from.orgUnitId(), "Collecting account");
             if (from.id() == to.id()) {
                 throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose the fund's own account as the destination");
             }

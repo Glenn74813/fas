@@ -14,6 +14,7 @@ import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -64,10 +65,10 @@ class FaReports {
     /** As above for the assets of the offices under a unit of a reporting dimension (TOR 1.2) as the structure stood on {@code asOf}. */
     @Transactional(readOnly = true)
     public MasterList masterList(String status, String classCode, String kind, String orgUnitCode, String q, ReportingDimensions.By dimension, LocalDate asOf) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var by = dimensions.filter(dimension, asOf == null ? clock.today() : asOf);
         var text = q == null || q.isBlank() ? null : q.trim().toLowerCase(Locale.ROOT);
-        var rows = assets.register().stream().filter(a -> by.includes(a.getOrgUnitId())).map(register::view)
+        var rows = assets.register().stream().filter(a -> by.includes(a.getOrgUnitId()) && visible.allows(a.getOrgUnitId(), a.getFundCode())).map(register::view)
                 .filter(a -> status == null || status.isBlank() ? !"DISPOSED".equals(a.status()) : a.status().equalsIgnoreCase(status))
                 .filter(a -> classCode == null || classCode.isBlank() || a.classCode().equalsIgnoreCase(classCode))
                 .filter(a -> kind == null || kind.isBlank() || a.kind().equalsIgnoreCase(kind))
@@ -89,8 +90,9 @@ class FaReports {
 
     @Transactional(readOnly = true)
     public PropertyCard card(UUID assetId) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
         var a = assets.findByPublicId(assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.READ, a.getOrgUnitId(), a.getFundCode(), "Asset");
         var lines = events.card(a.getId()).stream().map(e -> new CardLine(e.getEventDate(), e.getEventType(), e.getDocType(), e.getDocNo(),
                 e.getCustodianId() == null ? null : employees.findById(e.getCustodianId()).map(EmployeeDirectory.EmployeeRef::name).orElse(null),
                 e.getOrgUnitId() == null ? null : org.unit(e.getOrgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null), e.getAmount(), e.getAccumulatedAfter(),
@@ -109,8 +111,12 @@ class FaReports {
     /** What an employee holds as of a date, and everything they held before (TOR 22.4.15). */
     @Transactional(readOnly = true)
     public EmployeeAccountability employee(UUID employeeId, LocalDate asOf) {
-        access.require(Fa.READ);
-        return accountability(employees.find(employeeId).orElseThrow(() -> new Errors.NotFound("Employee")), asOf);
+        var visible = access.requireAny(Fa.READ);
+        var emp = employees.find(employeeId).orElseThrow(() -> new Errors.NotFound("Employee"));
+        if (!visible.allowsUnit(emp.orgUnitId())) { // the employee's office (Inc 166)
+            throw access.outOfScope(Fa.READ, "Employee");
+        }
+        return accountability(emp, asOf, visible);
     }
 
     /**
@@ -121,16 +127,16 @@ class FaReports {
     public EmployeeAccountability mine(LocalDate asOf) {
         var emp = employees.findByUser(currentUser.requireId()).orElseThrow(() -> new Errors.RuleViolation("NO_EMPLOYEE_RECORD",
                 "Your sign-in is not linked to an employee record yet; ask the keeper of the employee master to link it."));
-        return accountability(emp, asOf);
+        return accountability(emp, asOf, DataScope.all());
     }
 
-    private EmployeeAccountability accountability(EmployeeDirectory.EmployeeRef emp, LocalDate asOf) {
+    private EmployeeAccountability accountability(EmployeeDirectory.EmployeeRef emp, LocalDate asOf, DataScope visible) {
         var date = asOf == null ? clock.today() : asOf;
         var held = new ArrayList<EmployeeItem>();
         var past = new ArrayList<EmployeeItem>();
         for (var acc : accountabilities.findByEmployeeIdOrderByIssueDateAsc(emp.id())) {
             if (acc.getDocNo() == null || acc.getIssueDate().isAfter(date) || acc.getStatus() == Accountability.Status.VOIDED
-                    || acc.getStatus() == Accountability.Status.CANCELLED) {
+                    || acc.getStatus() == Accountability.Status.CANCELLED || !visible.allows(acc.getOrgUnitId(), acc.getFundCode())) {
                 continue;
             }
             for (var l : acc.getLines()) {
@@ -151,9 +157,10 @@ class FaReports {
     /** Property with a service warranty still valid on {@code asOf} (TOR 22.9.1(14)). */
     @Transactional(readOnly = true)
     public List<RegisterService.AssetView> underWarranty(LocalDate asOf) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var date = asOf == null ? clock.today() : asOf;
-        return assets.register().stream().filter(a -> a.getStatus() != Asset.Status.DISPOSED && a.getWarrantyUntil() != null
+        return assets.register().stream().filter(a -> visible.allows(a.getOrgUnitId(), a.getFundCode()))
+                .filter(a -> a.getStatus() != Asset.Status.DISPOSED && a.getWarrantyUntil() != null
                 && !a.getWarrantyUntil().isBefore(date)).map(register::view).toList();
     }
 
@@ -166,7 +173,7 @@ class FaReports {
      */
     @Transactional(readOnly = true)
     public List<InactiveRow> inactive(LocalDate since) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         if (since == null) {
             throw new Errors.RuleViolation("REQUIRED", "Give the date from which an item without movement is inactive");
         }
@@ -174,7 +181,8 @@ class FaReports {
         for (var r : events.lastMovements()) {
             last.put((Long) r[0], (LocalDate) r[1]);
         }
-        return assets.register().stream().filter(a -> a.getStatus() != Asset.Status.DISPOSED && a.getStatus() != Asset.Status.PENDING
+        return assets.register().stream().filter(a -> visible.allows(a.getOrgUnitId(), a.getFundCode()))
+                .filter(a -> a.getStatus() != Asset.Status.DISPOSED && a.getStatus() != Asset.Status.PENDING
                 && a.getStatus() != Asset.Status.REJECTED).filter(a -> {
                     var d = last.getOrDefault(a.getId(), a.getAcquisitionDate());
                     return d.isBefore(since);
@@ -187,7 +195,7 @@ class FaReports {
 
     @Transactional(readOnly = true)
     public List<EmployeeOption> employees() {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ); // employee picker: shared, so property can go to another office's employee (Inc 166)
         return employees.active().stream().map(e -> new EmployeeOption(e.publicId(), e.employeeNo(), e.name(),
                 org.unit(e.orgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null), e.employmentType())).toList();
     }

@@ -77,19 +77,25 @@ class FundTransferService {
 
     @Transactional(readOnly = true)
     public List<TransferView> list() {
-        access.require(CollectionService.REPORT);
-        return transfers.findAllByOrderByRequestedAtDesc().stream().map(this::view).toList();
+        var visible = access.requireAny(CollectionService.REPORT);
+        var inScope = new java.util.HashMap<Long, Boolean>();
+        java.util.function.Function<Long, Boolean> mine = id -> inScope.computeIfAbsent(id,
+                b -> banks.findById(b).map(a -> visible.allows(a.getOrgUnitId(), a.getFundCode())).orElse(false));
+        // a branch user sees the transfers into or out of their offices' accounts (Inc 164)
+        return transfers.findAllByOrderByRequestedAtDesc().stream()
+                .filter(t -> visible.everything() || mine.apply(t.getFromAccountId()) || mine.apply(t.getToAccountId())).map(this::view).toList();
     }
 
     @Transactional
     public TransferView request(TransferInput in) {
-        access.require(REQUEST);
+        access.requireAny(REQUEST);
         // TOR 1.20: every refusal is kept in the transfer exception log, and the approved limits are enforced
         LocalDate date;
         BankAccount from;
         BankAccount to;
         try {
             from = banks.findByPublicId(in.fromAccountId()).orElseThrow(() -> new Errors.NotFound("Source bank account"));
+            access.requireRecord(REQUEST, from.getOrgUnitId(), from.getFundCode(), "Source bank account"); // the destination may be another office's
             to = banks.findByPublicId(in.toAccountId()).orElseThrow(() -> new Errors.NotFound("Destination bank account"));
             if (from.getId().equals(to.getId())) {
                 throw new Errors.RuleViolation("SAME_ACCOUNT", "Choose two different bank accounts");

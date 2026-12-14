@@ -7,6 +7,7 @@ import { GlobalSearch } from './GlobalSearch'
 import { Icon } from './icons'
 import logo from './pcso-logo.svg'
 import { groupedNav } from './nav'
+import { officeLabel } from './offices'
 import { useSession } from './session'
 import { brand } from './theme'
 
@@ -31,7 +32,7 @@ export function initials(name: string | null | undefined): string {
 }
 
 /** The signed-in user at the foot of the menu: opens My profile and Sign out. */
-function UserMenu({ name }: { name: string }) {
+function UserMenu({ name, office }: { name: string; office: { label: string; title: string } | null }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const navigate = useNavigate()
   const open = anchor !== null
@@ -41,7 +42,14 @@ function UserMenu({ name }: { name: string }) {
         sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 2, py: 1.5, width: '100%', justifyContent: 'flex-start', textAlign: 'left',
           color: '#fff', '&:hover': { bgcolor: MENU_HOVER } }}>
         <Avatar sx={{ width: 34, height: 34, bgcolor: 'secondary.main', color: 'secondary.contrastText', fontSize: 13, fontWeight: 700 }}>{initials(name)}</Avatar>
-        <Typography variant="body2" aria-label="Signed-in user" sx={{ fontWeight: 650, flexGrow: 1, minWidth: 0 }} noWrap>{name}</Typography>
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="body2" aria-label="Signed-in user" sx={{ fontWeight: 650 }} noWrap>{name}</Typography>
+          {office && (
+            <Typography variant="caption" component="div" aria-label="Your office" title={office.title} sx={{ color: MENU_MUTED, lineHeight: 1.3 }} noWrap>
+              {office.label}
+            </Typography>
+          )}
+        </Box>
         <Icon name="chevronUp" fontSize="small" sx={{ color: MENU_MUTED, transform: open ? 'none' : 'rotate(180deg)', transition: 'transform 0.15s' }} />
       </ButtonBase>
       <Menu id="user-menu" anchorEl={anchor} open={open} onClose={() => setAnchor(null)}
@@ -70,8 +78,10 @@ function rememberedOpen(): boolean {
 }
 
 export function Layout() {
-  const { me, can } = useSession()
+  const session = useSession()
+  const { me, can } = session
   const name = me.displayName ?? me.upn ?? 'Signed in'
+  const office = officeLabel(session)
   // On a phone or a narrow window the menu slides over the page and starts hidden, so the page has the whole screen; on a
   // wide screen it sits beside the page and stays as the user last left it. The header's button hides and shows it.
   const narrow = useMediaQuery('(max-width:899.95px)')
@@ -109,7 +119,10 @@ export function Layout() {
             <Typography variant="subtitle1" component="h1" sx={{ lineHeight: 1.2, fontWeight: 700 }} noWrap>
               PCSO Financial Accounting System
             </Typography>
-            <Typography variant="caption" component="div" sx={{ opacity: 0.8 }} noWrap>Philippine Charity Sweepstakes Office</Typography>
+            <Typography variant="caption" component="div" sx={{ opacity: 0.8 }} noWrap>
+              Philippine Charity Sweepstakes Office
+              {office && <Box component="span" title={office.title} aria-label="Working office"> · {office.label}</Box>}
+            </Typography>
           </Box>
           <GlobalSearch />
           <NotificationBell />
@@ -142,7 +155,7 @@ export function Layout() {
           ))}
         </Box>
         <Divider sx={{ borderColor: 'rgba(255,255,255,0.12)' }} />
-        <UserMenu name={name} />
+        <UserMenu name={name} office={office} />
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, md: 3 }, '@media print': { p: 0 } }}>
         <Toolbar sx={{ minHeight: 63, displayPrint: 'none' }} />

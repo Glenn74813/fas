@@ -30,6 +30,7 @@ import ph.gov.pcso.fas.procurement.PurchaseOrderApi;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
 import ph.gov.pcso.fas.systemconfiguration.NumberingApi;
@@ -129,8 +130,9 @@ class PaymentRequestService {
 
     @Transactional
     public RequestView create(RequestInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var v = validate(in);
+        access.require(CREATE, AccessGuard.Scope.of(v.unitId, v.fund));
         var id = UUID.randomUUID();
         var now = utc(clock.now());
         jdbc.sql("""
@@ -151,6 +153,7 @@ class PaymentRequestService {
     public RequestView update(UUID id, RequestInput in) {
         var r = ownDraft(id);
         var v = validate(in);
+        access.require(CREATE, AccessGuard.Scope.of(v.unitId, v.fund)); // the office it is moved to too
         jdbc.sql("""
                 UPDATE ap.payment_request SET fund_code = :fund, org_unit_id = :unit, supplier_id = :sup, request_date = :date, purpose = :purpose,
                     po_id = :po, po_no = :poNo, total_amount = :total, row_version = row_version + 1 WHERE id = :rid
@@ -252,8 +255,9 @@ class PaymentRequestService {
     /** The AP clerk prepares the voucher of an approved request: a draft with its charges and billings, to review and submit. */
     @Transactional
     public RequestView prepareVoucher(UUID id, LocalDate dvDate) {
-        access.require(VoucherService.CREATE);
+        access.requireAny(VoucherService.CREATE);
         var r = load(id).orElseThrow(() -> new Errors.NotFound("Request for Payment"));
+        access.requireRecord(VoucherService.CREATE, r.orgUnitId, r.fund, "Request for Payment");
         if (!r.status.equals("APPROVED")) {
             throw new Errors.Conflict("RFP_STATUS", "Request " + r.rfpNo + " is " + r.status + "; only an approved request without a voucher can be vouchered");
         }
@@ -298,23 +302,24 @@ class PaymentRequestService {
         return view(id);
     }
 
-    /** Everyone's requests for holders of {@code ap:rfp:read}; otherwise the caller's own. */
+    /** The requests of the offices of the caller's {@code ap:rfp:read} grants, and the caller's own (Inc 165). */
     @Transactional(readOnly = true)
     public List<RequestView> list(String status) {
-        var all = access.can(READ, AccessGuard.Scope.ANY);
-        if (!all) {
-            access.require(CREATE);
+        var visible = access.scopeOf(READ);
+        if (visible.isEmpty()) {
+            access.requireAny(CREATE);
         }
+        var f = OfficeFilter.of(visible, "org_unit_id", "fund_code", "sc");
         var st = status == null || status.isBlank() ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
-        return jdbc.sql("""
-                SELECT public_id FROM ap.payment_request WHERE (:all = 1 OR requested_by = :me) AND (:st IS NULL OR status = :st)
-                ORDER BY id DESC OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY""").param("all", all ? 1 : 0).param("me", currentUser.requireId())
+        return jdbc.sql("SELECT public_id FROM ap.payment_request WHERE (requested_by = :me OR " + f.sql() + """
+                ) AND (:st IS NULL OR status = :st)
+                ORDER BY id DESC OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY""").params(f.params()).param("me", currentUser.requireId())
                 .param("st", st).query(UUID.class).list().stream().map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public PoSuggestion fromPo(UUID poId) {
-        access.require(CREATE);
+        access.requireAny(CREATE); // a PO has no office: the request's office is checked when it is saved
         var po = orders.find(poId).orElseThrow(() -> new Errors.NotFound("Purchase order"));
         var supplier = suppliers.findById(po.supplierId()).orElseThrow();
         var lines = po.lines().stream().map(l -> {
@@ -347,12 +352,13 @@ class PaymentRequestService {
 
     private boolean canSee(Loaded r) {
         var me = ph.gov.pcso.fas.shared.context.RequestContext.current().actorUserId();
-        return access.can(READ, AccessGuard.Scope.ANY) || (me != null && me == r.requestedBy);
+        return access.scopeOf(READ).allows(r.orgUnitId, r.fund) || (me != null && me == r.requestedBy);
     }
 
     private Loaded ownDraft(UUID id) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var r = load(id).orElseThrow(() -> new Errors.NotFound("Request for Payment"));
+        access.requireRecord(CREATE, r.orgUnitId, r.fund, "Request for Payment");
         if (r.requestedBy != currentUser.requireId()) {
             throw new Errors.Forbidden("requester of this Request for Payment");
         }
@@ -545,13 +551,13 @@ class PaymentRequestAttachmentPolicy implements AttachmentAccessPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        if (access.can(PaymentRequestService.READ, AccessGuard.Scope.ANY)) {
-            return true;
-        }
         var me = ph.gov.pcso.fas.shared.context.RequestContext.current().actorUserId();
+        var visible = access.scopeOf(PaymentRequestService.READ);
         try {
-            return me != null && jdbc.sql("SELECT COUNT(*) FROM ap.payment_request WHERE public_id = :id AND requested_by = :me")
-                    .param("id", UUID.fromString(ownerRef)).param("me", me).query(Long.class).single() > 0;
+            // the requester, or a reader of the request's office and fund (Inc 165)
+            return jdbc.sql("SELECT org_unit_id, fund_code, requested_by FROM ap.payment_request WHERE public_id = :id")
+                    .param("id", UUID.fromString(ownerRef))
+                    .query((rs, n) -> (me != null && me == rs.getLong(3)) || visible.allows(rs.getLong(1), rs.getString(2))).optional().orElse(false);
         } catch (IllegalArgumentException e) {
             return false;
         }

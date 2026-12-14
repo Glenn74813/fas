@@ -56,7 +56,7 @@ const STATUS_MEANS: Record<string, string> = {
 }
 const VAT_LABEL: Record<string, string> = { VAT: 'VAT-registered', NON_VAT: 'Non-VAT', EXEMPT: 'VAT-exempt' }
 const CHANGE_KIND: Record<string, string> = { CREATE: 'new record', DETAILS: 'details', BANK_ACCOUNT: 'bank account', STATUS: 'status' }
-const CHANGE_STATUS: Record<string, string> = { PENDING_APPROVAL: 'awaiting approval', APPLIED: 'applied', REJECTED: 'rejected', WITHDRAWN: 'withdrawn' }
+const CHANGE_STATUS: Record<string, string> = { PENDING_APPROVAL: 'awaiting approval', APPLIED: 'applied', REJECTED: 'disapproved', WITHDRAWN: 'withdrawn' }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 const peso = (v: number | null | undefined) => (v === null || v === undefined ? '' : formatAmount(v, null))

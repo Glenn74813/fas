@@ -89,7 +89,7 @@ class AccountabilityService {
 
     @Transactional
     public AccView create(AccInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var emp = in.employeeId() == null ? null : employees.find(in.employeeId()).orElse(null);
         if (emp == null || !emp.active()) {
             throw new Errors.RuleViolation("UNKNOWN_EMPLOYEE", "Choose an active employee from the employee master");
@@ -105,6 +105,7 @@ class AccountabilityService {
         var kinds = new HashSet<AssetClass.Kind>();
         var funds = new HashSet<String>();
         for (var a : list) {
+            access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
             if (a.getStatus() != Asset.Status.IN_STORAGE) {
                 throw new Errors.Conflict("ASSET_NOT_IN_STORAGE", a.getPropertyNo() + " is " + a.getStatus() + "; only property in storage can be assigned");
             }
@@ -117,6 +118,8 @@ class AccountabilityService {
         if (kinds.size() > 1 || funds.size() > 1) {
             throw new Errors.RuleViolation("MIXED_ITEMS", "PPE (PAR) and semi-expendables (ICS), and different funds, go on separate documents");
         }
+        // the document belongs to the employee's office (Inc 166)
+        access.require(Fa.MANAGE, AccessGuard.Scope.of(emp.orgUnitId(), funds.iterator().next()));
         var type = kinds.iterator().next() != AssetClass.Kind.SEMI_EXPENDABLE ? Accountability.Type.PAR : Accountability.Type.ICS;
         var date = in.issueDate() == null ? clock.today() : in.issueDate();
         var valueClass = type == Accountability.Type.ICS ? valueClass(list, date) : null;
@@ -136,8 +139,9 @@ class AccountabilityService {
 
     @Transactional
     public AccView issue(UUID id) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var acc = docs.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("PAR/ICS"));
+        access.requireRecord(Fa.MANAGE, acc.getOrgUnitId(), acc.getFundCode(), "PAR/ICS");
         issueInternal(acc);
         return view(acc);
     }
@@ -188,8 +192,9 @@ class AccountabilityService {
     /** The end-user's acceptance of the items (TOR 22.5.1). */
     @Transactional
     public AccView acknowledge(UUID id, String receivedBy, LocalDate on) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var acc = docs.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("PAR/ICS"));
+        access.requireRecord(Fa.MANAGE, acc.getOrgUnitId(), acc.getFundCode(), "PAR/ICS");
         if (receivedBy == null || receivedBy.isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Who received the items");
         }
@@ -199,8 +204,9 @@ class AccountabilityService {
 
     @Transactional
     public AccView voidIssued(UUID id, String reason) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var acc = docs.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("PAR/ICS"));
+        access.requireRecord(Fa.MANAGE, acc.getOrgUnitId(), acc.getFundCode(), "PAR/ICS");
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the PAR/ICS is voided");
         }
@@ -229,16 +235,18 @@ class AccountabilityService {
 
     @Transactional(readOnly = true)
     public List<AccView> list(String type, String status) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var t = blank(type) == null ? null : Accountability.Type.valueOf(type.trim().toUpperCase(Locale.ROOT));
         var s = blank(status) == null ? null : Accountability.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return docs.search(t, s).stream().map(this::view).toList();
+        return docs.search(t, s).stream().filter(d -> visible.allows(d.getOrgUnitId(), d.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public AccView get(UUID id) {
-        access.require(Fa.READ);
-        return view(docs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("PAR/ICS")));
+        access.requireAny(Fa.READ);
+        var acc = docs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("PAR/ICS"));
+        access.requireRecord(Fa.READ, acc.getOrgUnitId(), acc.getFundCode(), "PAR/ICS");
+        return view(acc);
     }
 
     AccView view(Accountability acc) {

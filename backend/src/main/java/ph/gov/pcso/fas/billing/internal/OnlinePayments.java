@@ -131,16 +131,17 @@ class OnlinePayments implements OnlinePaymentRecords {
 
     @Transactional(readOnly = true)
     public List<GatewayView> gateways() {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         return gateways.stream().map(g -> new GatewayView(g.code(), g.name())).toList();
     }
 
     /** A payment link for the bill's open balance. */
     @Transactional
     public IntentView create(UUID billId, String gatewayCode) {
-        access.require(Bill.PAYMENT);
+        access.requireAny(Bill.PAYMENT);
         var gw = gateway(gatewayCode);
         var bill = bills.findByPublicId(billId).orElseThrow(() -> new Errors.NotFound("Bill"));
+        access.requireRecord(Bill.PAYMENT, bill.getOrgUnitId(), bill.getFundCode(), "Bill");
         if (!bill.open() || bill.balance().signum() <= 0) {
             throw new Errors.RuleViolation("BILL_NOT_PAYABLE", "Bill " + bill.getBillNo() + " has no open balance");
         }
@@ -160,8 +161,9 @@ class OnlinePayments implements OnlinePaymentRecords {
 
     @Transactional(readOnly = true)
     public List<IntentView> forBill(UUID billId) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         var bill = bills.findByPublicId(billId).orElseThrow(() -> new Errors.NotFound("Bill"));
+        access.requireRecord(Bill.READ, bill.getOrgUnitId(), bill.getFundCode(), "Bill");
         return jdbc.sql("SELECT public_id FROM bill.payment_intent WHERE bill_id = :b ORDER BY created_at DESC").param("b", bill.getId()).query(UUID.class)
                 .list().stream().map(this::view).flatMap(Optional::stream).toList();
     }
@@ -172,21 +174,24 @@ class OnlinePayments implements OnlinePaymentRecords {
      */
     @Transactional(readOnly = true)
     public List<IntentView> exceptions() {
-        access.require(Bill.READ);
+        // a link is placed by its bill's office and fund (Inc 165)
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(Bill.READ), "b.org_unit_id", "b.fund_code", "sc");
         return jdbc.sql("""
-                SELECT public_id FROM bill.payment_intent WHERE status = 'MISMATCH' OR (status = 'REVERSED' AND resolution IS NULL) ORDER BY created_at""")
-                .query(UUID.class).list().stream().map(this::view).flatMap(Optional::stream).toList();
+                SELECT i.public_id FROM bill.payment_intent i JOIN bill.billing_statement b ON b.id = i.bill_id
+                WHERE (i.status = 'MISMATCH' OR (i.status = 'REVERSED' AND i.resolution IS NULL)) AND %s ORDER BY i.created_at""".formatted(f.sql()))
+                .params(f.params()).query(UUID.class).list().stream().map(this::view).flatMap(Optional::stream).toList();
     }
 
     /** Refunds and resolutions requested, newest first, with who asked, who decided and what came of it. */
     @Transactional(readOnly = true)
     public List<ActionView> actions() {
-        access.require(Bill.READ);
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(Bill.READ), "b.org_unit_id", "b.fund_code", "sc");
         return jdbc.sql("""
                 SELECT TOP 500 a.public_id, i.public_id, b.bill_no, i.provider_ref, a.action, a.reason, a.amount, a.status, a.requested_by, a.requested_at,
                     a.decided_by, a.decided_at, a.decision_reason, a.outcome
                 FROM bill.gateway_action a JOIN bill.payment_intent i ON i.id = a.intent_id JOIN bill.billing_statement b ON b.id = i.bill_id
-                ORDER BY a.requested_at DESC, a.id DESC""")
+                WHERE %s
+                ORDER BY a.requested_at DESC, a.id DESC""".formatted(f.sql())).params(f.params())
                 .query((rs, n) -> new ActionView(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getString(5),
                         rs.getString(6), rs.getBigDecimal(7), rs.getString(8), name(rs.getObject(9, Long.class)), inst(rs.getObject(10, LocalDateTime.class)),
                         name(rs.getObject(11, Long.class)), inst(rs.getObject(12, LocalDateTime.class)), rs.getString(13), rs.getString(14))).list();
@@ -195,7 +200,7 @@ class OnlinePayments implements OnlinePaymentRecords {
     /** Callbacks refused, newest first (the security log of the callback endpoint). */
     @Transactional(readOnly = true)
     public List<RejectionView> rejections() {
-        access.require(Bill.READ);
+        access.require(Bill.READ); // the callback endpoint's security log: entity-wide, no office (Inc 165)
         return jdbc.sql("""
                 SELECT TOP 500 public_id, gateway, remote_address, reason_code, reason, received_at FROM bill.gateway_callback_rejection
                 ORDER BY received_at DESC, id DESC""").query((rs, n) -> new RejectionView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
@@ -369,7 +374,7 @@ class OnlinePayments implements OnlinePaymentRecords {
     }
 
     private IntentView request(UUID intentId, String action, String reason) {
-        access.require(Bill.PAYMENT);
+        access.requireAny(Bill.PAYMENT);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Give the reason");
         }
@@ -379,6 +384,7 @@ class OnlinePayments implements OnlinePaymentRecords {
                 .param("id", intentId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getBigDecimal(3), rs.getString(4), rs.getString(5),
                         rs.getString(6), rs.getLong(7), rs.getObject(8, UUID.class), rs.getString(9)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Payment link"));
+        access.requireRecord(Bill.PAYMENT, (Long) row[6], (String) row[5], "Payment link");
         var status = (String) row[1];
         var allowed = switch (status) {
             case "PAID" -> java.util.Set.of("REFUND");

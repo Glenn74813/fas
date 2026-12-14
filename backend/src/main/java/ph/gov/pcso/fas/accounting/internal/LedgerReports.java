@@ -33,7 +33,10 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
 
     private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
 
-    LedgerReports(JdbcClient jdbc, AccessGuard access, PeriodService periods, OrgDirectory org, ph.gov.pcso.fas.organization.ReportingDimensions dimensions) {
+    private final JournalScope scope;
+
+    LedgerReports(JdbcClient jdbc, AccessGuard access, PeriodService periods, OrgDirectory org, ph.gov.pcso.fas.organization.ReportingDimensions dimensions, JournalScope scope) {
+        this.scope = scope;
         this.dimensions = dimensions;
         this.jdbc = jdbc;
         this.access = access;
@@ -104,7 +107,7 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
     /** With the basis of the grouping (TOR 1.4): the structure as it stood at the end of the period, or as it stands now. */
     @Transactional(readOnly = true)
     public TrialBalance trialBalance(UUID periodId, String fundCode, UUID orgUnitId, boolean includeSubUnits, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var p = periods.byPublicId(periodId).orElseThrow(() -> new Errors.NotFound("Period"));
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, p.getEndDate());
         var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase();
@@ -144,7 +147,7 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
         params.put("units", units.isEmpty() ? List.of(-1L) : units);
         // bucket: P = this period, O = opening (earlier periods of this year, or earlier years for balance-sheet
         // accounts), R = earlier years' income/expense (shown on one line)
-        var rows = jdbc.sql("""
+        var rows = jdbc.sql(scope.apply("""
                 WITH b AS (
                     SELECT gb.account_id, a.account_type,
                            CASE WHEN gb.period_id = :pid THEN 'P'
@@ -157,7 +160,7 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
                     JOIN acct.accounting_period q ON q.id = gb.period_id
                     JOIN acct.fiscal_year y ON y.id = q.fiscal_year_id
                     JOIN acct.account a ON a.id = gb.account_id
-                    WHERE (:fund IS NULL OR gb.fund_code = :fund) AND (:unit IS NULL OR gb.org_unit_id IN (:units))
+                    WHERE (:fund IS NULL OR gb.fund_code = :fund) AND (:unit IS NULL OR gb.org_unit_id IN (:units)) /*scope:lines:gb*/
                 )
                 SELECT b.account_id, a.code, v.name, b.account_type, b.bucket,
                        SUM(b.debit_total) AS d, SUM(b.credit_total) AS c
@@ -169,7 +172,7 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
                 WHERE b.bucket IS NOT NULL
                 GROUP BY b.account_id, a.code, v.name, b.account_type, b.bucket
                 ORDER BY a.code
-                """).params(params).query((rs, n) -> new Object[] {rs.getString(2), rs.getString(3), rs.getString(4),
+                """, visible, params)).params(params).query((rs, n) -> new Object[] {rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getString(5), rs.getBigDecimal(6), rs.getBigDecimal(7)}).list();
 
         var byCode = new java.util.TreeMap<String, BigDecimal[]>(); // opening, pd, pc
@@ -247,7 +250,7 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
     @Transactional(readOnly = true)
     public GeneralLedger generalLedger(String accountCode, LocalDate from, LocalDate to, String fundCode, UUID orgUnitId,
             ph.gov.pcso.fas.organization.ReportingDimensions.By dimension, int limit) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         if (from == null || to == null || to.isBefore(from)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
         }
@@ -279,14 +282,14 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
         var by = dimensions.filter(dimension, to);
         params.put("allUnits", by.sqlAll());
         params.put("units", by.sqlUnits());
-        var opening = jdbc.sql("""
+        var opening = jdbc.sql(scope.apply("""
                 SELECT COALESCE(SUM(l.debit - l.credit), 0) FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id
                 WHERE l.account_id = :acct AND j.status IN ('POSTED', 'REVERSED') AND j.posting_date < :from
                   AND (:openFrom IS NULL OR j.posting_date >= :openFrom)
                   AND (:fund IS NULL OR l.fund_code = :fund) AND (:unit IS NULL OR l.org_unit_id = :unit)
-                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
-                """).params(params).query(BigDecimal.class).single();
-        var raw = jdbc.sql("""
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
+                """, visible, params)).params(params).query(BigDecimal.class).single();
+        var raw = jdbc.sql(scope.apply("""
                 SELECT TOP (%d) j.public_id, j.journal_no, j.posting_date, j.journal_type,
                        COALESCE(l.description, j.description), l.fund_code, l.org_unit_id, l.debit, l.credit, j.document_date,
                        j.source_module, j.source_ref, COALESCE(spu.display_name, pu.display_name),
@@ -301,9 +304,9 @@ class LedgerReports implements ph.gov.pcso.fas.accounting.LedgerApi {
                 LEFT JOIN iam.v_user sau ON sau.id = j.source_approved_by
                 WHERE l.account_id = :acct AND j.status IN ('POSTED', 'REVERSED') AND j.posting_date BETWEEN :from AND :to
                   AND (:fund IS NULL OR l.fund_code = :fund) AND (:unit IS NULL OR l.org_unit_id = :unit)
-                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                 ORDER BY j.posting_date, j.journal_no, l.line_no
-                """.formatted(limit + 1)).params(params).query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)),
+                """.formatted(limit + 1), visible, params)).params(params).query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)),
                         rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4), rs.getString(5), rs.getString(6),
                         rs.getLong(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getObject(10, LocalDate.class), rs.getString(11),
                         rs.getString(12), rs.getString(13), instant(rs, 14), rs.getString(15), instant(rs, 16),

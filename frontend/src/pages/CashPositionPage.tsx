@@ -57,7 +57,7 @@ const q = (o: Record<string, string>) => new URLSearchParams(Object.entries(o).f
 const monthStart = () => `${today().slice(0, 8)}01`
 const n = (v: number | null | undefined) => (v === null || v === undefined ? '—' : peso(v))
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v}%`)
-const STATUS: Record<string, string> = { DRAFT: 'Draft', PENDING_APPROVAL: 'Awaiting approval', APPROVED: 'Approved', REJECTED: 'Rejected', RETIRED: 'Retired' }
+const STATUS: Record<string, string> = { DRAFT: 'Draft', PENDING_APPROVAL: 'Awaiting approval', APPROVED: 'Approved', REJECTED: 'Disapproved', RETIRED: 'Retired' }
 const KIND: Record<string, string> = { BASE: 'Base case', OPTIMISTIC: 'Optimistic', PESSIMISTIC: 'Pessimistic', OTHER: 'Other' }
 const SPAN: Record<string, string> = { MONTH: 'Month', QUARTER: 'Quarter', YEAR: 'Year' }
 const VSTATUS: Record<string, string> = { ACTUAL: 'Ended', TO_DATE: 'Running (to date)', FUTURE: 'Not yet' }
@@ -638,7 +638,7 @@ function Scenarios({ scenarios }: { scenarios: Scenario[] }) {
               <TableCell>
                 {can('rpt:forecast:prepare') && (s.status === 'DRAFT' || s.status === 'REJECTED') && <Button size="small" onClick={() => setEdit({ id: s.id, name: s.name, kind: s.kind, description: s.description ?? '', receiptsPct: String(s.receiptsPct), receiptDelayDays: String(s.receiptDelayDays), paymentDelayDays: String(s.paymentDelayDays), assumptions: s.assumptions, placeholder: s.placeholder, defaultScenario: s.defaultScenario, defaultFrom: s.defaultFrom ?? today() })}>Change</Button>}
                 {can('rpt:forecast:prepare') && s.status === 'DRAFT' && <Button size="small" onClick={() => submit.mutate(s.id)}>Submit</Button>}
-                {can('rpt:forecast:approve') && !s.mine && s.status === 'PENDING_APPROVAL' && <><Button size="small" onClick={() => setDecide({ id: s.id, action: 'approve' })}>Approve</Button><Button size="small" color="error" onClick={() => setDecide({ id: s.id, action: 'reject' })}>Reject</Button></>}
+                {can('rpt:forecast:approve') && !s.mine && s.status === 'PENDING_APPROVAL' && <><Button size="small" onClick={() => setDecide({ id: s.id, action: 'approve' })}>Approve</Button><Button size="small" color="error" onClick={() => setDecide({ id: s.id, action: 'reject' })}>Disapprove</Button></>}
                 {can('rpt:forecast:approve') && !s.mine && s.status === 'APPROVED' && <Button size="small" onClick={() => setDecide({ id: s.id, action: 'retire' })}>Retire</Button>}
               </TableCell>
             </TableRow>
@@ -693,9 +693,9 @@ function Scenarios({ scenarios }: { scenarios: Scenario[] }) {
         </Dialog>
       )}
       {decide && (
-        <ReasonDialog open title={decide.action === 'approve' ? 'Approve scenario' : decide.action === 'reject' ? 'Reject scenario' : 'Retire scenario'}
+        <ReasonDialog open title={decide.action === 'approve' ? 'Approve scenario' : decide.action === 'reject' ? 'Disapprove scenario' : 'Retire scenario'}
           description={decide.action === 'approve' ? 'Once approved, the scenario can be used by the forecast and is no longer changed.' : undefined}
-          confirmLabel={decide.action === 'approve' ? 'Approve' : decide.action === 'reject' ? 'Reject' : 'Retire'} reasonRequired={decide.action !== 'approve'}
+          confirmLabel={decide.action === 'approve' ? 'Approve' : decide.action === 'reject' ? 'Disapprove' : 'Retire'} reasonRequired={decide.action !== 'approve'}
           danger={decide.action !== 'approve'} busy={decision.isPending} error={decision.error}
           onConfirm={(reason) => decision.mutate({ id: decide.id, action: decide.action, reason }, { onSuccess: () => setDecide(null) })} onClose={() => setDecide(null)} />
       )}

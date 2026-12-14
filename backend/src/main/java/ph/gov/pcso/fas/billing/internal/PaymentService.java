@@ -134,7 +134,7 @@ class PaymentService {
 
     @Transactional
     public PaymentView record(PaymentInput in) {
-        access.require(Bill.PAYMENT);
+        access.requireAny(Bill.PAYMENT);
         var p = recordInternal(in, null);
         return view(p);
     }
@@ -170,6 +170,7 @@ class PaymentService {
         if (unit.isEmpty()) {
             throw new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the collecting office");
         }
+        access.require(Bill.PAYMENT, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of(unit.get().id(), fund));
         var kind = in.documentKind() == null || in.documentKind().isBlank() ? EDocument.Kind.E_RECEIPT
                 : EDocument.Kind.valueOf(in.documentKind().trim().toUpperCase(Locale.ROOT));
         // TOR 1.11, 1.12: the user-defined rules for customer payments
@@ -191,6 +192,7 @@ class PaymentService {
         var chosen = new ArrayList<BillingStatement>();
         for (var id : ids) {
             var b = bills.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+            access.requireRecord(Bill.PAYMENT, b.getOrgUnitId(), b.getFundCode(), "Bill");
             if (b.getCustomerId() != customer.getId() || !b.open() || !b.getFundCode().equals(fund)) {
                 throw new Errors.RuleViolation("BILL_NOT_PAYABLE", "Bill " + b.getBillNo() + " is not an open bill of " + customer.getName() + " in the " + fund
                         + " fund");
@@ -361,11 +363,12 @@ class PaymentService {
     /** Bills and collects in one step, with an e-invoice (TOR 26.3.1.2). */
     @Transactional
     public PaymentView cashSale(CashSaleInput in) {
-        access.require(Bill.PAYMENT);
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.PAYMENT);
+        access.requireAny(Bill.CREATE);
         var date = in.date() == null ? clock.today() : in.date();
         var b = billing.draftFor(Bill.MODULE, CASH_SALE + ":" + UUID.randomUUID(), new BillService.BillInput(in.customerId(), in.fundCode(), in.orgUnitId(), date,
                 date, in.particulars(), in.lines()));
+        access.require(Bill.CREATE, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of(b.getOrgUnitId(), b.getFundCode()));
         billing.finalizeInternal(b, false);
         var p = recordInternal(new PaymentInput(in.customerId(), date, in.method(), in.referenceNo(), b.getTotal(), in.fundCode(), in.orgUnitId(),
                 List.of(b.getPublicId()), List.of("PENALTY", "INTEREST", "PRINCIPAL"), "E_INVOICE"), b);
@@ -376,11 +379,12 @@ class PaymentService {
 
     @Transactional
     public PaymentView requestVoid(UUID id, String reason) {
-        access.require(Bill.PAYMENT);
+        access.requireAny(Bill.PAYMENT);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the payment and its document are voided");
         }
         var p = payments.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Payment"));
+        access.requireRecord(Bill.PAYMENT, p.getOrgUnitId(), p.getFundCode(), "Payment");
         p.voidRequested(reason.trim());
         var doc = edocs.findByPaymentId(p.getId()).orElseThrow();
         workflow.start(new WorkflowApi.StartRequest(Bill.CANCEL_WORKFLOW, "PAYMENT:" + p.getPublicId(), "Void " + doc.getDocNo() + " · " + reason.trim(),
@@ -435,24 +439,28 @@ class PaymentService {
 
     @Transactional(readOnly = true)
     public List<PaymentView> list(UUID customerId) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         var list = customerId == null ? payments.findAll() : customers.findByPublicId(customerId).map(c -> payments.findByCustomerIdOrderByPaymentDateAsc(c.getId()))
                 .orElse(List.of());
-        return list.stream().sorted(java.util.Comparator.comparing(Payment::getPaymentDate).reversed()).map(this::view).toList();
+        return list.stream().filter(p -> visible.allows(p.getOrgUnitId(), p.getFundCode()))
+                .sorted(java.util.Comparator.comparing(Payment::getPaymentDate).reversed()).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public EDocumentView document(UUID id) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         var d = edocs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("E-document"));
+        var p = payments.findById(d.getPaymentId()).orElseThrow();
+        access.requireRecord(Bill.READ, p.getOrgUnitId(), p.getFundCode(), "E-document"); // placed by its payment (Inc 165)
         return documentView(d);
     }
 
     @Transactional(readOnly = true)
     public List<EDocumentView> documents(UUID customerId) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         Long c = customerId == null ? null : customers.findByPublicId(customerId).map(Customer::getId).orElse(-1L);
-        return edocs.search(c).stream().map(this::documentView).toList();
+        return edocs.search(c).stream().filter(d -> visible.everything() || payments.findById(d.getPaymentId())
+                .map(p -> visible.allows(p.getOrgUnitId(), p.getFundCode())).orElse(false)).map(this::documentView).toList();
     }
 
     EDocumentView documentView(EDocument d) {

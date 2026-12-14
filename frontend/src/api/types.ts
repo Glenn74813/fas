@@ -8,6 +8,19 @@ export interface Me {
   displayName: string | null
   upn: string | null
   permissions: string[]
+  /** At least one grant covers every office (Inc 167). Absent (older server): treated as head office. */
+  headOffice?: boolean
+  /** The offices the user's office-scoped grants name (Inc 167). */
+  offices?: MyOffice[]
+}
+
+/** An office a user's grant is limited to; `fundCode` null = all funds. */
+export interface MyOffice {
+  id: string
+  code: string
+  name: string
+  fundCode: string | null
+  includeDescendants: boolean
 }
 
 export interface UnitNode {

@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Button,
@@ -57,7 +58,7 @@ export function sourceLabel(type: string): string {
 
 const STAGE_LABEL: Record<string, string> = { PRE_COMMITMENT: 'pre-committed', COMMITMENT: 'committed', ACTUAL: 'actual', DISBURSED: 'disbursed' }
 const ENTRY_LABEL: Record<string, string> = { ORIGINAL: 'original budget', AMENDMENT: 'amendment', MOVEMENT: 'movement' }
-const OVERRIDE_STATUS: Record<string, string> = { PENDING_APPROVAL: 'awaiting approval', APPROVED: 'approved', REJECTED: 'rejected', WITHDRAWN: 'withdrawn', USED: 'used' }
+const OVERRIDE_STATUS: Record<string, string> = { PENDING_APPROVAL: 'awaiting approval', APPROVED: 'approved', REJECTED: 'disapproved', WITHDRAWN: 'withdrawn', USED: 'used' }
 
 /** A budget stage in words; null is the available balance. */
 export function stageLabel(stage: string | null): string {
@@ -221,11 +222,11 @@ function Amendments({ year }: { year: number }) {
 
 function AmendmentDialog({ year, onClose }: { year: number; onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const [kind, setKind] = useState('REALIGNMENT')
   const [reference, setReference] = useState('')
   const [reason, setReason] = useState('')
-  const [lines, setLines] = useState<AmendLine[]>([{ fundCode: '', orgUnitId: '', accountCode: '', delta: '' }])
+  const [lines, setLines] = useState<AmendLine[]>([{ fundCode: '', orgUnitId: units.defaultId, accountCode: '', delta: '' }])
   const save = useAction(() => api('/api/v1/budget/amendments', {
     method: 'POST', body: { yearNo: year, kind, reference, reason, lines: lines.map((l) => ({ ...l, delta: l.delta })) },
   }), [['budget-amendments', year]])

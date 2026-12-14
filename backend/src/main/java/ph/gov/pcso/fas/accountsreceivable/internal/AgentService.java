@@ -84,26 +84,33 @@ class AgentService implements AgentDirectory {
 
     @Transactional
     public AgentView create(AgentInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var code = code(in.agencyCode());
+        var details = details(in, true);
+        ArScopes.requireAtUnit(access, MANAGE, details.branchUnitId());
         if (agents.findByAgencyCode(code).isPresent()) {
             throw new Errors.Conflict("AGENCY_CODE_EXISTS", "Agency " + code + " is already in the master file");
         }
-        var a = agents.save(new Agent(code, details(in, true), clock.now()));
+        var a = agents.save(new Agent(code, details, clock.now()));
         audit.record(AuditEntry.of(MODULE, "agents", "AGENT_CREATED").object("Agent", code).after(snapshot(a)).build());
         return view(a, clock.today(), new HashMap<>());
     }
 
     @Transactional
     public AgentView update(UUID id, AgentInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var found = agents.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Agent"));
+        ArScopes.requireUnit(access, MANAGE, found.getBranchUnitId(), "Agent");
         var a = agents.lockByAgencyCode(found.getAgencyCode()).orElseThrow();
         if (in.agencyCode() != null && !in.agencyCode().isBlank() && !code(in.agencyCode()).equals(a.getAgencyCode())) {
             throw new Errors.RuleViolation("AGENCY_CODE_FIXED", "The agency code cannot be changed");
         }
         var before = snapshot(a);
-        a.update(details(in, a.active()), clock.now());
+        var details = details(in, a.active());
+        if (details.branchUnitId() != a.getBranchUnitId()) {
+            ArScopes.requireAtUnit(access, MANAGE, details.branchUnitId()); // moving to another branch: both offices (Inc 165)
+        }
+        a.update(details, clock.now());
         audit.record(AuditEntry.of(MODULE, "agents", "AGENT_UPDATED").object("Agent", a.getAgencyCode())
                 .severity(AuditEntry.Severity.MEDIUM).before(before).after(snapshot(a)).build());
         return view(a, clock.today(), new HashMap<>());
@@ -131,11 +138,11 @@ class AgentService implements AgentDirectory {
 
     @Transactional(readOnly = true)
     public List<AgentView> list(String area, String region, String branch, String q) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var today = clock.today();
         var cache = new HashMap<Long, OrgDirectory.AreaRegionBranch>();
         var text = q == null ? "" : q.trim().toUpperCase(Locale.ROOT);
-        return agents.findAllByOrderByAgencyCodeAsc().stream().map(a -> view(a, today, cache))
+        return agents.findAllByOrderByAgencyCodeAsc().stream().filter(a -> visible.allowsUnit(a.getBranchUnitId())).map(a -> view(a, today, cache))
                 .filter(v -> matches(v.areaCode(), area) && matches(v.regionCode(), region) && matches(v.branchCode(), branch))
                 .filter(v -> text.isEmpty() || v.agencyCode().contains(text) || v.agencyName().toUpperCase(Locale.ROOT).contains(text))
                 .toList();
@@ -143,8 +150,10 @@ class AgentService implements AgentDirectory {
 
     @Transactional(readOnly = true)
     public AgentView get(UUID id) {
-        access.require(READ);
-        return view(agents.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Agent")), clock.today(), new HashMap<>());
+        access.requireAny(READ);
+        var a = agents.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Agent"));
+        ArScopes.requireUnit(access, READ, a.getBranchUnitId(), "Agent");
+        return view(a, clock.today(), new HashMap<>());
     }
 
     /** Field and reference checks shared by the screen and the upload; empty if the input is acceptable. */

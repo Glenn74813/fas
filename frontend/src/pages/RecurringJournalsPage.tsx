@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Button,
@@ -20,7 +21,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api/client'
-import type { Ref, RecurringTemplate, UnitNode } from '../api/types'
+import type { Ref, RecurringTemplate } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField } from '../app/AccountField'
 import { useSession } from '../app/session'
@@ -75,7 +76,7 @@ interface Line { accountCode: string; fundCode: string; orgUnitId: string; debit
 
 function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const [form, setForm] = useState(template
     ? { name: template.name, description: template.description, frequency: template.frequency, firstRunDate: template.nextRunDate, endDate: template.endDate ?? '' }
     : { name: '', description: '', frequency: 'MONTHLY', firstRunDate: today(), endDate: '' })
@@ -109,7 +110,7 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
           <TextField type="date" label="Ends" value={form.endDate} onChange={set('endDate')} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <Table size="small" sx={{ '& td, & th': { px: 0.75 } }}>
-          <TableHead><TableRow><TableCell>Account code</TableCell><TableCell>Fund</TableCell><TableCell>Org unit</TableCell><TableCell>Debit</TableCell><TableCell>Credit</TableCell><TableCell /></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>Account code</TableCell><TableCell>Fund</TableCell><TableCell>Financial unit</TableCell><TableCell>Debit</TableCell><TableCell>Credit</TableCell><TableCell /></TableRow></TableHead>
           <TableBody>
             {lines.map((l, i) => (
               <TableRow key={i}>
@@ -117,7 +118,7 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
                 <TableCell><PickField size="small" value={l.fundCode} onChange={(e) => setLine(i, { fundCode: e.target.value })} sx={{ width: 190, minWidth: 190 }} aria-label="Fund">
                   {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
                 </PickField></TableCell>
-                <TableCell><PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ width: 260, minWidth: 260 }} aria-label="Org unit">
+                <TableCell><PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ width: 260, minWidth: 260 }} aria-label="Financial unit">
                   {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
                 </PickField></TableCell>
                 <TableCell><TextField size="small" value={l.debit} onChange={(e) => setLine(i, { debit: e.target.value })} aria-label="Debit" slotProps={{ htmlInput: { inputMode: 'decimal' } }} /></TableCell>

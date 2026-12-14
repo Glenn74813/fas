@@ -72,17 +72,22 @@ class WriteOffService {
 
     @Transactional(readOnly = true)
     public List<WriteOffView> list() {
-        access.require(AgentService.READ);
-        return writeOffs.findAllByOrderByRequestedAtDesc().stream().map(this::view).toList();
+        // the write-off takes the agent's balance in every fund: seen by holders of all funds at the agent's branch (Inc 165)
+        var visible = access.requireAny(AgentService.READ);
+        var branches = new java.util.HashMap<Long, Long>();
+        return writeOffs.findAllByOrderByRequestedAtDesc().stream().filter(w -> visible.everything() || visible.allows(branches.computeIfAbsent(w.getAgentId(),
+                id -> agents.findById(id).orElseThrow().getBranchUnitId()), null)).map(this::view).toList();
     }
 
     @Transactional
     public WriteOffView request(UUID agentId, String reason) {
-        access.require(REQUEST);
+        access.requireAny(REQUEST);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the balance should be written off");
         }
         var agent = agents.findByPublicId(agentId).orElseThrow(() -> new Errors.NotFound("Agent"));
+        ArScopes.requireUnit(access, REQUEST, agent.getBranchUnitId(), "Agent");
+        access.require(REQUEST, AccessGuard.Scope.orgUnit(agent.getBranchUnitId())); // every fund of the branch
         var threshold = settings.writeOffThreshold(clock.today()).orElseThrow(() -> new Errors.RuleViolation("NO_WRITE_OFF_THRESHOLD",
                 "PCSO has not approved a write-off threshold (" + ArSettings.WRITE_OFF_THRESHOLD + ")"));
         var open = total(receivables.open(agent.getId()));

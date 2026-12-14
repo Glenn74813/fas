@@ -49,7 +49,7 @@ import { BirJson, OnlineCopy } from './OnlineCopy'
 import { PickField } from '../app/PickField'
 import { useReportBy } from '../app/ReportBy'
 import { RestoreDialog, VersionDiffDialog } from '../app/VersionDiff'
-import { VERSION_STATUS } from '../app/versionDiff'
+import { VERSION_STATUS } from '../app/versionDiffModel'
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
   DRAFT: 'info', FINALIZED: 'success', SENT: 'success', PARTIALLY_PAID: 'warning', PAID: 'default', CANCEL_PENDING: 'warning', CANCELLED: 'default',
@@ -385,7 +385,7 @@ function BillDialog({ id, onClose, onOpen }: { id: string; onClose: () => void; 
       <DialogContent>
         <ErrorAlert error={bill.error ?? finalize.error ?? saveNarrative.error ?? saveInstructions.error} />
         {b?.chargeAdjustmentStatus === 'PENDING' && <Alert severity="info" sx={{ mb: 1 }}>A penalty or fee on this bill differs from the computed amount; the bill can be finalized once the Billing Supervisor approves the adjustment.</Alert>}
-        {b?.chargeAdjustmentStatus === 'REJECTED' && <Alert severity="warning" sx={{ mb: 1 }}>The adjustment of the penalty or fee on this bill was rejected. Click <b>Change and resubmit</b> to bill other amounts; this draft is then cancelled.</Alert>}
+        {b?.chargeAdjustmentStatus === 'REJECTED' && <Alert severity="warning" sx={{ mb: 1 }}>The adjustment of the penalty or fee on this bill was disapproved. Click <b>Change and resubmit</b> to bill other amounts; this draft is then cancelled.</Alert>}
         {b?.chargeAdjustmentStatus === 'WITHDRAWN' && <Alert severity="warning" sx={{ mb: 1 }}>The approval of the penalty or fee on this bill was withdrawn. Click <b>Change and resubmit</b> to bill it again.</Alert>}
         {canResubmit && <Button size="small" variant="outlined" sx={{ mb: 1 }} onClick={() => setResubmitting(true)}>Change and resubmit</Button>}
         <ErrorAlert error={resubmitting ? (resubmitProposal.error ?? earlier.error) : null} />

@@ -34,13 +34,13 @@ const CHANGE_NAME: Record<string, string> = { ADD: 'Add', ACTIVATE: 'Activate', 
 const CHANGE_STATUS: Record<string, { label: string; color: 'default' | 'success' | 'warning' | 'error' }> = {
   PENDING: { label: 'Waiting for approval', color: 'warning' },
   APPLIED: { label: 'Approved', color: 'success' },
-  REJECTED: { label: 'Rejected', color: 'error' },
+  REJECTED: { label: 'Disapproved', color: 'error' },
   CANCELLED: { label: 'Withdrawn', color: 'default' },
 }
 const RUN_STATUS: Record<string, { label: string; color: 'default' | 'success' | 'warning' | 'error' }> = {
   PENDING: { label: 'Waiting for approval', color: 'warning' },
   POSTED: { label: 'Posted', color: 'success' },
-  REJECTED: { label: 'Rejected', color: 'error' },
+  REJECTED: { label: 'Disapproved', color: 'error' },
   CANCELLED: { label: 'Withdrawn', color: 'default' },
 }
 
@@ -69,7 +69,7 @@ interface Preview { asOf: string; lines: PlannedLine[]; netGain: number; netLoss
 const RATE_STATUS: Record<string, { label: string; color: 'default' | 'success' | 'warning' | 'error' }> = {
   PENDING: { label: 'Waiting for approval', color: 'warning' },
   APPROVED: { label: 'Approved', color: 'success' },
-  REJECTED: { label: 'Rejected', color: 'error' },
+  REJECTED: { label: 'Disapproved', color: 'error' },
   SUPERSEDED: { label: 'Superseded', color: 'default' },
 }
 

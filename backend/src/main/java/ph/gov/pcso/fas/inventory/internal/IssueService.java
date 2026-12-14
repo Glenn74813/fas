@@ -62,6 +62,7 @@ class IssueService {
     private final BusinessClock clock;
     private final AuditTrail audit;
     private final RisControls controls;
+    private final WarehouseScope places;
 
     private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
 
@@ -88,6 +89,7 @@ class IssueService {
         this.currentUser = currentUser;
         this.clock = clock;
         this.audit = audit;
+        this.places = new WarehouseScope(warehouses, access);
     }
 
     record LineInput(String itemCode, BigDecimal quantity) {
@@ -107,7 +109,7 @@ class IssueService {
 
     @Transactional
     public RisView create(RisInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var today = clock.today();
         var unit = in.orgUnitId() == null ? Optional.<OrgDirectory.UnitRef>empty() : org.unitOn(in.orgUnitId(), today);
         if (unit.isEmpty()) {
@@ -121,6 +123,7 @@ class IssueService {
         if (!org.fundIsActive(fund)) {
             throw new Errors.RuleViolation("UNKNOWN_FUND", "Choose an active fund");
         }
+        access.require(CREATE, AccessGuard.Scope.of(unit.get().id(), fund)); // the requesting office (Inc 166)
         if (in.purpose() == null || in.purpose().isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "State the purpose of the requisition");
         }
@@ -159,7 +162,7 @@ class IssueService {
     /** @param budgetAcknowledgement the requester's reason to go past a SOFT budget warning (item-level budget control) */
     @Transactional
     public RisView submit(UUID id, String budgetAcknowledgement) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var ris = own(id);
         // TOR 1.11, 1.12: the user-defined rules for requisitions
         validation.enforce(InvValidationTargets.ISSUE, ris.getRisDate(), InvValidationTargets.issue(ris, org.unit(ris.getOrgUnitId())
@@ -196,8 +199,9 @@ class IssueService {
     /** Issues an approved RIS: quantities per item code, each at most the approved quantity and what is in stock. */
     @Transactional
     public RisView issue(UUID id, Map<String, BigDecimal> quantities) {
-        access.require(ISSUE);
+        access.requireAny(ISSUE);
         var ris = riss.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("RIS"));
+        places.requireRecord(ISSUE, ris.getWarehouseId(), ris.getFundCode(), "RIS"); // issued by the warehouse's office (Inc 166)
         if (ris.getRequestedBy() == currentUser.requireId()) {
             throw new Errors.SodViolation("SOD-06", "You requested these items; another person issues them");
         }
@@ -255,7 +259,8 @@ class IssueService {
     public RisView cancel(UUID id, String reason) {
         var ris = riss.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("RIS"));
         if (ris.getStatus() == Ris.Status.APPROVED) {
-            access.require(ISSUE);
+            access.requireAny(ISSUE);
+            places.requireRecord(ISSUE, ris.getWarehouseId(), ris.getFundCode(), "RIS");
         } else if (ris.getRequestedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("requester of this RIS");
         }
@@ -281,28 +286,45 @@ class IssueService {
 
     @Transactional(readOnly = true)
     public List<RisControls.BudgetLine> budgetPreview(UUID id) {
-        access.require(MasterDataService.READ);
-        return controls.preview(riss.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("RIS")));
+        return controls.preview(readable(id));
     }
 
     @Transactional(readOnly = true)
     public List<RisControls.Availability> availability(UUID warehouseId, String fund) {
-        access.require(MasterDataService.READ);
+        access.requireAny(MasterDataService.READ);
         var wh = warehouses.findByPublicId(warehouseId).orElseThrow(() -> new Errors.NotFound("Warehouse"));
-        return controls.availability(wh.getId(), fund == null ? "" : fund.trim().toUpperCase(Locale.ROOT));
+        var f = fund == null ? "" : fund.trim().toUpperCase(Locale.ROOT);
+        // stock of another office's warehouse is shown to whoever may requisition from it (Inc 166)
+        if (!places.can(MasterDataService.READ, wh.getId(), f) && access.scopeOf(CREATE).isEmpty()) {
+            throw access.outOfScope(MasterDataService.READ, "Warehouse");
+        }
+        return controls.availability(wh.getId(), f);
     }
 
     @Transactional(readOnly = true)
     public List<RisView> list(String status) {
-        access.require(MasterDataService.READ);
+        var visible = access.requireAny(MasterDataService.READ);
         var s = status == null || status.isBlank() ? null : Ris.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return riss.search(s).stream().map(this::view).toList();
+        return riss.search(s).stream().filter(r -> visible(visible, r)).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public RisView get(UUID id) {
-        access.require(MasterDataService.READ);
-        return view(riss.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("RIS")));
+        return view(readable(id));
+    }
+
+    /** A RIS is seen by its requesting office and by the office of the warehouse it draws on (Inc 166). */
+    private boolean visible(ph.gov.pcso.fas.shared.security.DataScope visible, Ris r) {
+        return visible.allows(r.getOrgUnitId(), r.getFundCode()) || places.allows(visible, r.getWarehouseId(), r.getFundCode());
+    }
+
+    private Ris readable(UUID id) {
+        var visible = access.requireAny(MasterDataService.READ);
+        var r = riss.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("RIS"));
+        if (!visible(visible, r)) {
+            throw access.outOfScope(MasterDataService.READ, "RIS");
+        }
+        return r;
     }
 
     private RisView view(Ris r) {
@@ -321,6 +343,7 @@ class IssueService {
 
     private Ris own(UUID id) {
         var r = riss.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("RIS"));
+        access.requireRecord(CREATE, r.getOrgUnitId(), r.getFundCode(), "RIS");
         if (r.getRequestedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("requester of this RIS");
         }

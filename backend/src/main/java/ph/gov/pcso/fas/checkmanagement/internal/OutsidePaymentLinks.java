@@ -43,8 +43,11 @@ class OutsidePaymentLinks implements StatementDebitLinks {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final CheckScope scope; // Inc 164
 
-    OutsidePaymentLinks(JdbcClient jdbc, ConfigLookup config, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+    OutsidePaymentLinks(JdbcClient jdbc, ConfigLookup config, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
+            CheckScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.config = config;
         this.access = access;
@@ -151,9 +154,11 @@ class OutsidePaymentLinks implements StatementDebitLinks {
     /** Approved hand-tagged payments not yet linked that have lines fitting them, for a person to confirm. */
     @Transactional(readOnly = true)
     public List<PaymentToLink> toConfirm() {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var fits = fits(null, null);
-        var ids = fits.stream().map(Fit::paymentPublicId).distinct().toList();
+        // a payment and its lines share the bank account: only the user's accounts (Inc 164)
+        var ids = fits.stream().map(Fit::paymentPublicId).distinct().filter(pid -> visible.everything() || scope.allows(visible,
+                jdbc.sql("SELECT bank_account_id FROM chk.outside_payment WHERE public_id = :id").param("id", pid).query(Long.class).single())).toList();
         var out = new ArrayList<PaymentToLink>();
         for (var pid : ids) {
             var lines = fits.stream().filter(f -> f.paymentPublicId().equals(pid)).map(f -> jdbc.sql("""
@@ -173,14 +178,14 @@ class OutsidePaymentLinks implements StatementDebitLinks {
     /** A person confirms which statement line a hand-tagged payment is; the line must fit it. */
     @Transactional
     public void confirm(UUID paymentId, UUID lineId) {
-        if (!access.can(CheckTagging.RELEASE, AccessGuard.Scope.ANY) && !access.can(CheckService.PREPARE, AccessGuard.Scope.ANY)) {
-            access.require(CheckService.PREPARE);
-        }
+        scope.requireAnyOf(CheckTagging.RELEASE, CheckService.PREPARE);
         if (paymentId == null || lineId == null) {
             throw new Errors.RuleViolation("REQUIRED", "Pick the payment and its statement line");
         }
-        var p = jdbc.sql("SELECT id FROM chk.outside_payment WHERE public_id = :id").param("id", paymentId).query(Long.class).optional()
-                .orElseThrow(() -> new Errors.NotFound("Payment outside FAS"));
+        var row = jdbc.sql("SELECT id, bank_account_id FROM chk.outside_payment WHERE public_id = :id").param("id", paymentId)
+                .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2)}).optional().orElseThrow(() -> new Errors.NotFound("Payment outside FAS"));
+        scope.requireEither(CheckTagging.RELEASE, CheckService.PREPARE, row[1], "Payment outside FAS");
+        var p = row[0];
         var fit = fits(null, p).stream().filter(f -> f.linePublicId().equals(lineId)).findFirst()
                 .orElseThrow(() -> new Errors.Conflict("LINE_DOES_NOT_FIT", "The statement line does not fit this payment: it must be an unmatched debit of the "
                         + "same bank account and amount, dated within " + window().days() + " days of the payment, and the payment approved and not yet linked"));

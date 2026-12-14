@@ -93,7 +93,7 @@ class MasterService {
 
     @Transactional
     public CustomerView saveCustomer(UUID id, CustomerInput in) {
-        access.require(Bill.CUSTOMER_MANAGE);
+        access.requireAny(Bill.CUSTOMER_MANAGE); // customers are shared master data of every office (Inc 165)
         Customer c;
         if (id == null) {
             var no = in.customerNo() == null ? "" : in.customerNo().trim().toUpperCase(Locale.ROOT);
@@ -134,7 +134,7 @@ class MasterService {
     /** Search by number, name or part of it, TIN, telephone or address (TOR 26.1.3, 26.5.3). */
     @Transactional(readOnly = true)
     public List<CustomerView> customers(String q) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         var like = q == null || q.isBlank() ? null : "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
         return customers.search(like).stream().map(MasterService::view).toList();
     }
@@ -260,7 +260,7 @@ class MasterService {
     /** Two versions of a kind's template side by side: what describes them, and the layout line by line (TOR 1.22). */
     @Transactional(readOnly = true)
     public ph.gov.pcso.fas.shared.text.VersionComparison compareTemplates(UUID leftId, UUID rightId) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ); // document layouts are the entity's, read by every office
         var a = templates.findByPublicId(leftId).orElseThrow(() -> new Errors.NotFound("Template"));
         var b = templates.findByPublicId(rightId).orElseThrow(() -> new Errors.NotFound("Template"));
         if (a.getKind() != b.getKind()) {
@@ -360,7 +360,7 @@ class MasterService {
 
     @Transactional(readOnly = true)
     public List<TemplateView> templates() {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         return templates.findAllByOrderByKindAscCreatedAtDesc().stream().sorted(java.util.Comparator.comparing((Template t) -> t.getKind())
                 .thenComparing(Template::getVersionNo, java.util.Comparator.reverseOrder())).map(this::view).toList();
     }
@@ -457,6 +457,6 @@ class TemplateLogoPolicy implements AttachmentAccessPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can(Bill.READ, AccessGuard.Scope.ANY);
+        return !access.scopeOf(Bill.READ).isEmpty(); // the entity's logo, on every office's documents
     }
 }

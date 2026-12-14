@@ -125,11 +125,12 @@ class LeaseAccounting {
 
     @Transactional
     public MeasurementView measure(UUID leaseId, MeasureInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var lease = jdbc.sql("SELECT id, role, start_date, end_date, monthly_rental, status, fund_code, org_unit_id, contract_no FROM fa.lease WHERE public_id = :id")
                 .param("id", leaseId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
                     rs.getBigDecimal(5), rs.getString(6), rs.getString(7), rs.getLong(8), rs.getString(9)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Lease " + leaseId));
+        access.requireRecord(Fa.MANAGE, (Long) lease[7], (String) lease[6], "Lease");
         if (!"LESSEE".equals(lease[1])) {
             throw new Errors.RuleViolation("NOT_LESSEE", "Only a lease where PCSO is the lessee is measured as a right-of-use asset");
         }
@@ -179,7 +180,10 @@ class LeaseAccounting {
 
     @Transactional(readOnly = true)
     public List<MeasurementView> forLease(UUID leaseId) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
+        var lease = jdbc.sql("SELECT org_unit_id, fund_code FROM fa.lease WHERE public_id = :id").param("id", leaseId)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional();
+        lease.ifPresent(l -> access.requireRecord(Fa.READ, (Long) l[0], (String) l[1], "Lease"));
         return jdbc.sql("""
                 SELECT m.public_id FROM fa.lease_measurement m JOIN fa.lease l ON l.id = m.lease_id WHERE l.public_id = :id ORDER BY m.id DESC""")
                 .param("id", leaseId).query(UUID.class).list().stream().map(this::view).toList();

@@ -74,13 +74,14 @@ class CollectionCaseService {
             Instant closedAt, String closeReason, List<ActionView> actions, List<LetterService.LetterView> letters) {
     }
 
-    private record Debtor(String type, long id, String code, String name) {
+    private record Debtor(String type, long id, String code, String name, long unitId) {
     }
 
     @Transactional
     public CaseView open(String debtorType, String debtorCode) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var d = debtor(debtorType, debtorCode);
+        ArScopes.requireUnit(access, MANAGE, d.unitId(), "AGENT".equals(d.type()) ? "Agency " + d.code() : "Employee " + d.code());
         if (cases.openFor(d.type(), d.id()).isPresent()) {
             throw new Errors.Conflict("CASE_OPEN", "A collection case for " + d.code() + " is already open");
         }
@@ -95,13 +96,13 @@ class CollectionCaseService {
 
     @Transactional
     public CaseView record(UUID caseId, ActionInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var type = in.actionType() == null ? "" : in.actionType().trim().toUpperCase(Locale.ROOT);
         if (!TYPES.contains(type)) {
             throw new Errors.RuleViolation("INVALID_ACTION", "Activity type is one of " + TYPES);
         }
         if (LEGAL_TYPES.contains(type)) {
-            access.require(LEGAL); // garnishment and legal recovery only by authorized personnel (MP-8.3-08)
+            access.requireAny(LEGAL); // garnishment and legal recovery only by authorized personnel (MP-8.3-08)
         }
         if (in.notes() == null || in.notes().isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Describe the activity");
@@ -114,6 +115,10 @@ class CollectionCaseService {
             throw new Errors.RuleViolation("INVALID_AMOUNT", "The amount cannot be negative");
         }
         var c = cases.findByPublicId(caseId).orElseThrow(() -> new Errors.NotFound("Collection case"));
+        requireCase(MANAGE, c);
+        if (LEGAL_TYPES.contains(type)) {
+            requireCase(LEGAL, c);
+        }
         c.requireOpen();
         var a = actions.save(new CollectionAction(c.getId(), type, date, in.notes().trim(), in.amount(),
                 in.reference() == null || in.reference().isBlank() ? null : in.reference().trim(), currentUser.requireId(), clock.now()));
@@ -129,10 +134,12 @@ class CollectionCaseService {
     /** Stores the supporting document of an activity (scanned and validated by the documents module). */
     @Transactional
     public ActionView attach(UUID actionId, String fileName, InputStream content) throws IOException {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var a = actions.findByPublicId(actionId).orElseThrow(() -> new Errors.NotFound("Collection activity"));
+        var c = cases.findById(a.getCaseId()).orElseThrow();
+        requireCase(MANAGE, c, "Collection activity");
         if (LEGAL_TYPES.contains(a.getActionType())) {
-            access.require(LEGAL);
+            requireCase(LEGAL, c, "Collection activity");
         }
         var stored = attachments.store(OWNER, a.getPublicId().toString(), fileName, content);
         a.attached(stored.id());
@@ -143,13 +150,14 @@ class CollectionCaseService {
 
     @Transactional
     public CaseView close(UUID caseId, String reason) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the case is closed (e.g. paid in full)");
         }
         var c = cases.findByPublicId(caseId).orElseThrow(() -> new Errors.NotFound("Collection case"));
+        requireCase(MANAGE, c);
         if ("LEGAL".equals(c.getStatus())) {
-            access.require(LEGAL);
+            requireCase(LEGAL, c);
         }
         c.close(reason.trim(), clock.now());
         audit.record(AuditEntry.of(AgentService.MODULE, "collections", "CASE_CLOSED").object("CollectionCase", c.getPublicId()).reason(reason).build());
@@ -158,23 +166,40 @@ class CollectionCaseService {
 
     @Transactional(readOnly = true)
     public List<CaseView> list() {
-        access.require(AgentService.READ);
-        return cases.findAllByOrderByOpenedAtDesc().stream().map(c -> view(c, false)).toList();
+        var visible = access.requireAny(AgentService.READ);
+        return cases.findAllByOrderByOpenedAtDesc().stream().filter(c -> visible.everything() || visible.allowsUnit(debtorUnit(c)))
+                .map(c -> view(c, false)).toList();
     }
 
     @Transactional(readOnly = true)
     public CaseView get(UUID id) {
-        access.require(AgentService.READ);
-        return view(cases.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Collection case")), true);
+        access.requireAny(AgentService.READ);
+        var c = cases.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Collection case"));
+        requireCase(AgentService.READ, c);
+        return view(c, true);
+    }
+
+    /** A case belongs to its debtor's office: the agent's branch or the employee's office (Inc 165). */
+    long debtorUnit(CollectionCase c) {
+        return "AGENT".equals(c.getDebtorType()) ? agents.findById(c.getDebtorId()).orElseThrow().getBranchUnitId()
+                : employees.findById(c.getDebtorId()).orElseThrow().getOrgUnitId();
+    }
+
+    private void requireCase(String permission, CollectionCase c) {
+        requireCase(permission, c, "Collection case");
+    }
+
+    private void requireCase(String permission, CollectionCase c, String what) {
+        ArScopes.requireUnit(access, permission, debtorUnit(c), what);
     }
 
     private Debtor debtor(String type, String code) {
         var t = type == null ? "" : type.trim().toUpperCase(Locale.ROOT);
         var c = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
         return switch (t) {
-            case "AGENT" -> agents.findByAgencyCode(c).map(a -> new Debtor(t, a.getId(), a.getAgencyCode(), a.getAgencyName()))
+            case "AGENT" -> agents.findByAgencyCode(c).map(a -> new Debtor(t, a.getId(), a.getAgencyCode(), a.getAgencyName(), a.getBranchUnitId()))
                     .orElseThrow(() -> new Errors.NotFound("Agency " + code));
-            case "EMPLOYEE" -> employees.findByEmployeeNo(c).map(e -> new Debtor(t, e.getId(), e.getEmployeeNo(), e.getName()))
+            case "EMPLOYEE" -> employees.findByEmployeeNo(c).map(e -> new Debtor(t, e.getId(), e.getEmployeeNo(), e.getName(), e.getOrgUnitId()))
                     .orElseThrow(() -> new Errors.NotFound("Employee " + code));
             default -> throw new Errors.RuleViolation("INVALID_DEBTOR_TYPE", "The debtor is an AGENT or an EMPLOYEE");
         };

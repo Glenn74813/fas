@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Button,
@@ -24,7 +25,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { SupportingDocuments } from '../app/SupportingDocuments'
 import { api } from '../api/client'
-import type { PettyCashFund, PettyCashVoucher, Ref, Supplier, UnitNode } from '../api/types'
+import type { PettyCashFund, PettyCashVoucher, Ref, Supplier } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, readableCode, today, useAction } from '../app/components'
 import { CoaReports, PrintButton } from '../app/PrintDocument'
 import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
@@ -221,10 +222,10 @@ function PcvDialog({ fund, onClose }: { fund: PettyCashFund; onClose: () => void
 
 function NewFundDialog({ onClose }: { onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const users = useQuery({ queryKey: ['custodians'], queryFn: () => api<{ userId: string; displayName: string }[]>('/api/v1/cash/petty-cash/custodians') })
   const suppliers = useQuery({ queryKey: ['suppliers', '', 'ACTIVE'], queryFn: () => api<Supplier[]>('/api/v1/suppliers?q=&status=ACTIVE') })
-  const [f, setF] = useState({ code: '', name: '', fundCode: '', orgUnitId: '', custodianUserId: '', payeeSupplierId: '', glAccountCode: '', imprestAmount: '' })
+  const [f, setF] = useState({ code: '', name: '', fundCode: '', orgUnitId: units.defaultId, custodianUserId: '', payeeSupplierId: '', glAccountCode: '', imprestAmount: '' })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const save = useAction(() => api('/api/v1/cash/petty-cash/funds', { method: 'POST', body: f }), [['petty-cash-funds']])
   return (

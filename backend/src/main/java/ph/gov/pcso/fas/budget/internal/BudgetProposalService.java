@@ -127,7 +127,7 @@ class BudgetProposalService {
      */
     @Transactional(readOnly = true)
     public java.util.List<AccountOption> accounts(int yearNo, String kind) {
-        access.require(BudgetService.READ);
+        access.requireAny(BudgetService.READ);
         var year = chart.fiscalYear(yearNo).orElseThrow(() -> new Errors.RuleViolation("NO_FISCAL_YEAR", "Fiscal year " + yearNo + " is not set up"));
         var type = "REVENUE".equalsIgnoreCase(kind) ? "INCOME" : "EXPENSE";
         return chart.chartOn(year.endDate()).stream().filter(a -> a.type().equals(type) && a.active() && a.postable() && !a.controlAccount())
@@ -136,7 +136,7 @@ class BudgetProposalService {
 
     @Transactional
     public ProposalView create(ProposalInput in) {
-        access.require(BudgetService.MANAGE);
+        access.requireAny(BudgetService.MANAGE);
         var lines = validate(in, null);
         var id = UUID.randomUUID();
         jdbc.sql("""
@@ -255,15 +255,39 @@ class BudgetProposalService {
 
     @Transactional(readOnly = true)
     public List<ProposalView> list(Integer yearNo) {
-        access.require(BudgetService.READ);
-        return jdbc.sql("SELECT public_id FROM bud.budget_proposal WHERE (:y IS NULL OR year_no = :y) ORDER BY id DESC").param("y", yearNo)
-                .query(UUID.class).list().stream().map(this::get).toList();
+        var visible = access.requireAny(BudgetService.READ);
+        var params = new java.util.HashMap<String, Object>();
+        var inScope = proposalCondition(visible, params);
+        return jdbc.sql("SELECT p.public_id FROM bud.budget_proposal p WHERE (:y IS NULL OR p.year_no = :y)" + inScope + " ORDER BY p.id DESC")
+                .params(params).param("y", yearNo).query(UUID.class).list().stream().map(this::get).toList();
+    }
+
+    /**
+     * " AND ..." on proposals aliased p: a branch user sees the proposals they prepared and those with a line of their
+     * offices and funds; "" for head office (Inc 163).
+     */
+    private String proposalCondition(ph.gov.pcso.fas.shared.security.DataScope visible, java.util.Map<String, Object> params) {
+        if (visible.everything()) {
+            return "";
+        }
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "pl.org_unit_id", "pl.fund_code", "bps");
+        params.putAll(f.params());
+        params.put("bpsMe", currentUser.requireId());
+        return " AND (p.prepared_by = :bpsMe OR EXISTS (SELECT 1 FROM bud.proposal_line pl WHERE pl.proposal_id = p.id AND " + f.sql() + "))";
     }
 
     @Transactional(readOnly = true)
     public ProposalView get(UUID id) {
-        access.require(BudgetService.READ);
+        var visible = access.requireAny(BudgetService.READ);
         var p = load(id).orElseThrow(() -> new Errors.NotFound("Budget proposal"));
+        if (!visible.everything()) {
+            var params = new java.util.HashMap<String, Object>();
+            params.put("bpid", p.id);
+            var inScope = proposalCondition(visible, params);
+            if (jdbc.sql("SELECT COUNT(*) FROM bud.budget_proposal p WHERE p.id = :bpid" + inScope).params(params).query(Long.class).single() == 0) {
+                throw access.outOfScope(BudgetService.READ, "Budget proposal");
+            }
+        }
         var lines = jdbc.sql("""
                 SELECT l.id, l.line_no, l.kind, l.fund_code, l.org_unit_id, a.code, l.phasing, l.annual_amount, l.basis
                 FROM bud.proposal_line l JOIN acct.account a ON a.id = l.account_id WHERE l.proposal_id = :p ORDER BY l.line_no""").param("p", p.id)
@@ -302,7 +326,7 @@ class BudgetProposalService {
     }
 
     private Loaded ownDraft(UUID id) {
-        access.require(BudgetService.MANAGE);
+        access.requireAny(BudgetService.MANAGE);
         var p = load(id).orElseThrow(() -> new Errors.NotFound("Budget proposal"));
         if (p.preparedBy != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this budget proposal");
@@ -421,6 +445,7 @@ class BudgetProposalService {
                 continue;
             }
             annual = annual.setScale(2);
+            access.require(BudgetService.MANAGE, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of(k.orgUnitId(), k.fundCode())); // own offices (Inc 163)
             out.add(new Valid(l, kind, k.orgUnitId(), k.accountId(), phasing, annual, percents, phase(phasing, annual, months)));
         }
         if (!p.isEmpty()) {

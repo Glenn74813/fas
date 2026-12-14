@@ -387,4 +387,28 @@ class FixedAssetsIT extends SqlServerIntegrationTest {
             assertThat(jdbc.sql("SELECT COUNT(*) FROM cfg.config_key WHERE config_key = :k").param("k", k).query(Long.class).single()).isEqualTo(1);
         }
     }
+
+    /** SEC-XBRANCH-FA-01 (Inc 166, TOR 1.6): a branch property officer sees its own office's property only; another office's asset is not found. */
+    @Test
+    @org.junit.jupiter.api.Tag("TOR-1.6")
+    void aBranchSeesItsOwnPropertyOnly() {
+        var iar = delivered();
+        var laptops = registrable(iar, "Laptop");
+        var chairs = registrable(iar, "Office chair");
+        var mine = Actors.as(property, () -> register.registerFromIar(new RegisterService.IarRegistration(laptops.iarLineId(), ppeClass, officeA, null,
+                null, units("SN-A1", "SN-A2"))));
+        var theirs = Actors.as(property, () -> register.registerFromIar(new RegisterService.IarRegistration(chairs.iarLineId(), semiClass, officeB, null,
+                null, units("SN-B1", "SN-B2", "SN-B3"))));
+        var fx = new IdentityFixtures(ctx);
+        var branch = fx.user("Office A Property Officer");
+        fx.activeGrant(branch, "PROPERTY_OFFICER", ctx.getBean(ph.gov.pcso.fas.identity.OrgScopeResolver.class).idOf(officeA).orElseThrow(), true);
+        assertThat(Actors.as(branch, () -> register.get(mine.get(0).id())).id()).isEqualTo(mine.get(0).id());
+        assertThatThrownBy(() -> Actors.as(branch, () -> register.get(theirs.get(0).id()))).isInstanceOf(Errors.NotFound.class);
+        var reports = ctx.getBean(FaReports.class);
+        var listed = Actors.as(branch, () -> reports.masterList(null, null, null, null, sfx)).rows().stream().map(RegisterService.AssetView::id).toList();
+        assertThat(listed).containsAll(mine.stream().map(RegisterService.AssetView::id).toList())
+                .doesNotContainAnyElementsOf(theirs.stream().map(RegisterService.AssetView::id).toList());
+        assertThat(Actors.as(property, () -> reports.masterList(null, null, null, null, sfx)).rows().stream().map(RegisterService.AssetView::id).toList())
+                .containsAll(theirs.stream().map(RegisterService.AssetView::id).toList());
+    }
 }

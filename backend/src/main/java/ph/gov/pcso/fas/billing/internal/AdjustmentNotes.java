@@ -265,7 +265,7 @@ class AdjustmentNoteService {
     /** Requests a note on a finalized bill; it waits for approval. The amount includes the tax. */
     @Transactional
     public NoteView request(NoteInput in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var kind = parseKind(in.kind());
         if (in.reason() == null || in.reason().isBlank() || in.reason().length() > 1000) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the bill is adjusted (up to 1,000 characters)");
@@ -274,6 +274,7 @@ class AdjustmentNoteService {
             throw new Errors.RuleViolation("AMOUNT_INVALID", "Give the amount of the note, more than zero, in pesos and centavos");
         }
         var b = bills.lockByPublicId(in.billId()).orElseThrow(() -> new Errors.NotFound("Bill"));
+        access.requireRecord(Bill.CREATE, b.getOrgUnitId(), b.getFundCode(), "Bill");
         if (b.getBillNo() == null || b.getStatus() == BillingStatement.Status.CANCELLED || b.getStatus() == BillingStatement.Status.CANCEL_PENDING) {
             throw new Errors.RuleViolation("BILL_NOT_ADJUSTABLE", "Only a finalized bill that is not cancelled can be adjusted");
         }
@@ -393,14 +394,19 @@ class AdjustmentNoteService {
 
     @Transactional(readOnly = true)
     public List<NoteView> list() {
-        access.require(Bill.READ);
-        return notes.findAllByOrderByIdDesc().stream().map(this::view).toList();
+        var visible = access.requireAny(Bill.READ);
+        // a note is placed by its bill (Inc 165)
+        return notes.findAllByOrderByIdDesc().stream().filter(n -> visible.everything() || bills.findById(n.getBillId())
+                .map(b -> visible.allows(b.getOrgUnitId(), b.getFundCode())).orElse(false)).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public NoteView get(UUID id) {
-        access.require(Bill.READ);
-        return view(notes.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Credit or debit note")));
+        access.requireAny(Bill.READ);
+        var n = notes.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Credit or debit note"));
+        var b = bills.findById(n.getBillId()).orElseThrow();
+        access.requireRecord(Bill.READ, b.getOrgUnitId(), b.getFundCode(), "Credit or debit note");
+        return view(n);
     }
 
     NoteView view(AdjustmentNote n) {

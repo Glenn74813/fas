@@ -88,7 +88,8 @@ class CashRecords implements BankMovements {
      */
     @Transactional(readOnly = true)
     public ReceiptsRecord receiptsRecord(LocalDate from, LocalDate to, String fundCode, UUID cashierId, ReportingDimensions.By dimension) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var office = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "r.org_unit_id", "r.fund_code", "crr");
         range(from, to);
         var by = dimensions.filter(dimension, to);
         var fund = upper(fundCode);
@@ -102,9 +103,9 @@ class CashRecords implements BankMovements {
                 FROM cash.receipt r LEFT JOIN cash.deposit d ON d.id = r.deposit_id
                 WHERE r.receipt_date <= :to AND (r.receipt_date >= :from OR d.deposit_date IS NULL OR d.deposit_date >= :from)
                   AND (:fund IS NULL OR r.fund_code = :fund) AND (:allUnits = 1 OR r.org_unit_id IN (:units))
-                  AND (:cashier IS NULL OR r.cashier_id = :cashier)
+                  AND (:cashier IS NULL OR r.cashier_id = :cashier) AND\s""" + office.sql() + """
                 ORDER BY r.receipt_date, r.receipt_no""")
-                .param("from", from).param("to", to).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                .params(office.params()).param("from", from).param("to", to).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
                 .param("allUnits", by.sqlAll()).param("units", by.sqlUnits()).param("cashier", new SqlParameterValue(Types.BIGINT, cashier))
                 .query((rs, n) -> new Rcpt(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getObject(4, LocalDate.class), rs.getString(5),
                         rs.getBigDecimal(6), rs.getString(7), rs.getLong(8), rs.getString(9), rs.getString(10), rs.getString(11), rs.getString(12),
@@ -203,17 +204,18 @@ class CashRecords implements BankMovements {
      */
     @Transactional(readOnly = true)
     public PettyCashRecord pettyCashRecord(String pettyCashFundCode, LocalDate from, LocalDate to) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
         range(from, to);
         if (pettyCashFundCode == null || pettyCashFundCode.isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the petty cash fund");
         }
         var f = jdbc.sql("""
-                SELECT f.id, f.code, f.name, f.fund_code, f.custodian_id, f.imprest_amount, COALESCE(f.approved_at, f.created_at), f.status
+                SELECT f.id, f.code, f.name, f.fund_code, f.custodian_id, f.imprest_amount, COALESCE(f.approved_at, f.created_at), f.status, f.org_unit_id
                 FROM cash.petty_cash_fund f WHERE f.code = :c""").param("c", pettyCashFundCode.trim())
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getBigDecimal(6),
-                        rs.getObject(7, LocalDateTime.class), rs.getString(8)}).optional()
+                        rs.getObject(7, LocalDateTime.class), rs.getString(8), rs.getLong(9)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Petty cash fund " + pettyCashFundCode));
+        access.requireRecord(CollectionService.REPORT, (Long) f[8], (String) f[3], "Petty cash fund " + pettyCashFundCode);
         var events = new ArrayList<PettyRow>();
         var pcvs = jdbc.sql("""
                 SELECT v.public_id, v.pcv_date, v.pcv_no, v.payee, v.purpose, v.account_code, v.amount, v.status, v.replenishment_dv, dv.dv_no, dv.paid_at,
@@ -311,6 +313,7 @@ class CashRecords implements BankMovements {
      */
     @Transactional(readOnly = true)
     public CashBook cashBook(String cashAccount, String fundCode, LocalDate from, LocalDate to) {
+        // head office only (Inc 164): cash payments and the ledger balance of a cash account have no office
         access.require(CollectionService.REPORT);
         range(from, to);
         if (cashAccount == null || cashAccount.isBlank() || fundCode == null || fundCode.isBlank()) {
@@ -349,12 +352,14 @@ class CashRecords implements BankMovements {
     /** The books a Cash Disbursements Record can be run for: every petty cash fund, and every cash account vouchers were paid from. */
     @Transactional(readOnly = true)
     public List<Book> books() {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var office = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "org_unit_id", "fund_code", "cbk");
+        // the cash on hand books have no office: head office only (Inc 164)
         return jdbc.sql("""
-                SELECT 'PETTY_CASH', code, fund_code, name FROM cash.petty_cash_fund WHERE status IN ('ACTIVE', 'CLOSED')
+                SELECT 'PETTY_CASH', code, fund_code, name FROM cash.petty_cash_fund WHERE status IN ('ACTIVE', 'CLOSED') AND\s""" + office.sql() + """
                 UNION
-                SELECT DISTINCT 'CASH_ON_HAND', cash_account, fund_code, N'Cash on hand ' + cash_account FROM cash.cash_payment
-                ORDER BY 1 DESC, 2, 3""").query((rs, n) -> new Book(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))).list();
+                SELECT DISTINCT 'CASH_ON_HAND', cash_account, fund_code, N'Cash on hand ' + cash_account FROM cash.cash_payment WHERE :cbkAll = 1
+                ORDER BY 1 DESC, 2, 3""").params(office.params()).param("cbkAll", visible.everything() ? 1 : 0).query((rs, n) -> new Book(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))).list();
     }
 
     // --- bank movements for check management ----------------------------------------------------------------------

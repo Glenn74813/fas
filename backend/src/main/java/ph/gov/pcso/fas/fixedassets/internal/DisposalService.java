@@ -21,6 +21,7 @@ import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.systemconfiguration.NumberingApi;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
@@ -92,7 +93,7 @@ class DisposalService {
 
     @Transactional
     public DisposalView create(DisposalInput in) {
-        access.require(Fa.DISPOSE_CREATE);
+        access.requireAny(Fa.DISPOSE_CREATE);
         var date = in.date() == null ? clock.today() : in.date();
         var modes = settings.modes(date);
         var mode = modes.modes().stream().filter(m -> m.code().equals(in.mode() == null ? "" : in.mode().trim().toUpperCase(Locale.ROOT))).findFirst()
@@ -108,6 +109,7 @@ class DisposalService {
         var lines = new ArrayList<DisposalLine>();
         for (var l : input) {
             var a = assets.findByPublicId(l.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+            access.requireRecord(Fa.DISPOSE_CREATE, a.getOrgUnitId(), a.getFundCode(), "Asset");
             if (a.isHeldForSale()) {
                 throw new Errors.Conflict("HELD_FOR_SALE", a.getPropertyNo() + " is held for sale; record its sale under PFRS year-end, Property measurement");
             }
@@ -225,14 +227,14 @@ class DisposalService {
 
     @Transactional(readOnly = true)
     public List<DisposalView> list(String status) {
-        access.require(Fa.READ);
+        var scope = access.requireAny(Fa.READ);
         var s = status == null || status.isBlank() ? null : Disposal.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return disposals.search(s).stream().map(this::view).toList();
+        return disposals.search(s).stream().filter(d -> visible(scope, d)).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public List<FaSettings.Mode> modes() {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ); // approved setting: shared (Inc 166)
         return settings.modes(clock.today()).modes();
     }
 
@@ -254,9 +256,20 @@ class DisposalService {
                 lines.stream().map(LineView::proceeds).reduce(BigDecimal.ZERO, BigDecimal::add), lines);
     }
 
+    /** A disposal has a fund but no office: it is within the scope when all its items are (Inc 166). */
+    private boolean visible(DataScope scope, Disposal d) {
+        return scope.everything() || d.getLines().stream().allMatch(l -> {
+            var a = assets.findById(l.getAssetId()).orElseThrow();
+            return scope.allows(a.getOrgUnitId(), a.getFundCode());
+        });
+    }
+
     private Disposal own(UUID id) {
-        access.require(Fa.DISPOSE_CREATE);
+        var scope = access.requireAny(Fa.DISPOSE_CREATE);
         var d = disposals.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Disposal"));
+        if (!visible(scope, d)) {
+            throw access.outOfScope(Fa.DISPOSE_CREATE, "Disposal");
+        }
         if (d.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this disposal");
         }

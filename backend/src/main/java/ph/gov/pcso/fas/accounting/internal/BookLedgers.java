@@ -46,7 +46,10 @@ class BookLedgers {
     private final UserDirectory users;
     private final List<SubledgerParties> parties;
 
-    BookLedgers(JdbcClient jdbc, AccessGuard access, ReportingDimensions dimensions, UserDirectory users, List<SubledgerParties> parties) {
+    private final JournalScope scope;
+
+    BookLedgers(JdbcClient jdbc, AccessGuard access, ReportingDimensions dimensions, UserDirectory users, List<SubledgerParties> parties, JournalScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.access = access;
         this.dimensions = dimensions;
@@ -69,7 +72,7 @@ class BookLedgers {
      */
     @Transactional(readOnly = true)
     public List<String> ledgerAccounts(LocalDate from, LocalDate to, String fundCode, ReportingDimensions.Filter offices) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var params = new HashMap<String, Object>();
         params.put("from", from);
@@ -78,16 +81,16 @@ class BookLedgers {
         params.put("fund", new SqlParameterValue(Types.NVARCHAR, upper(fundCode)));
         params.put("allUnits", offices.sqlAll());
         params.put("units", offices.sqlUnits());
-        return jdbc.sql("""
+        return jdbc.sql(scope.apply("""
                 SELECT a.code FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
                 WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :to
-                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                   AND (j.posting_date >= :from OR a.account_type IN ('ASSET', 'LIABILITY', 'EQUITY') OR j.posting_date >= :fyStart)
                 GROUP BY a.code
                 HAVING SUM(CASE WHEN j.posting_date >= :from THEN 1 ELSE 0 END) > 0
                     OR SUM(CASE WHEN j.posting_date < :from THEN l.debit - l.credit ELSE 0 END) <> 0
                 ORDER BY a.code
-                """).params(params).query(String.class).list();
+                """, visible, params)).params(params).query(String.class).list();
     }
 
     // --- Cash Receipts, Cash Disbursements and Check Disbursements Journals ---
@@ -156,7 +159,7 @@ class BookLedgers {
      */
     @Transactional(readOnly = true)
     public SpecialJournal specialJournal(CashJournals.Book book, LocalDate from, LocalDate to, String fundCode, ReportingDimensions.Filter offices) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var fund = upper(fundCode);
         var picked = new ArrayList<RawJournal>();
@@ -164,7 +167,7 @@ class BookLedgers {
         var truncated = false;
         outer:
         for (int offset = 0;; offset += PAGE) {
-            var page = cashJournals(from, to, fund, offices, offset);
+            var page = cashJournals(from, to, fund, offices, offset, visible);
             for (var j : page) {
                 var all = j.lines().stream().map(l -> new CashJournals.Line(l.code(), l.debit(), l.credit())).toList();
                 if (CashJournals.classify(j.type(), j.module(), j.links().stream().map(x -> x[0]).toList(), all) != book) {
@@ -240,11 +243,11 @@ class BookLedgers {
     /** The journals of the period the cash journals hold (for the General Journal of the other entries, GAM). */
     @Transactional(readOnly = true)
     public Set<UUID> cashJournalIds(LocalDate from, LocalDate to, String fundCode) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var out = new HashSet<UUID>();
         for (int offset = 0;; offset += PAGE) {
-            var page = cashJournals(from, to, upper(fundCode), ReportingDimensions.Filter.ALL, offset);
+            var page = cashJournals(from, to, upper(fundCode), ReportingDimensions.Filter.ALL, offset, visible);
             for (var j : page) {
                 var all = j.lines().stream().map(l -> new CashJournals.Line(l.code(), l.debit(), l.credit())).toList();
                 if (CashJournals.classify(j.type(), j.module(), j.links().stream().map(x -> x[0]).toList(), all) != CashJournals.Book.GENERAL) {
@@ -321,7 +324,8 @@ class BookLedgers {
     }
 
     /** A page of posted journals of the period with a cash line (of the fund and offices asked for), with all their lines. */
-    private List<RawJournal> cashJournals(LocalDate from, LocalDate to, String fund, ReportingDimensions.Filter offices, int offset) {
+    private List<RawJournal> cashJournals(LocalDate from, LocalDate to, String fund, ReportingDimensions.Filter offices, int offset,
+            ph.gov.pcso.fas.shared.security.DataScope visible) {
         var params = new HashMap<String, Object>();
         params.put("from", from);
         params.put("to", to);
@@ -330,17 +334,17 @@ class BookLedgers {
         params.put("units", offices.sqlUnits());
         params.put("offset", offset);
         params.put("limit", PAGE);
-        var heads = jdbc.sql("""
+        var heads = jdbc.sql(scope.apply("""
                 SELECT j.id, j.public_id, j.journal_no, j.posting_date, j.journal_type, j.source_module, j.source_ref, j.description,
                        COALESCE(j.source_prepared_by, j.prepared_by)
                 FROM acct.journal j
                 WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date BETWEEN :from AND :to
                   AND EXISTS (SELECT 1 FROM acct.journal_line x JOIN acct.account xa ON xa.id = x.account_id
                               WHERE x.journal_id = j.id AND %s
-                                AND (:fund IS NULL OR x.fund_code = :fund) AND (:allUnits = 1 OR x.org_unit_id IN (:units)))
+                                AND (:fund IS NULL OR x.fund_code = :fund) AND (:allUnits = 1 OR x.org_unit_id IN (:units)) /*scope:lines:x*/)
                 ORDER BY j.posting_date, j.journal_no, j.id
                 OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-                """.formatted(CashJournals.cashCondition("xa"))).params(params).query((rs, n) -> new Object[] {rs.getLong(1),
+                """.formatted(CashJournals.cashCondition("xa")), visible, params)).params(params).query((rs, n) -> new Object[] {rs.getLong(1),
                         UUID.fromString(rs.getString(2)), rs.getString(3), rs.getObject(4, LocalDate.class), rs.getString(5), rs.getString(6),
                         rs.getString(7), rs.getString(8), rs.getObject(9) == null ? null : rs.getLong(9)}).list();
         if (heads.isEmpty()) {
@@ -407,7 +411,7 @@ class BookLedgers {
     @Transactional(readOnly = true)
     public SubsidiaryBook subsidiaryLedger(String subledgerType, String accountCode, String subledgerRef, LocalDate from, LocalDate to, String fundCode,
             ReportingDimensions.Filter offices) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var type = blank(subledgerType) ? null : subledgerType.trim().toUpperCase(Locale.ROOT);
         var account = blank(accountCode) ? null : ChartService.normalizeCode(accountCode);
@@ -435,8 +439,9 @@ class BookLedgers {
         var where = """
                 j.status IN ('POSTED', 'REVERSED') AND (:acct IS NULL OR a.code = :acct) AND (:type IS NULL OR l.subledger_type = :type)
                   AND (:acct IS NOT NULL OR l.subledger_type IS NOT NULL) AND (:ref IS NULL OR l.subledger_ref = :ref)
-                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                   AND (a.account_type IN ('ASSET', 'LIABILITY', 'EQUITY') OR j.posting_date >= :fyStart)""";
+        where = scope.apply(where, visible, params);
         // each ledger's balance brought forward and whether it moved in the period
         var heads = new LinkedHashMap<String, Object[]>();
         jdbc.sql("""
@@ -505,13 +510,13 @@ class BookLedgers {
         // the control account as the general ledger has it, whatever party its lines name
         BigDecimal control = null;
         if (account != null && blank(subledgerRef)) {
-            control = jdbc.sql("""
+            control = jdbc.sql(scope.apply("""
                     SELECT COALESCE(SUM(l.debit - l.credit), 0)
                     FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
                     WHERE j.status IN ('POSTED', 'REVERSED') AND a.code = :acct AND j.posting_date <= :to
-                      AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                      AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                       AND (a.account_type IN ('ASSET', 'LIABILITY', 'EQUITY') OR j.posting_date >= :fyStart)
-                    """).params(params).query(BigDecimal.class).single();
+                    """, visible, params)).params(params).query(BigDecimal.class).single();
         }
         return new SubsidiaryBook(type, account, accountTitle, from, to, fund, offices.label(), out, opening, td, tc, closing, control, truncated);
     }

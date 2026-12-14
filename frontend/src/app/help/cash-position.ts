@@ -67,7 +67,7 @@ export const CASH_POSITION_HELP: Record<string, PageHelp> = {
           'Say how open documents settle: the share of open receipts collected and how many days late receipts and payments come.',
           'Add the assumptions: fund, receipt or payment, what it is, its yearly amount, its yearly change in percent, and the first and last year. Click **Save as draft**, then **Submit**.',
           'To make it the forecast’s default, tick **Default scenario of the forecast once approved** and give the date; tick **Placeholder assumptions** while PCSO has not confirmed them.',
-          'Another person with approval rights opens the list and clicks **Approve** (or **Reject** with a reason). Only approved scenarios can be chosen for the forecast; an approved scenario is not changed, only retired. The approved default with the latest date not after today is the one in force, so PCSO’s own default replaces the placeholder from its date.',
+          'Another person with approval rights opens the list and clicks **Approve** (or **Disapprove** with a reason). Only approved scenarios can be chosen for the forecast; an approved scenario is not changed, only retired. The approved default with the latest date not after today is the one in force, so PCSO’s own default replaces the placeholder from its date.',
         ],
       },
     ],

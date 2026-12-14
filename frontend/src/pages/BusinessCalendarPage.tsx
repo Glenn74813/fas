@@ -50,7 +50,7 @@ export const HOLIDAY_KINDS: Record<Holiday['kind'], string> = {
 export const CALENDAR_STATUS: Record<Holiday['status'], string> = {
   PENDING_APPROVAL: 'Waiting for approval',
   APPROVED: 'In the calendar',
-  REJECTED: 'Rejected',
+  REJECTED: 'Disapproved',
   REMOVAL_PENDING: 'Removal waiting for approval',
   REMOVED: 'Removed',
 }
@@ -121,7 +121,7 @@ function HolidaysTab() {
                 {pending(h) && can('wf:calendar:approve') && !h.mine && (
                   <>
                     <Button size="small" onClick={() => setActing({ h, action: 'approve' })}>Approve</Button>
-                    <Button size="small" color="error" onClick={() => setActing({ h, action: 'reject' })}>Reject</Button>
+                    <Button size="small" color="error" onClick={() => setActing({ h, action: 'reject' })}>Disapprove</Button>
                   </>
                 )}
                 {h.status === 'APPROVED' && can('wf:calendar:manage') && (
@@ -135,9 +135,9 @@ function HolidaysTab() {
       </Table>
       {adding && <HolidayDialog onClose={() => setAdding(false)} />}
       {acting && (
-        <ReasonDialog open title={`${acting.action === 'approve' ? 'Approve' : acting.action === 'reject' ? 'Reject' : 'Remove'} ${acting.h.name} (${formatDate(acting.h.date)})`}
+        <ReasonDialog open title={`${acting.action === 'approve' ? 'Approve' : acting.action === 'reject' ? 'Disapprove' : 'Remove'} ${acting.h.name} (${formatDate(acting.h.date)})`}
           description={acting.action === 'remove' ? 'The removal takes effect after a second person approves it.' : undefined}
-          confirmLabel={acting.action === 'approve' ? 'Approve' : acting.action === 'reject' ? 'Reject' : 'Request removal'}
+          confirmLabel={acting.action === 'approve' ? 'Approve' : acting.action === 'reject' ? 'Disapprove' : 'Request removal'}
           danger={acting.action !== 'approve'} reasonRequired={acting.action !== 'approve'} busy={act.isPending} error={act.error}
           onClose={() => { act.reset(); setActing(null) }}
           onConfirm={(reason) => act.mutate({ id: acting.h.id, action: acting.action, reason }, { onSuccess: () => setActing(null) })} />
@@ -197,7 +197,7 @@ function OfficeHoursTab() {
               <TableCell>{hhmm(o.dayStart)} to {hhmm(o.dayEnd)}</TableCell>
               <TableCell>{o.breakStart ? `${hhmm(o.breakStart)} to ${hhmm(o.breakEnd)}` : 'None'}</TableCell>
               <TableCell>{dayList(o.workDays)}</TableCell>
-              <TableCell><Chip size="small" label={o.inForce ? 'In force' : o.status === 'PENDING_APPROVAL' ? 'Waiting for approval' : o.status === 'APPROVED' ? 'Approved' : 'Rejected'}
+              <TableCell><Chip size="small" label={o.inForce ? 'In force' : o.status === 'PENDING_APPROVAL' ? 'Waiting for approval' : o.status === 'APPROVED' ? 'Approved' : 'Disapproved'}
                 color={o.inForce ? 'success' : o.status === 'PENDING_APPROVAL' ? 'warning' : 'default'} /></TableCell>
               <TableCell>{o.proposedBy ?? 'Set up with the system'}</TableCell>
               <TableCell>{o.decidedBy ?? ''}</TableCell>
@@ -205,7 +205,7 @@ function OfficeHoursTab() {
                 {o.status === 'PENDING_APPROVAL' && can('wf:calendar:approve') && !o.mine && (
                   <>
                     <Button size="small" onClick={() => setActing({ o, approve: true })}>Approve</Button>
-                    <Button size="small" color="error" onClick={() => setActing({ o, approve: false })}>Reject</Button>
+                    <Button size="small" color="error" onClick={() => setActing({ o, approve: false })}>Disapprove</Button>
                   </>
                 )}
               </TableCell>
@@ -215,8 +215,8 @@ function OfficeHoursTab() {
       </Table>
       {adding && <OfficeHoursDialog onClose={() => setAdding(false)} />}
       {acting && (
-        <ReasonDialog open title={`${acting.approve ? 'Approve' : 'Reject'} office hours from ${formatDate(acting.o.effectiveFrom)}`}
-          confirmLabel={acting.approve ? 'Approve' : 'Reject'} danger={!acting.approve} reasonRequired={!acting.approve} busy={act.isPending} error={act.error}
+        <ReasonDialog open title={`${acting.approve ? 'Approve' : 'Disapprove'} office hours from ${formatDate(acting.o.effectiveFrom)}`}
+          confirmLabel={acting.approve ? 'Approve' : 'Disapprove'} danger={!acting.approve} reasonRequired={!acting.approve} busy={act.isPending} error={act.error}
           onClose={() => { act.reset(); setActing(null) }}
           onConfirm={(reason) => act.mutate({ id: acting.o.id, approve: acting.approve, reason }, { onSuccess: () => setActing(null) })} />
       )}

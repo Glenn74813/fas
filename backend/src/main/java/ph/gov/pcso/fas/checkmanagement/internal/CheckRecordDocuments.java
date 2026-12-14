@@ -123,13 +123,14 @@ class CheckRecordDocuments extends ReportDocuments {
 
     /** The check with its signatories (TOR 10.1.6): countersignature and principal signature, and the third above the band. */
     private Map<String, Object> check(Request r) {
-        access.require(CheckService.READ);
+        access.requireAny(CheckService.READ);
         if (r.ref() != null && r.ref().startsWith(CheckPrinting.ALIGNMENT)) { // increment 93: alignment test on the check stock (TOR 15.19)
             return printing.alignmentSample(r.ref());
         }
         var c = checks.findByPublicId(r.id("Check")).orElseThrow(() -> new Errors.NotFound("Check"));
-        printing.beforePrint(c); // increment 93: manual checks are not printed; a reprint needs approval (TOR 15.19)
         var bank = banks.findById(c.getBankAccountId()).orElseThrow();
+        access.requireRecord(CheckService.READ, bank.orgUnitId(), bank.fundCode(), "Check"); // Inc 164
+        printing.beforePrint(c); // increment 93: manual checks are not printed; a reprint needs approval (TOR 15.19)
         var dv = jdbc.sql("SELECT dv_no, particulars FROM ap.disbursement_voucher WHERE id = :id").param("id", c.getDvId())
                 .query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).single();
         var m = new HashMap<String, Object>();

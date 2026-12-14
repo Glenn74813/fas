@@ -112,18 +112,22 @@ class AccountStatements {
     }
 
     private record BillRow(long id, String billNo, long customerId, LocalDate billDate, LocalDate dueDate, String particulars, BigDecimal total,
-            String status, long orgUnitId, LocalDate cancelledOn, String cancelReason, String debitNoteNo, String debitNoteOn) {
+            String status, long orgUnitId, LocalDate cancelledOn, String cancelReason, String debitNoteNo, String debitNoteOn, String fundCode) {
     }
 
     @Transactional(readOnly = true)
     public List<Statement> statements(Query q) {
-        access.require(Bill.READ);
-        return compute(q);
+        // only the bills of the reader's offices and funds are stated (Inc 165)
+        return compute(q, access.requireAny(Bill.READ));
     }
 
     /** The statements without the reader's permission check: for the monthly e-mail run, which acts for no one. */
     @Transactional(readOnly = true)
     List<Statement> compute(Query q) {
+        return compute(q, ph.gov.pcso.fas.shared.security.DataScope.all());
+    }
+
+    private List<Statement> compute(Query q, ph.gov.pcso.fas.shared.security.DataScope visible) {
         var to = q.asOf() == null ? clock.today() : q.asOf();
         var from = q.from() == null ? to.withDayOfMonth(1) : q.from();
         if (from.isAfter(to)) {
@@ -187,6 +191,7 @@ class AccountStatements {
             var officeId = office;
             var bills = bills(members.stream().map(Customer::getId).toList(), to).stream()
                     .filter(b -> officeId == null || b.orgUnitId() == officeId)
+                    .filter(b -> visible.allows(b.orgUnitId(), b.fundCode()))
                     .filter(b -> dept == null || wholeAccount.contains(b.customerId()) || (raisedToo && within.test(b.orgUnitId()))).toList();
             if (dept != null && bills.isEmpty() && wholeAccount.isEmpty()) {
                 continue;
@@ -219,7 +224,7 @@ class AccountStatements {
         return jdbc.sql("""
                 SELECT b.id, b.bill_no, b.customer_id, b.bill_date, b.due_date, b.particulars, b.total, b.status, b.org_unit_id,
                        CASE WHEN b.status = 'CANCELLED' THEN COALESCE(j.posting_date, b.bill_date) END, b.cancel_reason,
-                       dn.note_no, ob.bill_no
+                       dn.note_no, ob.bill_no, b.fund_code
                 FROM bill.billing_statement b
                 LEFT JOIN acct.journal j ON j.public_id = b.cancel_journal_id
                 LEFT JOIN bill.adjustment_note dn ON dn.debit_bill_id = b.id
@@ -228,7 +233,7 @@ class AccountStatements {
                 ORDER BY b.bill_date, b.bill_no""").param("ids", customerIds).param("to", to)
                 .query((rs, n) -> new BillRow(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class),
                         rs.getString(6), rs.getBigDecimal(7).setScale(2), rs.getString(8), rs.getLong(9), rs.getObject(10, LocalDate.class), rs.getString(11),
-                        rs.getString(12), rs.getString(13)))
+                        rs.getString(12), rs.getString(13), rs.getString(14)))
                 .list();
     }
 

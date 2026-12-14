@@ -22,7 +22,7 @@ interface Reallocation {
 const STATUS: Record<string, { label: string; color: 'warning' | 'success' | 'error' }> = {
   PENDING: { label: 'Waiting for approval', color: 'warning' },
   POSTED: { label: 'Posted', color: 'success' },
-  REJECTED: { label: 'Rejected', color: 'error' },
+  REJECTED: { label: 'Disapproved', color: 'error' },
 }
 
 /** Fund and category names as the ratios write them, made readable: PRINTING_COST → Printing cost. */

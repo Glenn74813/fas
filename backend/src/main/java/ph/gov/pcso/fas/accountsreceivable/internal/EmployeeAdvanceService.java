@@ -120,20 +120,20 @@ class EmployeeAdvanceService {
     /** The FAS sign-in with exactly this name, for linking an employee to it; no browsing of the user list. */
     @Transactional(readOnly = true)
     public SignIn signIn(String upn) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         return users.findByUpn(upn).filter(UserDirectory.UserRef::active).map(u -> new SignIn(u.publicId(), u.displayName()))
                 .orElseThrow(() -> new Errors.NotFound("Active FAS sign-in " + (upn == null ? "" : upn.trim())));
     }
 
     @Transactional(readOnly = true)
     public List<EmployeeView> employees() {
-        access.require(AgentService.READ);
-        return employees.findAllByOrderByEmployeeNoAsc().stream().map(this::view).toList();
+        var visible = access.requireAny(AgentService.READ);
+        return employees.findAllByOrderByEmployeeNoAsc().stream().filter(e -> visible.allowsUnit(e.getOrgUnitId())).map(this::view).toList();
     }
 
     @Transactional
     public EmployeeView saveEmployee(UUID id, EmployeeInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         Employee e;
         Map<String, Object> before = null;
         if (id == null) {
@@ -147,6 +147,7 @@ class EmployeeAdvanceService {
             e = new Employee(no, clock.now());
         } else {
             e = employees.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Employee"));
+            ArScopes.requireUnit(access, MANAGE, e.getOrgUnitId(), "Employee");
             before = snapshot(e);
         }
         if (in.name() == null || in.name().isBlank()) {
@@ -155,6 +156,9 @@ class EmployeeAdvanceService {
         var unit = in.orgUnitId() == null ? Optional.<OrgDirectory.UnitRef>empty() : org.unitOn(in.orgUnitId(), clock.today());
         if (unit.isEmpty()) {
             throw new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the employee's office");
+        }
+        if (e.getId() == null || e.getOrgUnitId() != unit.get().id()) {
+            ArScopes.requireAtUnit(access, MANAGE, unit.get().id());
         }
         Long payee = null;
         if (in.payeeSupplierId() != null) {
@@ -196,8 +200,9 @@ class EmployeeAdvanceService {
     /** Numbers the advance and submits its voucher to the employee; the advance is outstanding once the voucher is paid. */
     @Transactional
     public AdvanceView requestAdvance(AdvanceInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var emp = employees.findByPublicId(in.employeeId()).orElseThrow(() -> new Errors.NotFound("Employee"));
+        ArScopes.requireUnit(access, MANAGE, emp.getOrgUnitId(), "Employee");
         if (!emp.active()) {
             throw new Errors.RuleViolation("EMPLOYEE_INACTIVE", "Employee " + emp.getEmployeeNo() + " is inactive");
         }
@@ -228,6 +233,7 @@ class EmployeeAdvanceService {
         }
         var unit = (in.orgUnitId() == null ? Optional.<OrgDirectory.UnitRef>empty() : org.unitOn(in.orgUnitId(), today)).or(() -> org.unit(emp.getOrgUnitId()))
                 .orElseThrow();
+        access.require(MANAGE, AccessGuard.Scope.of(unit.id(), fund));
         // TOR 1.11, 1.12: the user-defined rules for cash advances
         validation.enforce(ArValidationTargets.ADVANCE, today, ph.gov.pcso.fas.systemconfiguration.DataValidation.Subject.of(ph.gov.pcso.fas.systemconfiguration.DataValidation.values("employeeNo", emp.getEmployeeNo(), "employeeName",
                 emp.getName(), "fund", fund, "officeCode", unit.code(), "purpose", in.purpose().trim(), "amount", in.amount(), "caDate", today,
@@ -264,9 +270,10 @@ class EmployeeAdvanceService {
 
     @Transactional(readOnly = true)
     public List<AdvanceView> advances() {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var today = clock.today();
-        return advances.findAllByOrderByCreatedAtDesc().stream().map(ca -> view(ca, today)).toList();
+        return advances.findAllByOrderByCreatedAtDesc().stream().filter(ca -> visible.allows(ca.getOrgUnitId(), ca.getFundCode()))
+                .map(ca -> view(ca, today)).toList();
     }
 
     // --- liquidation ---
@@ -284,8 +291,9 @@ class EmployeeAdvanceService {
 
     @Transactional
     public LiquidationView submitLiquidation(UUID advanceId, LiquidationInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var found = advances.findByPublicId(advanceId).orElseThrow(() -> new Errors.NotFound("Cash advance"));
+        access.requireRecord(MANAGE, found.getOrgUnitId(), found.getFundCode(), "Cash advance");
         var ca = advances.lockById(found.getId()).orElseThrow();
         if (!"OUTSTANDING".equals(ca.getStatus())) {
             throw new Errors.RuleViolation("ADVANCE_NOT_OUTSTANDING", "Cash advance " + ca.getCaNo() + " is " + ca.getStatus().toLowerCase()
@@ -389,8 +397,9 @@ class EmployeeAdvanceService {
 
     @Transactional(readOnly = true)
     public List<LiquidationView> liquidations(UUID advanceId) {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         var ca = advances.findByPublicId(advanceId).orElseThrow(() -> new Errors.NotFound("Cash advance"));
+        access.requireRecord(AgentService.READ, ca.getOrgUnitId(), ca.getFundCode(), "Cash advance");
         return liquidations.findByCashAdvanceIdOrderBySubmittedAtAsc(ca.getId()).stream().map(l -> view(l, ca)).toList();
     }
 
@@ -406,10 +415,13 @@ class EmployeeAdvanceService {
     /** Outstanding (unliquidated) cash advances per employee, with days past the liquidation date. */
     @Transactional(readOnly = true)
     public Schedule schedule(LocalDate asOf) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var d = asOf == null ? clock.today() : asOf;
         var rows = new ArrayList<ScheduleRow>();
         for (var ca : advances.outstanding()) {
+            if (!visible.allows(ca.getOrgUnitId(), ca.getFundCode())) {
+                continue;
+            }
             var emp = employees.findById(ca.getEmployeeId()).orElseThrow();
             rows.add(new ScheduleRow(emp.getEmployeeNo(), emp.getName(), org.unit(emp.getOrgUnitId()).orElseThrow().code(), ca.getCaNo(), ca.getCaDate(),
                     ca.getLiquidationDue(), ca.getAmount(), ca.getLiquidatedAmount(), ca.getRefundedAmount(), ca.unliquidated(), overdueDays(ca, d)));
@@ -452,11 +464,12 @@ class EmployeeAdvanceService {
     /** The employee's receivable ledger: advances granted, expenses liquidated and cash refunded. */
     @Transactional(readOnly = true)
     public EmployeeLedger ledger(UUID employeeId) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var emp = employees.findByPublicId(employeeId).orElseThrow(() -> new Errors.NotFound("Employee"));
+        ArScopes.requireUnit(access, AgentService.READ, emp.getOrgUnitId(), "Employee");
         var raw = new ArrayList<LedgerEntry>();
         for (var ca : advances.findByEmployeeIdOrderByCaDateAsc(emp.getId())) {
-            if (ca.getGrantedOn() == null) {
+            if (ca.getGrantedOn() == null || !visible.allows(ca.getOrgUnitId(), ca.getFundCode())) {
                 continue;
             }
             raw.add(new LedgerEntry(ca.getGrantedOn(), "ADVANCE", ca.getCaNo(), ca.getPurpose(), ca.getAmount(), BigDecimal.ZERO, null));
@@ -482,11 +495,11 @@ class EmployeeAdvanceService {
         return new EmployeeLedger(emp.getEmployeeNo(), emp.getName(), out, bal);
     }
 
-    /** Employees with an advance past its liquidation date on {@code asOf}, for dunning and demand letters (TOR 25.4.2). */
-    List<LetterService.Debt> overdueDebts(LocalDate asOf) {
+    /** Employees with an advance past its liquidation date on {@code asOf}, within {@code scope}, for dunning and demand letters (TOR 25.4.2). */
+    List<LetterService.Debt> overdueDebts(LocalDate asOf, ph.gov.pcso.fas.shared.security.DataScope scope) {
         var byEmployee = new java.util.TreeMap<Long, List<CashAdvance>>();
         for (var ca : advances.outstanding()) {
-            if (overdueDays(ca, asOf) > 0) {
+            if (overdueDays(ca, asOf) > 0 && scope.allows(ca.getOrgUnitId(), ca.getFundCode())) {
                 byEmployee.computeIfAbsent(ca.getEmployeeId(), k -> new ArrayList<>()).add(ca);
             }
         }

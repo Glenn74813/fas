@@ -55,10 +55,12 @@ class ManualChecks {
     private final UserDirectory users;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final CheckScope scope; // Inc 164
 
     ManualChecks(JdbcClient jdbc, CheckService checks, CheckControls controls, CheckAssignmentRules rules, DisbursementApi vouchers,
             BankAccountDirectory banks, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, UserDirectory users, BusinessClock clock,
-            AuditTrail audit) {
+            AuditTrail audit, CheckScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.checks = checks;
         this.controls = controls;
@@ -87,8 +89,9 @@ class ManualChecks {
 
     @Transactional
     public ManualView request(Request in) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var dv = vouchers.find(in.dvId() == null ? new UUID(0, 0) : in.dvId()).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(CheckService.PREPARE, dv.orgUnitId(), dv.fundCode(), "Voucher"); // the voucher's office too (Inc 164)
         if (!dv.payable()) {
             throw new Errors.Conflict("DV_NOT_PAYABLE", "Voucher " + dv.dvNo() + " is " + dv.status() + "; only an approved, unpaid voucher is paid");
         }
@@ -114,6 +117,7 @@ class ManualChecks {
                     .orElseThrow(() -> new Errors.RuleViolation("BANK_ACCOUNT_REQUIRED", "No assignment rule covers voucher " + dv.dvNo()
                             + ": choose the bank account"));
         }
+        scope.requireFor(CheckService.PREPARE, bank); // the account's office and fund (Inc 164)
         if (!bank.active()) {
             throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Bank account " + bank.code() + " is closed");
         }
@@ -183,10 +187,11 @@ class ManualChecks {
      */
     @Transactional
     public ManualView draw(UUID requestId, String duplicateReason) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var r = jdbc.sql("SELECT id, status, dv_id, bank_account_id, check_date, request_no FROM chk.manual_check_request WITH (UPDLOCK) WHERE public_id = :id")
                 .param("id", requestId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getLong(4),
                         rs.getObject(5, LocalDate.class), rs.getString(6)}).optional().orElseThrow(() -> new Errors.NotFound("Manual check request"));
+        scope.requireRecord(CheckService.PREPARE, (long) r[3], "Manual check request");
         if (!"APPROVED".equals(r[1])) {
             throw new Errors.Conflict("NOT_APPROVED", "Manual check request " + r[5] + " is " + words((String) r[1]).toLowerCase(Locale.ROOT)
                     + "; only an approved request is drawn");
@@ -211,11 +216,12 @@ class ManualChecks {
     /** The requester withdraws an open request (its approval is withdrawn and the earmark lifted). */
     @Transactional
     public ManualView withdraw(UUID requestId, String reason) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var why = CheckAssignmentRules.required(reason, "Give the reason", 1000);
-        var r = jdbc.sql("SELECT id, status, requested_by, request_no FROM chk.manual_check_request WITH (UPDLOCK) WHERE public_id = :id").param("id", requestId)
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4)}).optional()
-                .orElseThrow(() -> new Errors.NotFound("Manual check request"));
+        var r = jdbc.sql("SELECT id, status, requested_by, request_no, bank_account_id FROM chk.manual_check_request WITH (UPDLOCK) WHERE public_id = :id")
+                .param("id", requestId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getLong(5)})
+                .optional().orElseThrow(() -> new Errors.NotFound("Manual check request"));
+        scope.requireRecord(CheckService.PREPARE, (long) r[4], "Manual check request");
         if (!"PENDING".equals(r[1]) && !"APPROVED".equals(r[1])) {
             throw new Errors.Conflict("NOT_OPEN", "Manual check request " + r[3] + " is no longer open");
         }
@@ -233,9 +239,11 @@ class ManualChecks {
 
     @Transactional(readOnly = true)
     public List<ManualView> list(String status) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "m.bank_account_id", "mc");
         var s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
-        return jdbc.sql("SELECT public_id FROM chk.manual_check_request WHERE (:s IS NULL OR status = :s) ORDER BY requested_at DESC, id DESC")
+        return jdbc.sql("SELECT m.public_id FROM chk.manual_check_request m WHERE (:s IS NULL OR m.status = :s) AND " + inScope.sql()
+                + " ORDER BY m.requested_at DESC, m.id DESC").params(inScope.params())
                 .param("s", s, Types.NVARCHAR).query(UUID.class).list().stream().map(this::view).toList();
     }
 
@@ -253,7 +261,7 @@ class ManualChecks {
 
     @Transactional(readOnly = true)
     public Levels levels() {
-        access.require(CheckService.READ);
+        access.requireAny(CheckService.READ); // the routing is entity-wide; any office's reader sees it (Inc 164)
         var v = jdbc.sql("""
                 SELECT TOP 1 v.id, v.version_no, v.effective_from, v.proposed_by FROM wf.workflow_version v
                 JOIN wf.workflow_definition d ON d.id = v.definition_id

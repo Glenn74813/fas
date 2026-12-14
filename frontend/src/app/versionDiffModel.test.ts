@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collapse, sideBySide, type DiffLine } from './versionDiff'
+import { collapse, sideBySide, type DiffLine } from './versionDiffModel'
 
 const same = (n: number, text: string): DiffLine => ({ change: 'SAME', leftNo: n, rightNo: n, text })
 

@@ -36,7 +36,10 @@ class VarianceReport {
     private final AccessGuard access;
     private final ph.gov.pcso.fas.organization.ReportingDimensions dimensions;
 
-    VarianceReport(JdbcClient jdbc, AccessGuard access, ph.gov.pcso.fas.organization.ReportingDimensions dimensions) {
+    private final JournalScope scope;
+
+    VarianceReport(JdbcClient jdbc, AccessGuard access, ph.gov.pcso.fas.organization.ReportingDimensions dimensions, JournalScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.access = access;
         this.dimensions = dimensions;
@@ -66,7 +69,7 @@ class VarianceReport {
 
     @Transactional(readOnly = true)
     public Report run(Query q) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         if (q.from() == null || q.to() == null || q.to().isBefore(q.from())) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
         }
@@ -115,7 +118,7 @@ class VarianceReport {
         }
         params.put("ct", q.to());
         params.put("pt", cmp[1]);
-        var raw = jdbc.sql("""
+        var raw = jdbc.sql(scope.apply("""
                 SELECT a.code, an.name, a.account_type,
                        SUM(CASE WHEN %s THEN l.debit - l.credit ELSE 0 END),
                        SUM(CASE WHEN %s THEN l.debit - l.credit ELSE 0 END)
@@ -125,11 +128,11 @@ class VarianceReport {
                 OUTER APPLY (SELECT TOP 1 av.name FROM acct.account_version av WHERE av.account_id = a.id ORDER BY av.valid_from DESC) an
                 WHERE j.status IN ('POSTED', 'REVERSED') AND %s
                   AND (:fund IS NULL OR l.fund_code = :fund) AND (:type IS NULL OR a.account_type = :type)
-                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                   AND NOT EXISTS (SELECT 1 FROM acct.posting_link pl WHERE pl.journal_id = j.id AND pl.source_type = 'YEAR_END')
                 GROUP BY a.code, an.name, a.account_type
                 ORDER BY a.code
-                """.formatted(current, compared, range)).params(params)
+                """.formatted(current, compared, range), visible, params)).params(params)
                 .query((rs, n) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getBigDecimal(5)}).list();
 
         var minAmount = q.minAmount() == null ? BigDecimal.ZERO : q.minAmount();

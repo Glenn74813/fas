@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Button,
@@ -25,7 +26,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from '../api/client'
-import type { BankAccount, CashRegister, FundTransfer, OrderOfPayment, Receipt, Ref, UnitNode } from '../api/types'
+import type { BankAccount, CashRegister, FundTransfer, OrderOfPayment, Receipt, Ref } from '../api/types'
 import { OnlineCopy } from './OnlineCopy'
 import { PrintButton } from '../app/PrintDocument'
 import { ErrorAlert, MaskedNumber, PageHeader, ReasonDialog, formatDate, formatDateTime, readableCode, today, useAction } from '../app/components'
@@ -138,9 +139,9 @@ function Orders() {
 
 function OrderDialog({ onClose }: { onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const natures = useQuery({ queryKey: ['cash-natures'], queryFn: () => api<string[]>('/api/v1/cash/natures') })
-  const [form, setForm] = useState({ fundCode: '', orgUnitId: '', payorName: '', payorAddress: '', payorTin: '', payorEmail: '', reference: '' })
+  const [form, setForm] = useState({ fundCode: '', orgUnitId: units.defaultId, payorName: '', payorAddress: '', payorTin: '', payorEmail: '', reference: '' })
   const [lines, setLines] = useState([{ nature: '', description: '', amount: '' }])
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
   const setLine = (i: number, patch: Partial<(typeof lines)[number]>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
@@ -536,8 +537,8 @@ interface BankAccountRequest { id: string; code: string; kind: 'OPEN' | 'CLOSE';
 
 function BankDialog({ onClose }: { onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
-  const [a, setA] = useState({ code: '', bankName: '', branch: '', accountName: '', accountNumber: '', accountType: 'CURRENT', fundCode: '', orgUnitId: '', glAccountCode: '', currency: 'PHP' })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
+  const [a, setA] = useState({ code: '', bankName: '', branch: '', accountName: '', accountNumber: '', accountType: 'CURRENT', fundCode: '', orgUnitId: units.defaultId, glAccountCode: '', currency: 'PHP' })
   const [reason, setReason] = useState('')
   const { can } = useSession()
   const currencies = useQuery({ queryKey: ['fx-currencies'], enabled: can('acct:fx:read'), queryFn: () => api<Currency[]>('/api/v1/accounting/fx/currencies') })

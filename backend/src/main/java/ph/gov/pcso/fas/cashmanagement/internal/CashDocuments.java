@@ -149,9 +149,10 @@ class CashDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> pcv(Request r) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
         var v = vouchers.findByPublicId(r.id("Petty cash voucher")).orElseThrow(() -> new Errors.NotFound("Petty cash voucher"));
         var f = funds.findById(v.getFundId()).orElseThrow();
+        access.requireRecord(CollectionService.REPORT, f.getOrgUnitId(), f.getFundCode(), "Petty cash voucher");
         var m = new HashMap<String, Object>();
         m.put("pcvNo", v.getPcvNo());
         m.put("date", date(v.getPcvDate()));
@@ -183,13 +184,14 @@ class CashDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> paidPcvs(Request r) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
         var p = r.period();
         var code = r.param("fund");
         if (code == null) {
             throw new Errors.RuleViolation("REQUIRED", "Give the petty cash fund code (fund=)");
         }
         var f = funds.findByCode(code).orElseThrow(() -> new Errors.NotFound("Petty cash fund " + code));
+        access.requireRecord(CollectionService.REPORT, f.getOrgUnitId(), f.getFundCode(), "Petty cash fund " + code);
         var paid = vouchers.findByFundIdOrderByPcvDateAscIdAsc(f.getId()).stream()
                 .filter(v -> v.getStatus() != PettyCashVoucher.Status.CANCELLED && !v.getPcvDate().isBefore(p[0]) && !v.getPcvDate().isAfter(p[1])).toList();
         var rows = paid.stream().map(v -> row("date", date(v.getPcvDate()), "pcvNo", v.getPcvNo(), "payee", v.getPayee(), "purpose", v.getPurpose(),

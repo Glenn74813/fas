@@ -280,10 +280,10 @@ class PositivePay {
 
     @Transactional(readOnly = true)
     public List<FileView> files(UUID bankAccountId) {
-        access.require(CheckService.READ);
+        var inScope = BankAccountDirectory.inScope(access.requireAny(CheckService.READ), "f.bank_account_id", "ppf"); // Inc 164
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
-        return jdbc.sql("SELECT public_id FROM chk.positive_pay_file WHERE (:b IS NULL OR bank_account_id = :b) ORDER BY generated_at DESC, id DESC")
-                .param("b", bank, Types.BIGINT).query(UUID.class).list().stream().map(this::view).toList();
+        return jdbc.sql("SELECT f.public_id FROM chk.positive_pay_file f WHERE (:b IS NULL OR f.bank_account_id = :b) AND " + inScope.sql()
+                + " ORDER BY f.generated_at DESC, f.id DESC").params(inScope.params()).param("b", bank, Types.BIGINT).query(UUID.class).list().stream().map(this::view).toList();
     }
 
     private record Row(long id, String fileNo, long interfaceId, String status, String fileName, String sha256, String bankCode) {
@@ -433,10 +433,10 @@ class PositivePay {
 
     @Transactional(readOnly = true)
     public List<ExceptionView> exceptions(String status) {
-        access.require(CheckService.READ);
+        var inScope = BankAccountDirectory.inScope(access.requireAny(CheckService.READ), "e.bank_account_id", "ppe"); // Inc 164
         var open = "OPEN".equals(status);
-        return jdbc.sql("SELECT public_id FROM chk.positive_pay_exception WHERE (:open = 0 OR decision IS NULL) ORDER BY recorded_at DESC, id DESC")
-                .param("open", open ? 1 : 0).query(UUID.class).list().stream().map(this::exception).toList();
+        return jdbc.sql("SELECT e.public_id FROM chk.positive_pay_exception e WHERE (:open = 0 OR e.decision IS NULL) AND " + inScope.sql()
+                + " ORDER BY e.recorded_at DESC, e.id DESC").params(inScope.params()).param("open", open ? 1 : 0).query(UUID.class).list().stream().map(this::exception).toList();
     }
 
     ExceptionView exception(UUID id) {

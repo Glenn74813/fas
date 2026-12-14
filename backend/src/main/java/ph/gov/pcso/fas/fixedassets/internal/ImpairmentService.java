@@ -78,8 +78,9 @@ class ImpairmentService {
 
     @Transactional
     public ImpairmentView request(Request in) {
-        access.require(Fa.IMPAIRMENT_PREPARE);
+        access.requireAny(Fa.IMPAIRMENT_PREPARE);
         var a = assets.findByPublicId(in.assetId() == null ? new UUID(0, 0) : in.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.IMPAIRMENT_PREPARE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         var cls = classes.findById(a.getClassId()).orElseThrow();
         if (a.isExpensed()) {
             throw new Errors.RuleViolation("EXPENSED", a.getPropertyNo() + " was expensed when issued; only PPE and semi-expendables still in storage are impaired");
@@ -189,9 +190,12 @@ class ImpairmentService {
 
     @Transactional(readOnly = true)
     public List<ImpairmentView> list(String status) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var s = status == null || status.isBlank() ? null : Impairment.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return impairments.search(s).stream().map(this::view).toList();
+        return impairments.search(s).stream().filter(i -> {
+            var a = assets.findById(i.getAssetId()).orElseThrow();
+            return visible.allows(a.getOrgUnitId(), a.getFundCode());
+        }).map(this::view).toList();
     }
 
     ImpairmentView view(Impairment i) {

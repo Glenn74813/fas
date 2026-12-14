@@ -119,11 +119,11 @@ class CheckDocuments extends ReportDocuments {
 
     /** Per booklet: numbers still unused at the start, received (registered) in the period, issued in the period, and unused at the end. */
     private Map<String, Object> accountableForms(Request r) {
-        access.require(CheckService.READ);
+        var inScope = CheckScope.filter(access.requireAny(CheckService.READ), "k.bank_account_id", "af");
         var p = r.period();
         var booklets = jdbc.sql("""
                 SELECT k.id, b.code, k.first_no, k.last_no, CAST(k.created_at AS DATE) FROM chk.check_booklet k JOIN cash.bank_account b ON b.id = k.bank_account_id
-                WHERE CAST(k.created_at AS DATE) <= :to ORDER BY b.code, k.first_no""").param("to", p[1])
+                WHERE CAST(k.created_at AS DATE) <= :to AND\s""" + inScope.sql() + " ORDER BY b.code, k.first_no").params(inScope.params()).param("to", p[1])
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getObject(5, LocalDate.class)}).list();
         var rows = new ArrayList<Map<String, Object>>();
         for (var b : booklets) {

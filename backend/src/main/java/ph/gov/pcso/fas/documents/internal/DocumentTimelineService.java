@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import ph.gov.pcso.fas.documents.DocumentDataSource;
 import ph.gov.pcso.fas.documents.Lifecycle;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
 
 /**
  * A document's history in the shared lifecycle (MP 5.2): what happened to it, when, by whom and why, from its approval
@@ -55,7 +57,7 @@ class DocumentTimelineService {
         if (types.isEmpty() || ids.isEmpty() || ids.size() > 5 || types.size() > 8) {
             throw new Errors.RuleViolation("INVALID_REQUEST", "Name the document's workflow types (up to 8) and its references (up to 5)");
         }
-        requireAccess(types);
+        var scopes = requireAccess(types);
         // documents approved under their own ID that belong to this one's history (e.g. a check's void after release)
         var given = List.copyOf(ids);
         for (var t : types) {
@@ -65,11 +67,14 @@ class DocumentTimelineService {
         }
         var events = new ArrayList<Event>();
         var instances = jdbc.sql("""
-                SELECT i.id, d.name, i.status, i.started_at, i.completed_at, i.outcome_reason, u.display_name
+                SELECT i.id, d.name, i.status, i.started_at, i.completed_at, i.outcome_reason, u.display_name, i.document_type,
+                    i.org_unit_id, i.fund_code
                 FROM wf.workflow_instance i JOIN wf.workflow_definition d ON d.id = i.definition_id JOIN iam.fas_user u ON u.id = i.initiator_user_id
                 WHERE i.document_type IN (:types) AND i.document_ref IN (:refs) ORDER BY i.started_at""")
                 .param("types", types).param("refs", List.copyOf(ids)).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3),
-                        rs.getObject(4, LocalDateTime.class), rs.getObject(5, LocalDateTime.class), rs.getString(6), rs.getString(7)}).list();
+                        rs.getObject(4, LocalDateTime.class), rs.getObject(5, LocalDateTime.class), rs.getString(6), rs.getString(7),
+                        rs.getString(8), rs.getObject(9, Long.class), rs.getString(10)}).list();
+        requireInScope(scopes, instances);
         for (var i : instances) {
             events.add(event(utc(i[3]), Lifecycle.Stage.PENDING_APPROVAL, "Sent for approval: " + i[1], (String) i[6], null, "workflow"));
             jdbc.sql("""
@@ -105,18 +110,44 @@ class DocumentTimelineService {
         return java.util.Arrays.stream(Lifecycle.Stage.values()).map(s -> new String[] {s.name(), s.label()}).toList();
     }
 
-    private void requireAccess(List<String> types) {
-        if (access.can(AUDIT, AccessGuard.Scope.ANY)) {
-            return;
+    /** The reader's scope per workflow type, or null when every document is visible (the audit permission). */
+    private Map<String, Scoped> requireAccess(List<String> types) {
+        if (!access.scopeOf(AUDIT).isEmpty()) {
+            return null; // SYSTEM permission: only head office holds it
         }
         var permissions = new HashMap<String, String>();
         sources.forEach(s -> permissions.putAll(s.timelinePermissions()));
+        var out = new HashMap<String, Scoped>();
         for (var t : types) {
             var p = permissions.get(t);
             if (p == null) {
                 access.require(AUDIT);
             } else {
-                access.require(p);
+                out.put(t, new Scoped(p, access.requireAny(p)));
+            }
+        }
+        return out.values().stream().allMatch(s -> s.scope().everything()) ? null : out;
+    }
+
+    private record Scoped(String permission, DataScope scope) {
+    }
+
+    /**
+     * A branch reader sees a document's history only when its approvals are of their offices (wf.workflow_instance
+     * org_unit_id / fund_code); a document never sent for approval has no office here, so it answers 404 (Inc 166).
+     */
+    private void requireInScope(Map<String, Scoped> scopes, List<Object[]> instances) {
+        if (scopes == null) {
+            return;
+        }
+        var first = scopes.values().iterator().next();
+        if (instances.isEmpty()) {
+            throw access.outOfScope(first.permission(), "Document");
+        }
+        for (var i : instances) {
+            var s = scopes.get((String) i[7]);
+            if (s != null && !s.scope().allows((Long) i[8], (String) i[9])) {
+                throw access.outOfScope(s.permission(), "Document");
             }
         }
     }

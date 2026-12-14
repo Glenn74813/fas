@@ -241,4 +241,26 @@ class WorkflowIT extends SqlServerIntegrationTest {
             }
         }
     }
+
+    /** SEC-XBRANCH-WF-01 (Inc 166, TOR 1.6): a branch's workflow reader opens its own offices' approvals only; another office's is not found. */
+    @Test
+    @org.junit.jupiter.api.Tag("TOR-1.6")
+    void aBranchOpensItsOwnOfficesApprovalsOnly() {
+        var chief = fx.user("Chief Accountant");
+        fx.activeGrant(chief, "CHIEF_ACCOUNTANT");
+        var org = new ph.gov.pcso.fas.organization.internal.OrgFixtures(ctx);
+        var sfx = Long.toString(System.nanoTime() % 1_000_000);
+        var a = org.unit(chief, "WA" + sfx, ph.gov.pcso.fas.accounting.internal.AccountingFixtures.EPOCH);
+        var b = org.unit(chief, "WB" + sfx, ph.gov.pcso.fas.accounting.internal.AccountingFixtures.EPOCH);
+        var scopes = ctx.getBean(ph.gov.pcso.fas.identity.OrgScopeResolver.class);
+        java.util.function.Function<Long, UUID> startAt = unit -> Actors.as(initiator, () -> tx.execute(s -> engine.start(new WorkflowApi.StartRequest(DOC,
+                UUID.randomUUID().toString(), "Pay supplier", new BigDecimal("10.00"), "PHP", "OPERATING", unit, Set.of()))));
+        var mine = startAt.apply(scopes.idOf(a).orElseThrow());
+        var theirs = startAt.apply(scopes.idOf(b).orElseThrow());
+        var reader = fx.user("Office A Workflow Admin");
+        fx.activeGrant(reader, "WORKFLOW_ADMIN", scopes.idOf(a).orElseThrow(), true);
+        assertThat(Actors.as(reader, () -> engine.instance(mine)).instanceId()).isEqualTo(mine);
+        assertThatThrownBy(() -> Actors.as(reader, () -> engine.instance(theirs))).isInstanceOf(Errors.NotFound.class);
+        assertThat(Actors.as(wfAdmin, () -> engine.instance(theirs)).instanceId()).isEqualTo(theirs);
+    }
 }

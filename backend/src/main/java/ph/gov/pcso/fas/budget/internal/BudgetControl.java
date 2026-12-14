@@ -203,7 +203,7 @@ class BudgetControl implements BudgetApi {
     @Transactional
     public UUID requestOverride(String sourceType, String sourceRef, String fundCode, UUID orgUnitId, String accountCode,
             LocalDate date, BigDecimal amount, String reason) {
-        access.require(REQUEST_OVERRIDE);
+        access.requireAny(REQUEST_OVERRIDE);
         if (amount == null || amount.signum() <= 0) {
             throw new Errors.RuleViolation("INVALID_AMOUNT", "State the amount by which the budget will be exceeded");
         }
@@ -215,6 +215,7 @@ class BudgetControl implements BudgetApi {
         }
         requireActive(accountCode, date);
         var line = resolve(fundCode, orgUnitId, accountCode, date);
+        access.require(REQUEST_OVERRIDE, AccessGuard.Scope.of(line.getOrgUnitId(), line.getFundCode())); // own offices only (Inc 163)
         var o = overrides.save(new BudgetOverride(line.getId(), sourceType, sourceRef, amount, line.available(), reason.trim(),
                 currentUser.requireId(), clock.now()));
         audit.record(AuditEntry.of("budget", "override", "BUDGET_OVERRIDE_REQUESTED").object("BudgetOverride", o.getPublicId())

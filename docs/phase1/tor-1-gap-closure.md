@@ -1072,6 +1072,115 @@ Owns V17_1, -Pcheck4, `systemconfiguration` ConfigSchema*, the `*ConfigSchemas` 
       their examples fit, plain wording), ConfigSchemaIT (3: catalogue, every example passes its module's validator,
       plain messages), vitest settingSchema.test.ts (7) and SettingForm.test.tsx (2).
 
+### Increments 162–168 (V17_2+, -Pcheck2 for 162): branch-scoped access
+
+Reserved 2026-12-13 by the session that wrote `docs/phase1/branch-scoped-access-plan.md` (plan, TOR basis, design).
+162 core; 163 accounting, reporting, budget; 164 cash, checks, bank reconciliation; 165 AP, AR, billing, revenue,
+suppliers; 166 procurement, inventory, fixed assets, documents, workflow, notifications, search, imports; 167 frontend
+and demo branch users; 168 regression and records. Migrations V17_3 onward for 163–167 as each needs (pick the next
+free number when starting).
+
+- [x] Increment 162 core (2026-12-13, -Pcheck2, V17_2):
+  - `iam.permission.scope_kind` (V17_2): SYSTEM (head office only: configuration, chart of accounts, users and grants,
+    period close, cost allocation, inter-branch entries, entity tax returns, imports and feeds, games and national
+    sales), SHARED (reference data every office reads: chart of accounts, offices, suppliers, settings, numbering,
+    templates, workflow definitions), OFFICE (everything else, and the default for new permissions).
+  - `AccessGuard.scopeOf` / `requireAny` / `requireRecord` and `Scope.of`; `DataScope` (one reach per grant, never
+    merged across grants) and `OfficeFilter` (SQL condition, offices as one STRING_SPLIT parameter) in `shared.security`;
+    `OrgScopeResolver.reach` and `OrgHierarchy.selfAndDescendants` expand a grant to the units below it on today's
+    structure. `require(permission)` / `Scope.ANY` keep meaning head office only, except SHARED permissions, which any
+    grant now satisfies; OFFICE data stays closed to branch users until its module converts (safe by default).
+  - `UnscopedChecksRatchetTest` + `src/test/resources/unscoped-checks-baseline.properties` (1,065 unscoped checks in
+    26 modules): a module may not add unscoped checks; 163–166 lower the numbers.
+  - Tests (2026-12-14, Windows, SQL Server 2025 image, WSL capped at 4 GB): DataScopeTest, OrgHierarchyTest (4),
+    UnscopedChecksRatchetTest (1), ArchitectureTest (6), BranchScopeIT (8, `SEC-XBRANCH-CORE-*`), OrgStructureIT (5),
+    GrantWorkflowIT (9), MigrationIT (4), SchemaDocsIT (1, docs/technical regenerated), DemoDataIT (4) pass.
+    Recorded: `progress.py Inc-162` (2 rows), `inventory.py`.
+- [x] Increment 163 accounting, financial reporting, budget (2026-12-14, -Pcheck2, no migration):
+  - Accounting: `JournalScope` (a journal is visible when a line is in the user's offices and fund, or the user
+    prepared it; report SQL carries `/*scope:lines:alias*/` / `/*scope:journals:alias*/` marks filled by
+    `JournalScope.apply`). Journal inquiry, journal, details, tags, supporting documents, recurring templates, trial
+    balance, general ledger, general/subsidiary/special journals, post-closing, trend and variance are scoped; a
+    journal of another office gives 404; create / copy / templates require the permission at every line's office and
+    fund; a reversal needs every line in scope (422 JOURNAL_OUTSIDE_SCOPE).
+  - Financial reporting: `StatementService.narrow` (`DataScope.narrow`) intersects the asked offices with the user's
+    (fund-limited grants fix the fund, or CHOOSE_FUND); statements, dated reports, fund utilization, the dated trial
+    balance and the drill-downs use it; source-document drill-down shows only journals in scope.
+  - Budget: utilization, line ledgers, amendments, overrides, availability, proposals (preparer or a line in scope),
+    utilization / revenue / five-year reports by office; proposals, amendments and override requests for own offices.
+  - Stay head office (no branch view yet, nothing leaks): posting exceptions, unit balance transfers, MANUAL_CONTROL,
+    chart, periods, FX, cost allocation, inter-branch, year-end, consolidation; dashboards, accomplishment report,
+    ad-hoc reports, PFRS valuations, notes, disclosures, cash forecasts, tax carry-overs, layout versions.
+  - Ratchet: accounting 113 → 79, financialreporting 66 → 59, budget 15 → 0 (1,065 → 1,009).
+  - Tests: BranchJournalScopeIT (4, `SEC-XBRANCH-ACCT-01..04`), BranchReportScopeIT (2, `-RPT-01..02`),
+    BranchBudgetScopeIT (3, `-BUD-01..03`), BranchScopeIT (8), DataScopeTest (11), ratchet, ArchitectureTest pass;
+    the 35 existing accounting / budget / reporting ITs pass (116 in one batch, of which FxControlsIT, JournalEntryIT,
+    YearEndAndRecurringIT, DatedReportsIT and StatementIT clash on each other's fiscal years when run together in that
+    combination: 21/21 on a fresh database). Recorded: `progress.py Inc-163` (2 rows), `inventory.py`.
+- [x] Increment 164 cash, checks, bank reconciliation (2026-12-14, -Pcheck2 with -Pcheck3/-Pcheck5 compiles, no migration):
+  - Placement: a record's own office and fund (receipts, orders of payment, petty cash funds, variances, vouchers),
+    otherwise its bank account's (`cash.bank_account.org_unit_id` / `fund_code` are NOT NULL): new published
+    `BankAccountDirectory.inScope(scope, column, prefix)` and `checkmanagement.internal.CheckScope`.
+  - Cash: orders of payment, receipts, deposits, cashier sessions (own, or charged to / holding a receipt of the
+    user's offices), bank accounts and requests, card settlements, dishonored checks, variances, petty cash funds,
+    vouchers and replenishment, cash records and reports, fund transfers, transfer limits and exceptions, investments,
+    supporting documents, account-number reveal.
+  - Checks: booklets, preparation (bank account's office AND the voucher's office), batches, signing, release,
+    tagging, printing and reprints, manual checks, outside payments, released-check voids, form voids, controls and
+    refusals, JEVs of checks, the life-cycle, status and treasury reports, cash balance, cash requirement, fund
+    consolidation, sources and application of funds, check documents. Check approvals (signing, cancellation, lost,
+    stale, released-check void, form void) now start with the check's bank-account office and fund, so a branch's own
+    signatories and approvers act on them (before: head office only).
+  - Bank reconciliation: statement lines, matching, reconciliations and their history, adjusting entries, statement
+    schedules, transaction downloads, investment statement comparison, by the bank account.
+  - Stay head office: the daily reconciliation run (every account, agency totals), payment-gateway settlements and
+    payouts, statement uploads (imports, Inc 166), investment valuations (PFRS, entity-wide), the cash book (cash
+    payments carry no office; ledger balance by account and fund), transfer limits over every account, bank interface,
+    positive pay and assignment-rule management (SYSTEM).
+  - Known limits, for Inc 166–168: the ad-hoc dataset CHECKS and the CHK_RCI_DUE alert are not office-filtered
+    (no hook in `shared/reporting` / `AlertSource`); a GL cash account shared by bank accounts of different offices
+    shows its shared book balance; a cashier session visible through one receipt shows all its receipts;
+    head office's cashier/custodian pickers list unscoped holders only, a branch's miss fund-limited ones.
+  - Fixed on the way: 32 text-block SQL fragments lost their space before an office filter (`AND1 = 1`); the
+    CounterPaymentsIT card-number assertion (Inc 102) now reads the violations, where the code has always put it.
+  - Ratchet: cashmanagement 95 → 10, checkmanagement 103 → 11, bankreconciliation 26 → 9 (1,009 → 815).
+  - Tests: BranchCashScopeIT (3, `SEC-XBRANCH-CASH-01..03`), BranchCheckScopeIT (3, `-CHK-01..03`), BranchReconScopeIT
+    (2, `-BREC-01..02`), BranchScopeIT (8), ratchet, ArchitectureTest pass; the existing cash, check, reconciliation,
+    billing, collections and cash-forecast ITs pass (86, then the 53 that had failed rerun after the fix).
+- [x] Increment 165 payables, receivables, billing, revenue allocation, suppliers (2026-12-14, -Pcheck2, no migration):
+  - Accounts payable: payment requests, supplier invoices and matching, vouchers (search and paging in SQL for branch
+    users), expense schedules, payment processing (funding, sources and uses, register), transmittals (a slip is
+    visible when all its vouchers are), delivery penalties and extensions (by the PO's office), AP scan, fund
+    reports, the AP ledger and payables controls, supporting documents, the voucher's BIR 2307.
+  - Receivables: agents (by branch), employees (by office), remittances (by collecting bank account), allocated
+    transfers, receivable balance, aging and ledger, collection cases, dunning letters, penalties and fees, cash
+    advances and liquidations, fidelity bonds, write-off requests and write-offs, impairment list.
+  - Billing: bills, recurring bills and changes, statements of account, adjustment notes, charge adjustments,
+    payments and cash sales, online payment links, e-invoices/e-receipts and EIS submissions (by their payment or
+    bill, `BillScope`), the billing ledger, lookup and aging; branch billing officers get their own offices'
+    overdue reminder. Customers and shared content templates stay reference data for every office.
+  - Revenue allocation: the sales allocation report, advance sales and forfeited prizes by branch; games and ratio
+    history are reference. Suppliers: reference for every office; a supplier's schedule counts only the user's
+    offices' purchase orders, inspections, invoices and vouchers.
+  - Workflow: write-off requests carry their single fund, dunning-letter batches their office.
+  - Stay head office: BIR returns, remittances of taxes, DST/LGU computations, tax exemptions, the quarterly 2307,
+    supplier confirmations, the daily posting proof (`ap:ledger:review` is OFFICE in V17_2 but has no office:
+    reclassify in Inc 168), impairment preview/proposal (fund-wide matrix with the ledger balance), the gateway's
+    rejected-callback log, game and sales/prize uploads, reallocations, forfeiture booking, advance recognition,
+    supplier maintenance, bank-detail unmasking and the payables-to-ledger reconciliation.
+  - Known limits, for Inc 168: the ad-hoc datasets (vouchers, AP billing, AP invoices, receivables), dashboard
+    figures, the payables and receivables subsidiary ledgers, the AR fidelity-bond alert and two receivable totals
+    (open total in a collection case and remittance monitoring, unliquidated total in the employee view) still cover
+    every office or fund; their interfaces take no scope.
+  - Fixed on the way: `BrecUploadedRecords` now lists investment statement uploads (DataIntegrationIT had failed
+    since the investment statement upload was added).
+  - Ratchet: accountspayable 122 → 47, accountsreceivable 74 → 2, billing 74 → 7, revenueallocation 13 → 8,
+    suppliers 17 → 6.
+  - Tests: BranchPayablesScopeIT (2, `SEC-XBRANCH-AP-01..02`), BranchReceivablesScopeIT (1, `-AR-01`, agents and the
+    sales allocation), BillingIT `aBranchSeesItsOwnBillsOnly` (`-BILL-01`); the existing AP, AR, billing, supplier,
+    check, cash-position and FX suites pass (115, the one failure being the investment-statement listing above).
+- [ ] Increments 166–168: see the plan.
+
 ## Reference facts for the packages (looked up 2026-12-10)
 
 - Liquidated damages (increment 89): IRR of RA 12009, New Government Procurement Act (GPPB Resolution No. 02-2025,

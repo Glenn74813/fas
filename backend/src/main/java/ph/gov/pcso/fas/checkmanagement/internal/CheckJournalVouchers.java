@@ -239,18 +239,25 @@ class CheckJournalVouchers {
     /** The JEVs of a check, oldest first. */
     @Transactional(readOnly = true)
     public List<Jev> ofCheck(UUID checkId) {
-        access.require(CheckService.READ);
+        access.requireAny(CheckService.READ);
+        var bankId = jdbc.sql("SELECT bank_account_id FROM chk.[check] WHERE public_id = :c").param("c", checkId).query(Long.class).optional()
+                .orElseThrow(() -> new Errors.NotFound("Check"));
+        var bank = banks.findById(bankId).orElseThrow(() -> new Errors.NotFound("Check"));
+        access.requireRecord(CheckService.READ, bank.orgUnitId(), bank.fundCode(), "Check"); // Inc 164
         return list("c.public_id = :c", Map.of("c", checkId));
     }
 
     /** The JEVs of a status (PENDING: held for approval), or all, generated in a period. */
     @Transactional(readOnly = true)
     public List<Jev> search(String status, LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var inScope = BankAccountDirectory.inScope(access.requireAny(CheckService.READ), "c.bank_account_id", "jv"); // Inc 164
         var f = from == null ? LocalDate.of(2000, 1, 1) : from;
         var t = to == null ? LocalDate.of(2200, 1, 1) : to;
-        return list("(:s IS NULL OR j.status = :s) AND j.prepared_at >= :f AND j.prepared_at < :t", Map.of("s", new SqlParameterValue(Types.NVARCHAR,
-                status == null || status.isBlank() ? null : status.trim()), "f", utc(f), "t", utc(t.plusDays(1))));
+        var params = new java.util.HashMap<String, Object>(inScope.params());
+        params.put("s", new SqlParameterValue(Types.NVARCHAR, status == null || status.isBlank() ? null : status.trim()));
+        params.put("f", utc(f));
+        params.put("t", utc(t.plusDays(1)));
+        return list("(:s IS NULL OR j.status = :s) AND j.prepared_at >= :f AND j.prepared_at < :t AND " + inScope.sql(), params);
     }
 
     private List<Jev> list(String where, Map<String, ?> params) {

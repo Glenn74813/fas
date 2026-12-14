@@ -84,8 +84,9 @@ class CnasService {
 
     @Transactional
     public CnasView record(CnasInput in) {
-        access.require(CanvassService.MANAGE);
+        access.requireAny(CanvassService.MANAGE);
         var pr = requests.findByPublicId(in.prId() == null ? new UUID(0, 0) : in.prId()).orElseThrow(() -> new Errors.NotFound("Purchase request"));
+        access.requireRecord(CanvassService.MANAGE, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
         if (pr.getStatus() != PurchaseRequest.Status.APPROVED && pr.getStatus() != PurchaseRequest.Status.COMPLETED) {
             throw new Errors.RuleViolation("PR_NOT_APPROVED", "A CNAS is recorded against an approved purchase request; " + pr.getPrNo() + " is "
                     + pr.getStatus().name().toLowerCase(java.util.Locale.ROOT));
@@ -128,21 +129,29 @@ class CnasService {
 
     @Transactional(readOnly = true)
     public CnasView get(UUID id) {
-        access.require(Proc.READ);
-        return view(certificates.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("CNAS")));
+        access.requireAny(Proc.READ);
+        var c = certificates.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("CNAS"));
+        var pr = requests.findById(c.getPrId()).orElseThrow();
+        access.requireRecord(Proc.READ, pr.getOrgUnitId(), pr.getFundCode(), "CNAS"); // placed by its PR (Inc 166)
+        return view(c);
     }
 
     /** Certificates dated in the period, newest first; or those of one PR. */
     @Transactional(readOnly = true)
     public List<CnasView> list(UUID prId, LocalDate from, LocalDate to) {
-        access.require(Proc.READ);
+        var visible = access.requireAny(Proc.READ);
         if (prId != null) {
             var pr = requests.findByPublicId(prId).orElseThrow(() -> new Errors.NotFound("Purchase request"));
+            access.requireRecord(Proc.READ, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
             return certificates.findByPrIdOrderByIssuedOnDesc(pr.getId()).stream().map(this::view).toList();
         }
         var end = to == null ? clock.today() : to;
         var start = from == null ? end.withDayOfYear(1) : from;
-        return certificates.findByIssuedOnBetweenOrderByIssuedOnDescIdDesc(start, end).stream().map(this::view).toList();
+        var prOffice = new java.util.HashMap<Long, Boolean>();
+        return certificates.findByIssuedOnBetweenOrderByIssuedOnDescIdDesc(start, end).stream()
+                .filter(c -> visible.everything() || prOffice.computeIfAbsent(c.getPrId(), k -> requests.findById(k)
+                        .map(p -> visible.allows(p.getOrgUnitId(), p.getFundCode())).orElse(false)))
+                .map(this::view).toList();
     }
 
     private CnasView view(Cnas c) {

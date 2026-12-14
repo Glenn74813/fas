@@ -24,6 +24,7 @@ import ph.gov.pcso.fas.cashmanagement.BankAccountDirectory;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
 import ph.gov.pcso.fas.shared.security.UserDirectory;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.systemconfiguration.ConfigLookup;
@@ -59,10 +60,12 @@ class CheckBatches {
     private final UserDirectory users;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final CheckScope scope; // Inc 164
 
     CheckBatches(JdbcClient jdbc, CheckService checks, CheckControls controls, CheckAssignmentRules rules, DisbursementApi vouchers,
             BankAccountDirectory banks, ConfigLookup config, AccessGuard access, CurrentUser currentUser, UserDirectory users, BusinessClock clock,
-            AuditTrail audit) {
+            AuditTrail audit, CheckScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.checks = checks;
         this.controls = controls;
@@ -96,10 +99,10 @@ class CheckBatches {
 
     @Transactional(readOnly = true)
     public Candidates candidates(Filter f) {
-        access.require(CheckService.PREPARE);
+        var visible = access.requireAny(CheckService.PREPARE);
         var me = currentUser.requireId();
         var date = clock.today();
-        var bankFilter = f.bankAccountId() == null ? null : banks.find(f.bankAccountId()).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        var bankFilter = f.bankAccountId() == null ? null : scope.bank(CheckService.PREPARE, f.bankAccountId());
         var reservations = new LinkedHashMap<Long, Object[]>();
         jdbc.sql("SELECT dv_id, reserved_by, expires_at FROM chk.voucher_reservation WHERE expires_at > :now").param("now", CheckControls.utc(clock.now()))
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDateTime.class)}).list()
@@ -119,6 +122,10 @@ class CheckBatches {
             var rule = rules.resolve(dv, date);
             var bank = rule.flatMap(m -> banks.findById(m.bankAccountId())).orElse(null);
             if (bankFilter != null && (bank == null ? !dv.fundCode().equals(bankFilter.fundCode()) : bank.id() != bankFilter.id())) {
+                continue;
+            }
+            // Inc 164: by the assigned account's office and fund, else the voucher's
+            if (bank != null ? !visible.allows(bank.orgUnitId(), bank.fundCode()) : !visible.allows(dv.orgUnitId(), dv.fundCode())) {
                 continue;
             }
             var res = reservations.get(dv.id());
@@ -157,7 +164,7 @@ class CheckBatches {
     /** Takes the vouchers for this preparer; those another preparer holds are listed and left alone. */
     @Transactional
     public Reservation reserve(List<UUID> dvIds) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var me = currentUser.requireId();
         var now = clock.now();
         var minutes = config.effective(RESERVATION_KEY, clock.today()).map(v -> Integer.parseInt(v.value().trim())).orElse(RESERVATION_MINUTES);
@@ -166,6 +173,7 @@ class CheckBatches {
         var others = new ArrayList<String>();
         for (var id : distinct(dvIds)) {
             var dv = vouchers.find(id).orElseThrow(() -> new Errors.NotFound("Voucher"));
+            access.requireRecord(CheckService.PREPARE, dv.orgUnitId(), dv.fundCode(), "Voucher");
             // the row is locked while it is checked and taken, so two preparers cannot both take it
             var holder = jdbc.sql("SELECT reserved_by, expires_at FROM chk.voucher_reservation WITH (UPDLOCK, HOLDLOCK) WHERE dv_id = :dv")
                     .param("dv", dv.id()).query((rs, n) -> new Object[] {rs.getLong(1), rs.getObject(2, LocalDateTime.class)}).optional();
@@ -191,7 +199,7 @@ class CheckBatches {
     /** Lets go of this preparer's reservations of the vouchers. */
     @Transactional
     public int release(List<UUID> dvIds) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE); // only the caller's own reservations are let go
         var me = currentUser.requireId();
         var n = 0;
         for (var id : distinct(dvIds)) {
@@ -223,7 +231,7 @@ class CheckBatches {
 
     @Transactional
     public BatchView prepare(BatchRequest in) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE); // each check's bank account is checked by checks.prepare
         var me = currentUser.requireId();
         if (in.requestKey() == null || !KEY.matcher(in.requestKey()).matches()) {
             throw new Errors.RuleViolation("REQUEST_KEY_REQUIRED", "The request needs its key (8-100 letters, digits, '.', '_', ':' or '-')");
@@ -231,7 +239,7 @@ class CheckBatches {
         var existing = jdbc.sql("SELECT public_id FROM chk.check_batch WHERE prepared_by = :me AND request_key = :k").param("me", me)
                 .param("k", in.requestKey()).query(UUID.class).optional();
         if (existing.isPresent()) {
-            return view(existing.get(), true);
+            return view(existing.get(), true, DataScope.all());
         }
         if (in.dvIds() == null || in.dvIds().isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the vouchers to pay");
@@ -284,7 +292,7 @@ class CheckBatches {
                 .update();
         audit.record(AuditEntry.of(CheckService.MODULE, "checks", "CHECK_BATCH_PREPARED").object("CheckBatch", no)
                 .after(Map.of("checks", count, "total", total.toPlainString(), "accounts", ordered.size())).build());
-        return view(batchId, false);
+        return view(batchId, false, DataScope.all());
     }
 
     /**
@@ -293,7 +301,7 @@ class CheckBatches {
      */
     @Transactional
     public CheckService.CheckView prepareOne(UUID dvId, UUID bankAccountId, LocalDate checkDate, String duplicateReason) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE); // checks.prepare checks the bank account's office
         var dv = vouchers.find(dvId).orElseThrow(() -> new Errors.NotFound("Voucher"));
         var date = checkDate == null ? clock.today() : checkDate;
         var bank = rules.resolve(dv, date).map(m -> banks.findById(m.bankAccountId()).orElseThrow().publicId()).orElse(bankAccountId);
@@ -305,14 +313,21 @@ class CheckBatches {
 
     @Transactional(readOnly = true)
     public List<BatchView> batches(LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        // Inc 164: a batch has no bank account; a branch user sees the batches with a check of theirs
+        var inScope = CheckScope.filter(visible, "c.bank_account_id", "cb");
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
-        return jdbc.sql("SELECT public_id FROM chk.check_batch WHERE prepared_at >= :f AND prepared_at < :t ORDER BY prepared_at DESC, id DESC")
-                .param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay()).query(UUID.class).list().stream().map(id -> view(id, false)).toList();
+        return jdbc.sql("SELECT b.public_id FROM chk.check_batch b WHERE b.prepared_at >= :f AND b.prepared_at < :t AND (" + (visible.everything() ? "1 = 1"
+                : "EXISTS (SELECT 1 FROM chk.check_origin o JOIN chk.[check] c ON c.id = o.check_id WHERE o.batch_id = b.id AND " + inScope.sql() + ")")
+                + ") ORDER BY b.prepared_at DESC, b.id DESC").params(inScope.params())
+                .param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay()).query(UUID.class).list().stream()
+                .map(id -> view(id, false, visible)).toList();
     }
 
-    BatchView view(UUID id, boolean replayed) {
+    /** {@code visible}: the checks listed, and for a branch user the count and total of those only (Inc 164). */
+    BatchView view(UUID id, boolean replayed, DataScope visible) {
+        var inScope = CheckScope.filter(visible, "c.bank_account_id", "cv");
         var b = jdbc.sql("""
                 SELECT id, batch_no, check_date, selection, check_count, total_amount, prepared_by, prepared_at FROM chk.check_batch WHERE public_id = :id""")
                 .param("id", id).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4), rs.getInt(5),
@@ -320,10 +335,13 @@ class CheckBatches {
         var list = jdbc.sql("""
                 SELECT c.public_id, c.check_no, ba.code, dv.dv_no, c.payee_name, c.amount, c.status FROM chk.check_origin o
                 JOIN chk.[check] c ON c.id = o.check_id JOIN cash.bank_account ba ON ba.id = c.bank_account_id
-                JOIN ap.disbursement_voucher dv ON dv.id = c.dv_id WHERE o.batch_id = :b ORDER BY ba.code, c.check_no""").param("b", b[0])
+                JOIN ap.disbursement_voucher dv ON dv.id = c.dv_id WHERE o.batch_id = :b AND\s""" + inScope.sql() + " ORDER BY ba.code, c.check_no")
+                .params(inScope.params()).param("b", b[0])
                 .query((rs, n) -> new BatchCheck(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         CheckControls.two(rs.getBigDecimal(6)), rs.getString(7))).list();
-        return new BatchView(id, (String) b[1], (LocalDate) b[2], (String) b[3], (int) b[4], CheckControls.two((BigDecimal) b[5]), name((Long) b[6]),
+        var count = visible.everything() ? (int) b[4] : list.size();
+        var total = visible.everything() ? (BigDecimal) b[5] : list.stream().map(BatchCheck::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new BatchView(id, (String) b[1], (LocalDate) b[2], (String) b[3], count, CheckControls.two(total), name((Long) b[6]),
                 ((LocalDateTime) b[7]).toInstant(ZoneOffset.UTC), replayed, list);
     }
 

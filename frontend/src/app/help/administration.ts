@@ -106,7 +106,7 @@ export const ADMINISTRATION_HELP: Record<string, PageHelp> = {
         steps: [
           'Open the **Pending approvals** tab.',
           'Check each request\'s **User**, **Role**, **Scope**, **Period** and **Reason**.',
-          'To approve or reject, go to **Approvals**. This tab only lists the requests.',
+          'To approve or disapprove, go to **Approvals**. This tab only lists the requests.',
         ],
       },
       {
@@ -301,7 +301,7 @@ export const ADMINISTRATION_HELP: Record<string, PageHelp> = {
     tips: [
       'The list you submit replaces the whole set of rules from the effective date, not just the rows you changed.',
       'A blank value passes every check except "is required".',
-      'While a change is **Change waiting for approval**, **Change rules** is unavailable. Approve or reject it under **Approvals** first.',
+      'While a change is **Change waiting for approval**, **Change rules** is unavailable. Approve or disapprove it under **Approvals** first.',
       'Without rules, nothing is checked beyond the system\'s own rules.',
     ],
     sections: [
@@ -384,7 +384,7 @@ export const ADMINISTRATION_HELP: Record<string, PageHelp> = {
       'A version can carry an **Excel layout**: PCSO\'s own workbook of the report with {{field}} where values go and {{rows.field}} on the table\'s one row. Attach it with **Attach workbook (.xlsx)** when proposing the version; once approved, the report\'s print dialog offers **Save as Excel**, which fills a copy of that workbook. **Download** in the version list gets a version\'s layout back.',
       '**New version** is hidden while another version is waiting for approval.',
       'In the template, {{field}} shows a value, {{#lines}}…{{/lines}} repeats for each line, and {{^x}}…{{/x}} shows when a value is empty. Scripts are not allowed.',
-      'A version moves through **Waiting for approval**, **Scheduled** (approved, takes effect later), **In force**, **Superseded**, **Rejected** or **Retired**. Old versions are never deleted.',
+      'A version moves through **Waiting for approval**, **Scheduled** (approved, takes effect later), **In force**, **Superseded**, **Disapproved** or **Retired**. Old versions are never deleted.',
       'A document prints with the version in force on **its own date**, so an old voucher reprinted today still looks as it did. The print log keeps the version used and the document date.',
       'Every print dialog has **Download PDF**: the same document as a PDF made by the system, with its fonts (including the peso sign) and the template\'s page size and margins (A4 with 15 mm margins when the template sets none). Each download is a logged copy like **Print**: the first is the ORIGINAL, later ones say REPRINT — COPY n on the page.',
       'The BIR header and Acknowledgment Certificate details printed on invoices come from the **bir.** settings under **Configuration**.',
@@ -613,10 +613,10 @@ export const ADMINISTRATION_HELP: Record<string, PageHelp> = {
         ],
       },
       {
-        title: 'Approve or reject a proposed routing',
+        title: 'Approve or disapprove a proposed routing',
         steps: [
           'Expand the document type and find the version marked **PENDING APPROVAL**.',
-          'Click **Approve** or **Reject**.',
+          'Click **Approve** or **Disapprove**.',
           'Give the reason (required when rejecting) and confirm.',
           'A proposal cannot be approved by the person who made it.',
         ],
@@ -663,9 +663,9 @@ export const ADMINISTRATION_HELP: Record<string, PageHelp> = {
         ],
       },
       {
-        title: 'Approve, reject or remove a holiday',
+        title: 'Approve, disapprove or remove a holiday',
         steps: [
-          'Holidays **Waiting for approval** show **Approve** and **Reject** to an approver other than the one who proposed them.',
+          'Holidays **Waiting for approval** show **Approve** and **Disapprove** to an approver other than the one who proposed them.',
           'To take back a holiday (for example a proclamation that was revised), click **Remove** and give the reason; the removal also waits for approval.',
         ],
       },
@@ -978,7 +978,7 @@ export const ADMINISTRATION_HELP: Record<string, PageHelp> = {
           'Open the **Disposal** tab and click **Prepare a disposal request**.',
           'Choose the **Records**. Tick the records that may be disposed of. Others say why they are kept: retention period, legal hold, open COA notice or not yet post-audited.',
           'Fill in the **National Archives authority no.**, the **Authority date**, the **Method** and the **Reason**, then submit.',
-          'Someone other than the requester opens the request and clicks **Approve** or **Reject**. Every record is checked again first.',
+          'Someone other than the requester opens the request and clicks **Approve** or **Disapprove**. Every record is checked again first.',
           'After approval, click **Print the certificate of disposal**. It prints a copy each for the National Archives, COA and the records officer.',
         ],
       },

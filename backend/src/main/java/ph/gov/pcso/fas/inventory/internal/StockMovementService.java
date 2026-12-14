@@ -84,6 +84,7 @@ class StockMovementService {
     private final BusinessClock clock;
     private final AuditTrail audit;
     private final ApplicationEventPublisher events;
+    private final WarehouseScope places;
 
     StockMovementService(StockDocumentRepository docs, ItemRepository items, ItemCategoryRepository categories, WarehouseRepository warehouses,
             StockBalanceRepository balances, IarRepository iars, StockLedger ledger, PurchaseOrderApi orders, SupplierDirectory suppliers, BudgetApi budget,
@@ -108,6 +109,7 @@ class StockMovementService {
         this.currentUser = currentUser;
         this.clock = clock;
         this.audit = audit;
+        this.places = new WarehouseScope(warehouses, access);
         this.events = events;
     }
 
@@ -151,13 +153,14 @@ class StockMovementService {
 
     @Transactional
     public DocView createTransfer(TransferInput in) {
-        access.require(TRANSFER_CREATE);
+        access.requireAny(TRANSFER_CREATE);
         var from = warehouse(in.fromWarehouseId(), "fromWarehouseId");
         var to = warehouse(in.toWarehouseId(), "toWarehouseId");
         if (from.getId().equals(to.getId())) {
             throw new Errors.RuleViolation("SAME_WAREHOUSE", "Transfer to a different warehouse");
         }
         var fund = fund(in.fundCode());
+        places.require(TRANSFER_CREATE, from.getId(), fund); // placed by the sending warehouse (Inc 166)
         var lines = new ArrayList<StockDocLine>();
         var p = new ArrayList<DomainException.Violation>();
         var input = in.lines() == null ? List.<ItemQty>of() : in.lines();
@@ -188,9 +191,10 @@ class StockMovementService {
 
     @Transactional
     public DocView createAdjustment(AdjustmentInput in) {
-        access.require(ADJUST_CREATE);
+        access.requireAny(ADJUST_CREATE);
         var wh = warehouse(in.warehouseId(), "warehouseId");
         var fund = fund(in.fundCode());
+        places.require(ADJUST_CREATE, wh.getId(), fund);
         var lines = new ArrayList<StockDocLine>();
         var p = new ArrayList<DomainException.Violation>();
         var input = in.lines() == null ? List.<AdjustmentLineInput>of() : in.lines();
@@ -235,8 +239,9 @@ class StockMovementService {
 
     @Transactional(readOnly = true)
     public Returnable returnable(UUID iarId) {
-        access.require(MasterDataService.READ);
+        access.requireAny(MasterDataService.READ);
         var iar = iars.findByPublicId(iarId).orElseThrow(() -> new Errors.NotFound("IAR"));
+        places.requireRecord(MasterDataService.READ, iar.getWarehouseId(), iar.getFundCode(), "IAR");
         var returned = returnedQty(iar, null);
         var lines = new ArrayList<ReturnableLine>();
         for (var l : iar.getLines()) {
@@ -253,8 +258,11 @@ class StockMovementService {
 
     @Transactional
     public DocView createReturn(ReturnInput in) {
-        access.require(RETURN_CREATE);
+        access.requireAny(RETURN_CREATE);
         var iar = in.iarId() == null ? null : iars.findByPublicId(in.iarId()).orElse(null);
+        if (iar != null) {
+            places.requireRecord(RETURN_CREATE, iar.getWarehouseId(), iar.getFundCode(), "IAR");
+        }
         if (iar == null || iar.getStatus() != Iar.Status.ACCEPTED) {
             throw new Errors.RuleViolation("IAR_NOT_ACCEPTED", "Choose an accepted IAR; only accepted goods can be returned");
         }
@@ -521,16 +529,26 @@ class StockMovementService {
 
     @Transactional(readOnly = true)
     public List<DocView> list(String type, String status) {
-        access.require(MasterDataService.READ);
+        var visible = access.requireAny(MasterDataService.READ);
         var t = StockDocument.Type.valueOf(type.trim().toUpperCase(Locale.ROOT));
         var s = status == null || status.isBlank() ? null : StockDocument.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return docs.search(t, s).stream().map(this::view).toList();
+        return docs.search(t, s).stream().filter(d -> visible(visible, d)).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public DocView get(UUID id) {
-        access.require(MasterDataService.READ);
-        return view(docs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Stock document")));
+        var visible = access.requireAny(MasterDataService.READ);
+        var d = docs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Stock document"));
+        if (!visible(visible, d)) {
+            throw access.outOfScope(MasterDataService.READ, "Stock document");
+        }
+        return view(d);
+    }
+
+    /** A stock document is seen by its warehouse's office and, for a transfer, the receiving warehouse's (Inc 166). */
+    private boolean visible(ph.gov.pcso.fas.shared.security.DataScope visible, StockDocument d) {
+        return places.allows(visible, d.getWarehouseId(), d.getFundCode())
+                || d.getToWarehouseId() != null && places.allows(visible, d.getToWarehouseId(), d.getFundCode());
     }
 
     DocView view(StockDocument d) {
@@ -551,11 +569,13 @@ class StockMovementService {
 
     private StockDocument own(UUID id) {
         var d = docs.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Stock document"));
-        access.require(switch (d.getType()) {
+        var perm = switch (d.getType()) {
             case TRANSFER -> TRANSFER_CREATE;
             case ADJUSTMENT -> ADJUST_CREATE;
             case RETURN -> RETURN_CREATE;
-        });
+        };
+        access.requireAny(perm);
+        places.requireRecord(perm, d.getWarehouseId(), d.getFundCode(), "Stock document");
         if (d.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this document");
         }

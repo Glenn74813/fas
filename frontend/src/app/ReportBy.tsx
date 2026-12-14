@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../api/client'
+import { isBranchUser } from './offices'
 import { PickField } from './PickField'
+import { useSession } from './session'
 
 interface Dimension { code: string; name: string }
 interface DimensionValue { id: string; code: string; name: string }
@@ -17,8 +19,10 @@ export type ReportBasis = 'REPORT_DATE' | 'CURRENT'
  * ({@code dimensionUnitId}, {@code dimensionAsOf}).
  *
  * @param reportDate the report's date (yyyy-mm-dd), so the units offered are those that stood then; today when absent
+ * @param unitWord what the screen calls the units, e.g. 'financial units' on journal entries; 'offices' by default
  */
-export function useReportBy(reportDate?: string): { field: ReactNode; unitId: string; basis: ReportBasis; param: string; params: Record<string, string> } {
+export function useReportBy(reportDate?: string, unitWord = 'offices'): { field: ReactNode; unitId: string; basis: ReportBasis; param: string; params: Record<string, string> } {
+  const branch = isBranchUser(useSession())
   const dims = useQuery({ queryKey: ['org-dimensions'], queryFn: () => api<Dimension[]>('/api/v1/org/dimensions') })
   const [dimension, setDimension] = useState('')
   const [unitId, setUnitId] = useState('')
@@ -30,7 +34,8 @@ export function useReportBy(reportDate?: string): { field: ReactNode; unitId: st
   const field = (
     <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
       <PickField label="Report by" value={dimension} onChange={(e) => { setDimension(e.target.value); setUnitId('') }} sx={{ minWidth: 170 }}>
-        <MenuItem value="">All offices</MenuItem>
+        {/* the server limits a branch user's report to their offices (Inc 167) */}
+        <MenuItem value="">{branch ? `All your ${unitWord}` : `All ${unitWord}`}</MenuItem>
         {(dims.data ?? []).map((d) => <MenuItem key={d.code} value={d.code}>{d.name}</MenuItem>)}
       </PickField>
       {dimension && (
@@ -39,7 +44,7 @@ export function useReportBy(reportDate?: string): { field: ReactNode; unitId: st
         </PickField>
       )}
       {dimension && (
-        <PickField label="Offices grouped as" value={basis} onChange={(e) => setBasis(e.target.value as ReportBasis)} sx={{ minWidth: 260 }}>
+        <PickField label={`${unitWord.charAt(0).toUpperCase()}${unitWord.slice(1)} grouped as`} value={basis} onChange={(e) => setBasis(e.target.value as ReportBasis)} sx={{ minWidth: 260 }}>
           <MenuItem value="REPORT_DATE">The structure stood on the report date</MenuItem>
           <MenuItem value="CURRENT">The structure stands now</MenuItem>
         </PickField>

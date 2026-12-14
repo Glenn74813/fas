@@ -313,7 +313,7 @@ function Penalties() {
               <TableCell>{x.recordedBy}, {formatDateTime(x.recordedAt)}</TableCell>
               <TableCell>{x.status === 'PENDING' && !x.mine && can('ap:penalty:approve') && <>
                 <Button size="small" onClick={() => { setReason(''); setDeciding({ ext: x, approve: true }) }}>Approve</Button>
-                <Button size="small" color="error" onClick={() => { setReason(''); setDeciding({ ext: x, approve: false }) }}>Reject</Button></>}</TableCell></TableRow>
+                <Button size="small" color="error" onClick={() => { setReason(''); setDeciding({ ext: x, approve: false }) }}>Disapprove</Button></>}</TableCell></TableRow>
           ))}
           {(exts.data ?? []).length === 0 && <TableRow><TableCell colSpan={9}>No extensions recorded.</TableCell></TableRow>}
         </TableBody>
@@ -321,7 +321,7 @@ function Penalties() {
       {adding && <ExtensionDialog onClose={() => setAdding(false)} />}
       {deciding && (
         <Dialog open onClose={() => setDeciding(null)} fullWidth maxWidth="sm">
-          <DialogTitle>{deciding.approve ? 'Approve' : 'Reject'} the extension of {deciding.ext.days} day(s)</DialogTitle>
+          <DialogTitle>{deciding.approve ? 'Approve' : 'Disapprove'} the extension of {deciding.ext.days} day(s)</DialogTitle>
           <DialogContent>
             <TextField label={deciding.approve ? 'Remarks (optional)' : 'Reason'} value={reason} onChange={(e) => setReason(e.target.value)} fullWidth multiline sx={{ mt: 1 }} required={!deciding.approve} />
           </DialogContent>
@@ -329,7 +329,7 @@ function Penalties() {
             <Button onClick={() => setDeciding(null)}>Close</Button>
             <Button variant="contained" color={deciding.approve ? 'primary' : 'error'} disabled={decide.isPending || (!deciding.approve && !reason.trim())}
               onClick={() => decide.mutate({ id: deciding.ext.id, approve: deciding.approve, reason }, { onSuccess: () => setDeciding(null) })}>
-              {deciding.approve ? 'Approve' : 'Reject'}</Button>
+              {deciding.approve ? 'Approve' : 'Disapprove'}</Button>
           </DialogActions>
         </Dialog>
       )}

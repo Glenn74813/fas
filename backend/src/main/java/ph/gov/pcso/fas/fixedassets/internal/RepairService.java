@@ -61,8 +61,9 @@ class RepairService {
 
     @Transactional
     public RepairView send(SendInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = assets.findByPublicId(in.assetId() == null ? new UUID(0, 0) : in.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         if (a.getStatus() != Asset.Status.IN_STORAGE && a.getStatus() != Asset.Status.ISSUED && a.getStatus() != Asset.Status.FOR_REPAIR) {
             throw new Errors.Conflict("ASSET_STATUS", a.getPropertyNo() + " is " + a.getStatus() + "; it cannot be sent for repair");
         }
@@ -92,8 +93,10 @@ class RepairService {
 
     @Transactional
     public RepairView close(UUID repairId, ReturnInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var r = repairs.findByPublicId(repairId).orElseThrow(() -> new Errors.NotFound("Repair"));
+        var item = assets.findById(r.getAssetId()).orElseThrow();
+        access.requireRecord(Fa.MANAGE, item.getOrgUnitId(), item.getFundCode(), "Repair");
         Repair.Outcome outcome;
         try {
             outcome = Repair.Outcome.valueOf(in.outcome() == null ? "" : in.outcome().trim().toUpperCase(Locale.ROOT));
@@ -123,18 +126,22 @@ class RepairService {
     /** Repairs open at any time in the period (TOR 22.9.1(13)); without dates, the current year to date. */
     @Transactional(readOnly = true)
     public RepairReport report(LocalDate from, LocalDate to) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var end = to == null ? clock.today() : to;
         var start = from == null ? end.withDayOfYear(1) : from;
-        var rows = repairs.during(start, end).stream().map(this::view).toList();
+        var rows = repairs.during(start, end).stream().filter(r -> {
+            var a = assets.findById(r.getAssetId()).orElseThrow();
+            return visible.allows(a.getOrgUnitId(), a.getFundCode());
+        }).map(this::view).toList();
         return new RepairReport(start, end, rows, rows.stream().map(RepairView::actualCost).filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add),
                 (int) rows.stream().filter(v -> v.status().equals("OPEN")).count());
     }
 
     @Transactional(readOnly = true)
     public List<RepairView> forAsset(UUID assetId) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
         var a = assets.findByPublicId(assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.READ, a.getOrgUnitId(), a.getFundCode(), "Asset");
         return repairs.findByAssetIdOrderBySentDateAsc(a.getId()).stream().map(this::view).toList();
     }
 

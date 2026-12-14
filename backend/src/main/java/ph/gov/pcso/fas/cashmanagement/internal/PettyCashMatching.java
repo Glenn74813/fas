@@ -68,30 +68,42 @@ class PettyCashMatching {
         this.clock = clock;
     }
 
-    private void requireRead() {
-        if (!access.can(CollectionService.REPORT, AccessGuard.Scope.ANY) && !access.can(PettyCashService.MANAGE, AccessGuard.Scope.ANY)
-                && !access.can("ap:dv:read", AccessGuard.Scope.ANY)) {
+    /** The scopes of the permissions that read vouchers; 403 when none is held anywhere. */
+    private List<ph.gov.pcso.fas.shared.security.DataScope> requireRead() {
+        var scopes = List.of(access.scopeOf(CollectionService.REPORT), access.scopeOf(PettyCashService.MANAGE), access.scopeOf("ap:dv:read"));
+        if (scopes.stream().allMatch(ph.gov.pcso.fas.shared.security.DataScope::isEmpty)) {
             throw new Errors.Forbidden("You may not see petty cash vouchers");
+        }
+        return scopes;
+    }
+
+    /** 404 unless one of the read permissions covers the fund's office and fund (Inc 164). */
+    private void requireFund(List<ph.gov.pcso.fas.shared.security.DataScope> scopes, PettyCashFund f, String what) {
+        if (scopes.stream().noneMatch(s -> s.allows(f.getOrgUnitId(), f.getFundCode()))) {
+            throw access.outOfScope(CollectionService.REPORT, what);
         }
     }
 
     /** The voucher with this PCV number and what was matched to it. */
     @Transactional(readOnly = true)
     public PcvMatch byNumber(String pcvNo) {
-        requireRead();
+        var scopes = requireRead();
         if (pcvNo == null || pcvNo.isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Enter the PCV number");
         }
         var v = vouchers.findByPcvNo(pcvNo.trim()).or(() -> vouchers.findByPcvNo(pcvNo.trim().toUpperCase()))
                 .orElseThrow(() -> new Errors.NotFound("Petty cash voucher " + pcvNo.trim()));
-        return match(v, funds.findById(v.getFundId()).orElseThrow(), clock.today(), rules.liquidation(clock.today()).liquidateWithinDays());
+        var fund = funds.findById(v.getFundId()).orElseThrow();
+        requireFund(scopes, fund, "Petty cash voucher " + pcvNo.trim());
+        return match(v, fund, clock.today(), rules.liquidation(clock.today()).liquidateWithinDays());
     }
 
     /** Every voucher of the fund dated in the period with its match. */
     @Transactional(readOnly = true)
     public MatchingReport report(UUID fundId, LocalDate from, LocalDate to) {
-        requireRead();
+        var scopes = requireRead();
         var f = funds.findByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund"));
+        requireFund(scopes, f, "Petty cash fund");
         var t = to == null ? clock.today() : to;
         var fr = from == null ? t.withDayOfMonth(1) : from;
         if (fr.isAfter(t)) {

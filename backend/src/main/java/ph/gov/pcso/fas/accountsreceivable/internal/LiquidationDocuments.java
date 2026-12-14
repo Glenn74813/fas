@@ -47,9 +47,10 @@ class LiquidationDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> report(Request r) {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         var l = liquidations.findByPublicId(r.id("Liquidation")).orElseThrow(() -> new Errors.NotFound("Liquidation"));
         var ca = advances.findById(l.getCashAdvanceId()).orElseThrow();
+        access.requireRecord(AgentService.READ, ca.getOrgUnitId(), ca.getFundCode(), "Liquidation");
         var emp = employees.findById(ca.getEmployeeId()).orElseThrow();
         var lines = l.getLines().stream().map(x -> row("description", x.getDescription(), "documentRef", x.getDocumentRef(), "accountCode", x.getAccountCode(),
                 "amount", amount(x.getAmount()))).toList();

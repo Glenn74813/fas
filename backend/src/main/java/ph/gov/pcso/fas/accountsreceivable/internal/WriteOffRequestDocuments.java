@@ -36,7 +36,27 @@ class WriteOffRequestDocuments implements SupportingDocumentPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can(AgentService.READ, AccessGuard.Scope.ANY);
+        try {
+            return inScope(UUID.fromString(ownerRef), AgentService.READ);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** Whether the user holds {@code permission} at the request's office for every fund on it (Inc 165). */
+    private boolean inScope(UUID id, String permission) {
+        var scope = access.scopeOf(permission);
+        if (scope.isEmpty() || scope.everything()) {
+            return scope.everything();
+        }
+        var unit = jdbc.sql("SELECT org_unit_id FROM ar.writeoff_request WHERE public_id = :id").param("id", id).query(Long.class).optional();
+        if (unit.isEmpty()) {
+            return false;
+        }
+        var funds = jdbc.sql("""
+                SELECT DISTINCT l.fund_code FROM ar.writeoff_request_line l JOIN ar.writeoff_request r ON r.id = l.request_id
+                WHERE r.public_id = :id""").param("id", id).query(String.class).list();
+        return ArScopes.allowsAll(scope, unit.get(), funds);
     }
 
     @Override
@@ -50,6 +70,6 @@ class WriteOffRequestDocuments implements SupportingDocumentPolicy {
         var status = jdbc.sql("SELECT status FROM ar.writeoff_request WHERE public_id = :id").param("id", id).query(String.class).optional()
                 .orElseThrow(() -> new Errors.NotFound("Write-off request"));
         return ("DRAFT".equals(status) || "PENDING".equals(status) || "AWAITING_COA".equals(status))
-                && access.can(WriteOffService.REQUEST, AccessGuard.Scope.ANY);
+                && inScope(id, WriteOffService.REQUEST);
     }
 }

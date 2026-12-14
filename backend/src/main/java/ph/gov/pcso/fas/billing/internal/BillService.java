@@ -144,9 +144,10 @@ class BillService implements BillingApi {
 
     @Transactional
     public BillView create(BillInput in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var b = new BillingStatement(null, null, currentUser.requireId(), clock.now());
         apply(b, in);
+        requireOffice(b);
         texts(b, in);
         bills.save(b);
         audit.record(AuditEntry.of(Bill.MODULE, "bills", "BILL_DRAFTED").object("BillingStatement", b.getPublicId()).build());
@@ -157,6 +158,7 @@ class BillService implements BillingApi {
     public BillView update(UUID id, BillInput in) {
         var b = own(id);
         apply(b, in);
+        requireOffice(b);
         texts(b, in);
         return view(bills.saveAndFlush(b));
     }
@@ -200,12 +202,23 @@ class BillService implements BillingApi {
     }
 
     private BillingStatement own(UUID id) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var b = bills.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+        access.requireRecord(Bill.CREATE, b.getOrgUnitId(), b.getFundCode(), "Bill");
         if (b.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this bill");
         }
         return b;
+    }
+
+    /** The billing office and fund chosen on a draft must be the user's (Inc 165). */
+    private void requireOffice(BillingStatement b) {
+        access.require(Bill.CREATE, AccessGuard.Scope.of(b.getOrgUnitId(), b.getFundCode()));
+    }
+
+    /** 404 unless the bill is in the user's scope for {@code permission} (403 without the permission anywhere). */
+    void requireBill(String permission, BillingStatement b) {
+        access.requireRecord(permission, b.getOrgUnitId(), b.getFundCode(), "Bill");
     }
 
     private void apply(BillingStatement b, BillInput in) {
@@ -393,8 +406,9 @@ class BillService implements BillingApi {
     /** E-mails the customer a private link to the bill (viewable online, with its data in the BIR's format) and records it as sent (TOR 26.2.1.4). */
     @Transactional
     public BillView send(UUID id, String to) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var b = bills.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+        requireBill(Bill.CREATE, b);
         var customer = customers.findById(b.getCustomerId()).orElseThrow();
         var address = blank(to) == null ? customer.getEmail() : to.trim();
         if (address == null) {
@@ -413,11 +427,12 @@ class BillService implements BillingApi {
 
     @Transactional
     public BillView requestCancel(UUID id, String reason) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         if (blank(reason) == null) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the bill is cancelled");
         }
         var b = bills.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+        requireBill(Bill.CREATE, b);
         if (b.getStatus() == BillingStatement.Status.DRAFT) {
             b.cancelDraft(reason.trim());
             return view(b);
@@ -484,16 +499,18 @@ class BillService implements BillingApi {
 
     @Transactional(readOnly = true)
     public List<BillView> list(UUID customerId, String status) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         Long customer = customerId == null ? null : customers.findByPublicId(customerId).map(Customer::getId).orElse(-1L);
         var s = blank(status) == null ? null : BillingStatement.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return bills.search(customer, s).stream().map(this::view).toList();
+        return bills.search(customer, s).stream().filter(b -> visible.allows(b.getOrgUnitId(), b.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public BillView get(UUID id) {
-        access.require(Bill.READ);
-        return view(bills.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill")));
+        access.requireAny(Bill.READ);
+        var b = bills.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+        requireBill(Bill.READ, b);
+        return view(b);
     }
 
     BillView view(BillingStatement b) {
@@ -561,9 +578,10 @@ class BillService implements BillingApi {
     /** A draft prepared by this module's statement features: links it to its origin and keeps its narrative. */
     @Transactional
     BillView draftLinked(BillInput in, String narrative, Long replacesBillId, Long penaltyOfBillId, Long recurringId) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var b = new BillingStatement(null, null, currentUser.requireId(), clock.now());
         apply(b, in);
+        requireOffice(b);
         texts(b, in);
         if (narrative != null) {
             b.narrative(checkedText(narrative, NARRATIVE_MAX, "narrative"));
@@ -599,11 +617,12 @@ class BillService implements BillingApi {
      */
     @Transactional
     public BillView revise(UUID id, String particulars, String narrative, String collectionInstructions, String reason) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         if (blank(reason) == null || reason.length() > 1000) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Say what is corrected, in up to 1,000 characters");
         }
         var b = bills.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+        requireBill(Bill.CREATE, b);
         var p = blank(particulars) == null ? b.getParticulars() : particulars.strip();
         if (p.length() > 1000) {
             throw new Errors.RuleViolation("TOO_LONG", "The particulars are up to 1,000 characters");
@@ -628,8 +647,9 @@ class BillService implements BillingApi {
 
     @Transactional(readOnly = true)
     public List<RevisionView> revisions(UUID id) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         var b = bills.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bill"));
+        requireBill(Bill.READ, b);
         return jdbc.sql("""
                 SELECT r.revision_no, r.reason, u.display_name, r.revised_at, r.before_json, r.after_json FROM bill.bill_revision r
                 JOIN iam.fas_user u ON u.id = r.revised_by WHERE r.bill_id = :b ORDER BY r.revision_no""").param("b", b.getId())

@@ -117,8 +117,10 @@ class CheckLifeCycleReports {
 
     @Transactional(readOnly = true)
     public Timeline timeline(UUID checkId) {
-        access.require(CheckService.READ);
+        access.requireAny(CheckService.READ);
         var r = rows("c.public_id = :id", Map.of("id", checkId)).stream().findFirst().orElseThrow(() -> new Errors.NotFound("Check"));
+        var account = banks.findById(r.bankId()).orElseThrow();
+        access.requireRecord(CheckService.READ, account.orgUnitId(), account.fundCode(), "Check"); // Inc 164
         var events = new ArrayList<Event>();
         var changes = history(List.of(r.id())).getOrDefault(r.id(), List.of());
         Instant firstSignature = null;
@@ -303,10 +305,10 @@ class CheckLifeCycleReports {
      */
     @Transactional(readOnly = true)
     public Monitor monitor(LocalDate asOf, UUID bankAccountId, String fund, boolean all) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var d = asOf == null ? clock.today() : asOf;
         var cutoff = d.plusDays(1).atStartOfDay(BusinessClock.BUSINESS_ZONE).toInstant();
-        var rows = filtered(d, bankAccountId, fund);
+        var rows = filtered(d, bankAccountId, fund, visible);
         var hist = history(rows.stream().map(Row::id).toList());
         var onHand = idsWith("SELECT DISTINCT check_id FROM chk.check_on_hand WHERE tagged_at < :t", cutoff);
         var reported = idsWith("""
@@ -348,11 +350,16 @@ class CheckLifeCycleReports {
         return new Monitor(d, rule == null ? null : rule.label(), target, stages, out);
     }
 
-    private List<Row> filtered(LocalDate d, UUID bankAccountId, String fund) {
+    /** {@code visible}: the checks of the user's bank accounts only (Inc 164). */
+    private List<Row> filtered(LocalDate d, UUID bankAccountId, String fund, ph.gov.pcso.fas.shared.security.DataScope visible) {
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
         var f = fund == null || fund.isBlank() ? null : fund.trim().toUpperCase(Locale.ROOT);
-        return rows("c.prepared_at < :t AND (:b IS NULL OR c.bank_account_id = :b) AND (:f IS NULL OR b.fund_code = :f)",
-                Map.of("t", utc(d.plusDays(1)), "b", new SqlParameterValue(Types.BIGINT, bank), "f", new SqlParameterValue(Types.NVARCHAR, f)));
+        var inScope = BankAccountDirectory.inScope(visible, "c.bank_account_id", "lc");
+        var params = new HashMap<String, Object>(inScope.params());
+        params.put("t", utc(d.plusDays(1)));
+        params.put("b", new SqlParameterValue(Types.BIGINT, bank));
+        params.put("f", new SqlParameterValue(Types.NVARCHAR, f));
+        return rows("c.prepared_at < :t AND (:b IS NULL OR c.bank_account_id = :b) AND (:f IS NULL OR b.fund_code = :f) AND " + inScope.sql(), params);
     }
 
     private java.util.Set<Long> idsWith(String sql, Instant cutoff) {
@@ -378,11 +385,11 @@ class CheckLifeCycleReports {
      */
     @Transactional(readOnly = true)
     public StaleList stale(LocalDate asOf, UUID bankAccountId, String fund) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var d = asOf == null ? clock.today() : asOf;
         var cutoff = d.plusDays(1).atStartOfDay(BusinessClock.BUSINESS_ZONE).toInstant();
         var rule = stalePeriod.on(d).orElse(null);
-        var rows = filtered(d, bankAccountId, fund).stream().filter(r -> r.releasedAt() != null && r.releasedAt().isBefore(cutoff)).toList();
+        var rows = filtered(d, bankAccountId, fund, visible).stream().filter(r -> r.releasedAt() != null && r.releasedAt().isBefore(cutoff)).toList();
         var hist = history(rows.stream().map(Row::id).toList());
         var out = new ArrayList<StaleRow>();
         var today = clock.today();
@@ -445,7 +452,8 @@ class CheckLifeCycleReports {
      */
     @Transactional(readOnly = true)
     public PaidRegister paid(LocalDate from, LocalDate to, String fund, String status) {
-        access.require(CheckService.READ);
+        // Inc 164: by the voucher's office and fund
+        var inScope = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(CheckService.READ), "d.org_unit_id", "d.fund_code", "pd");
         var f = from == null ? clock.today().withDayOfMonth(1) : from;
         var t = to == null ? clock.today() : to;
         var s = status == null || status.isBlank() ? "ALL" : status.trim().toUpperCase(Locale.ROOT);
@@ -461,8 +469,8 @@ class CheckLifeCycleReports {
                            p.tagged_at, c.released_to, rd.payee_or_no, rd.payee_or_date, p.lifted_by, p.lifted_at, p.lifted_reason
                     FROM chk.paid_tag p JOIN ap.disbursement_voucher d ON d.id = p.dv_id
                     LEFT JOIN chk.[check] c ON c.id = p.check_id LEFT JOIN chk.check_release_detail rd ON rd.check_id = c.id
-                    WHERE p.paid_on BETWEEN :f AND :t AND (:fd IS NULL OR d.fund_code = :fd) ORDER BY p.paid_on, d.dv_no""")
-                    .param("f", f).param("t", t).param("fd", fd)
+                    WHERE p.paid_on BETWEEN :f AND :t AND (:fd IS NULL OR d.fund_code = :fd) AND\s""" + inScope.sql() + " ORDER BY p.paid_on, d.dv_no")
+                    .params(inScope.params()).param("f", f).param("t", t).param("fd", fd)
                     .query((rs, n) -> new Head(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getObject(4, LocalDate.class), rs.getString(5),
                             rs.getString(6), rs.getBigDecimal(7), rs.getObject(8, LocalDate.class), rs.getString(9), rs.getString(10), rs.getObject(11, Long.class),
                             instant(rs.getObject(12, LocalDateTime.class)), rs.getString(13), rs.getString(14), rs.getObject(15, LocalDate.class),
@@ -471,8 +479,8 @@ class CheckLifeCycleReports {
         if (!"PAID".equals(s)) {
             heads.addAll(jdbc.sql("""
                     SELECT d.id, d.public_id, d.dv_no, d.dv_date, d.fund_code, d.payee_name, d.net_amount
-                    FROM ap.disbursement_voucher d WHERE d.status = 'APPROVED' AND (:fd IS NULL OR d.fund_code = :fd) ORDER BY d.dv_date, d.dv_no""")
-                    .param("fd", fd).query((rs, n) -> new Head(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getObject(4, LocalDate.class),
+                    FROM ap.disbursement_voucher d WHERE d.status = 'APPROVED' AND (:fd IS NULL OR d.fund_code = :fd) AND\s""" + inScope.sql()
+                    + " ORDER BY d.dv_date, d.dv_no").params(inScope.params()).param("fd", fd).query((rs, n) -> new Head(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getObject(4, LocalDate.class),
                             rs.getString(5), rs.getString(6), rs.getBigDecimal(7), null, null, null, null, null, null, null, null, null, null, null)).list());
         }
         for (var h : heads) {

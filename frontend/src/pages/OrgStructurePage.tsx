@@ -132,7 +132,7 @@ function Funds() {
             {open.map((r) => (
               <TableRow key={r.id}>
                 <TableCell>{r.code} · {r.name}</TableCell><TableCell>{r.reason}</TableCell><TableCell>{formatDate(r.requestedAt)}</TableCell>
-                <TableCell><Chip size="small" color={r.status === 'PENDING' ? 'warning' : 'default'} label={r.status === 'PENDING' ? 'Awaiting approval' : r.status === 'REJECTED' ? 'Rejected' : 'Withdrawn'} />
+                <TableCell><Chip size="small" color={r.status === 'PENDING' ? 'warning' : 'default'} label={r.status === 'PENDING' ? 'Awaiting approval' : r.status === 'REJECTED' ? 'Disapproved' : 'Withdrawn'} />
                   {r.decisionReason && <Typography variant="caption" sx={{ display: 'block' }}>{r.decisionReason}</Typography>}</TableCell>
               </TableRow>
             ))}

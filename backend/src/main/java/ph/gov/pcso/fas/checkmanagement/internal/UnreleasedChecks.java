@@ -44,15 +44,15 @@ class UnreleasedCheckService {
 
     @Transactional(readOnly = true)
     public Listing list(LocalDate asOf) {
-        access.require(CheckService.READ);
+        var inScope = ph.gov.pcso.fas.cashmanagement.BankAccountDirectory.inScope(access.requireAny(CheckService.READ), "c.bank_account_id", "uc");
         var d = asOf == null ? clock.today() : asOf;
         // the status as it stood at the date: released later still counts as unreleased then
         var rows = jdbc.sql("""
                 SELECT b.code, b.gl_account_code, b.fund_code, c.check_no, c.check_date, c.payee_name, c.amount, c.status, v.dv_no
                 FROM chk.[check] c JOIN cash.bank_account b ON b.id = c.bank_account_id JOIN ap.disbursement_voucher v ON v.id = c.dv_id
                 WHERE c.check_date <= :d AND c.status NOT IN ('CANCELLED', 'STALE')
-                  AND (c.released_at IS NULL OR CAST(c.released_at AS DATE) > :d)
-                ORDER BY b.code, c.check_date, c.check_no""").param("d", d)
+                  AND (c.released_at IS NULL OR CAST(c.released_at AS DATE) > :d) AND\s""" + inScope.sql() + " ORDER BY b.code, c.check_date, c.check_no")
+                .params(inScope.params()).param("d", d)
                 .query((rs, n) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6),
                         rs.getBigDecimal(7), rs.getString(8), rs.getString(9))).list();
         var totals = new java.util.LinkedHashMap<String, Total>();

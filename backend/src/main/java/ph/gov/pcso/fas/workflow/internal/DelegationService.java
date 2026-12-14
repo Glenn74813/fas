@@ -46,7 +46,8 @@ class DelegationService {
 
     @Transactional
     public DelegationView create(UUID delegatePublicId, String documentType, LocalDate from, LocalDate to, String reason) {
-        access.require(CREATE);
+        // OFFICE permission: a branch approver may delegate too; the delegate acts only within the delegator's own scope (Inc 166)
+        access.requireAny(CREATE);
         long delegator = actor();
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why authority is delegated (e.g. leave, travel)");

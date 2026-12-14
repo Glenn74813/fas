@@ -122,6 +122,7 @@ class Bir2307Service {
 
     @Transactional(readOnly = true)
     public Certificate certificate(UUID supplierId, int year, int quarter) {
+        access.require(VoucherService.READ); // all of the supplier's vouchers of the quarter: head office (one TIN)
         return certificate(supplierId, year, quarter, null);
     }
 
@@ -131,11 +132,14 @@ class Bir2307Service {
      */
     @Transactional(readOnly = true)
     public Certificate voucherCertificate(UUID voucherId) {
-        access.require(VoucherService.READ);
+        access.requireAny(VoucherService.READ);
         var dv = jdbc.sql("""
-                SELECT dv.id, s.public_id, dv.dv_date, dv.dv_no, dv.status FROM ap.disbursement_voucher dv JOIN sup.supplier s ON s.id = dv.supplier_id
+                SELECT dv.id, s.public_id, dv.dv_date, dv.dv_no, dv.status, dv.org_unit_id, dv.fund_code FROM ap.disbursement_voucher dv
+                JOIN sup.supplier s ON s.id = dv.supplier_id
                 WHERE dv.public_id = :id""").param("id", voucherId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getObject(2, UUID.class),
-                rs.getObject(3, LocalDate.class), rs.getString(4), rs.getString(5)}).optional().orElseThrow(() -> new Errors.NotFound("Voucher"));
+                rs.getObject(3, LocalDate.class), rs.getString(4), rs.getString(5), rs.getLong(6), rs.getString(7)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(VoucherService.READ, (Long) dv[5], (String) dv[6], "Voucher"); // one voucher's certificate: its office (Inc 165)
         var date = (LocalDate) dv[2];
         if (!STATUSES.contains("'" + dv[4] + "'")) {
             throw new Errors.RuleViolation("VOUCHER_NOT_APPROVED", "A certificate is issued for an approved voucher");
@@ -148,7 +152,6 @@ class Bir2307Service {
     }
 
     private Certificate certificate(UUID supplierId, int year, int quarter, Long voucherId) {
-        access.require(VoucherService.READ);
         var q = quarter(year, quarter);
         var supplier = suppliers.findAsOf(supplierId, q[1]).orElseThrow(() -> new Errors.NotFound("Supplier")); // TOR 12.8
         var agent = config.effective(AGENT_KEY, q[1]).map(v -> parseAgent(v.value(), json)).orElseThrow(() -> new Errors.RuleViolation(

@@ -59,9 +59,12 @@ class CheckReleasedVoids {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final CheckScope scope; // Inc 164
 
     CheckReleasedVoids(JdbcClient jdbc, CheckRepository checks, CheckJournalVouchers jevs, DisbursementApi vouchers, BankAccountDirectory banks,
-            WorkflowApi workflow, UserDirectory users, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+            WorkflowApi workflow, UserDirectory users, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
+            CheckScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.checks = checks;
         this.jevs = jevs;
@@ -86,9 +89,7 @@ class CheckReleasedVoids {
     /** Tags a released check returned uncashed for voiding; its reversing JEV is generated now and held for the approval. */
     @Transactional
     public ReleasedVoid request(UUID checkId, VoidInput in) {
-        if (!access.can(CheckTagging.RELEASE, AccessGuard.Scope.ANY) && !access.can(CheckService.PREPARE, AccessGuard.Scope.ANY)) {
-            access.require(CheckService.PREPARE);
-        }
+        scope.requireAnyOf(CheckTagging.RELEASE, CheckService.PREPARE);
         var source = in.source() == null || in.source().isBlank() ? "CASHIER" : in.source().trim().toUpperCase(Locale.ROOT);
         if (!SOURCES.contains(source)) {
             throw new Errors.RuleViolation("INVALID_SOURCE", "Say whether the check came back to the cashier or the bank reported it");
@@ -103,7 +104,7 @@ class CheckReleasedVoids {
             throw new Errors.RuleViolation("REQUIRED", "Give the bank's reference for its report");
         }
         var c = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
-        var bank = banks.findById(c.getBankAccountId()).orElseThrow();
+        var bank = scope.requireEither(CheckTagging.RELEASE, CheckService.PREPARE, c.getBankAccountId(), "Check");
         if (jdbc.sql("SELECT COUNT(*) FROM chk.check_replacement WHERE new_check_id = :id").param("id", c.getId()).query(Long.class).single() > 0) {
             throw new Errors.RuleViolation("REPLACEMENT_CHECK", "Check " + c.getCheckNo() + " replaces a stale or lost check; tag it stale or lost instead");
         }
@@ -127,7 +128,7 @@ class CheckReleasedVoids {
                 VALUES (:id, :c, :s, :d, :ref, :r, 'PENDING', :by, :at)""").param("id", id).param("c", c.getId()).param("s", source).param("d", returned)
                 .param("ref", text(bankRef)).param("r", abbreviate(why, 1000)).param("by", currentUser.requireId()).param("at", utc(clock.now())).update();
         workflow.start(new WorkflowApi.StartRequest(WORKFLOW, id.toString(), "Void released check " + c.getCheckNo() + " (" + bank.code() + ") · "
-                + c.getPayeeName(), c.getAmount(), "PHP", null, null, Set.of()));
+                + c.getPayeeName(), c.getAmount(), "PHP", bank.fundCode(), bank.orgUnitId(), Set.of()));
         jevs.generate(c, "VOIDED", text, currentUser.requireId()); // held until approved, as in TOR 15.8
         audit.record(AuditEntry.of(CheckService.MODULE, "checks", "CHECK_VOID_REQUESTED").object("Check", bank.code() + ":" + c.getCheckNo())
                 .severity(AuditEntry.Severity.HIGH).reason(text).build());
@@ -187,12 +188,14 @@ class CheckReleasedVoids {
 
     @Transactional(readOnly = true)
     public List<ReleasedVoid> list(String status, UUID checkId) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "c.bank_account_id", "rv");
         Long check = checkId == null ? null : checks.findByPublicId(checkId).map(Check::getId).orElse(-1L);
         var s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         return jdbc.sql("""
-                SELECT public_id FROM chk.released_check_void WHERE (:s IS NULL OR status = :s) AND (:c IS NULL OR check_id = :c)
-                ORDER BY requested_at DESC""").param("s", new SqlParameterValue(Types.NVARCHAR, s)).param("c", new SqlParameterValue(Types.BIGINT, check))
+                SELECT v.public_id FROM chk.released_check_void v JOIN chk.[check] c ON c.id = v.check_id
+                WHERE (:s IS NULL OR v.status = :s) AND (:c IS NULL OR v.check_id = :c) AND\s""" + inScope.sql() + " ORDER BY v.requested_at DESC")
+                .params(inScope.params()).param("s", new SqlParameterValue(Types.NVARCHAR, s)).param("c", new SqlParameterValue(Types.BIGINT, check))
                 .query(UUID.class).list().stream().map(this::find).toList();
     }
 

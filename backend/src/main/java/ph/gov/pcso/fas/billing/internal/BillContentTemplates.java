@@ -79,20 +79,58 @@ class BillContentTemplates {
 
     @Transactional(readOnly = true)
     public List<ContentTemplateView> list(boolean includeRetired) {
-        access.require(Bill.READ);
-        return jdbc.sql(SELECT + (includeRetired ? "" : " WHERE t.status = 'ACTIVE'") + " ORDER BY t.status, t.name").query(this::row).list();
+        var visible = access.requireAny(Bill.READ);
+        var rows = jdbc.sql(SELECT + (includeRetired ? "" : " WHERE t.status = 'ACTIVE'") + " ORDER BY t.status, t.name").query(this::row).list();
+        if (visible.everything()) {
+            return rows;
+        }
+        var allowed = new java.util.HashSet<UUID>();
+        jdbc.sql("SELECT public_id, org_unit_id, fund_code FROM bill.content_template").query(rs -> {
+            if (usable(visible, rs.getObject(2, Long.class), rs.getString(3))) {
+                allowed.add(UUID.fromString(rs.getString(1)));
+            }
+        });
+        return rows.stream().filter(r -> allowed.contains(r.id())).toList();
+    }
+
+    /**
+     * Inc 165: a template without an office is shared by every office; one of an office is that office's (any fund
+     * of the grant there when it names no fund). Shared templates are kept by head office.
+     */
+    private static boolean usable(ph.gov.pcso.fas.shared.security.DataScope scope, Long unit, String fund) {
+        return scope.everything() || unit == null || (fund == null ? scope.allowsUnit(unit) : scope.allows(unit, fund));
+    }
+
+    /** 404 unless the template is usable by the user under {@code permission}. */
+    void requireUsable(String permission, Long unit, String fund) {
+        if (!usable(access.requireAny(permission), unit, fund)) {
+            throw access.outOfScope(permission, "Bill template");
+        }
+    }
+
+    /** Keeping a template: an office's needs the permission there; a shared one (no office) needs it without an office limit. */
+    private void requireKeeper(Long unit, String fund) {
+        access.require(Bill.CREATE, AccessGuard.Scope.of(unit, unit == null ? null : fund));
+    }
+
+    private Object[] placement(UUID id) {
+        return jdbc.sql("SELECT org_unit_id, fund_code FROM bill.content_template WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> new Object[] {rs.getObject(1, Long.class), rs.getString(2)}).optional().orElseThrow(() -> new Errors.NotFound("Bill template"));
     }
 
     @Transactional(readOnly = true)
     public ContentTemplateView get(UUID id) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
+        var p = placement(id);
+        requireUsable(Bill.READ, (Long) p[0], (String) p[1]);
         return find(id);
     }
 
     @Transactional
     public ContentTemplateView create(ContentTemplateInput in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var v = validate(in, null);
+        requireKeeper(v.unit(), v.fund());
         var id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO bill.content_template (public_id, name, description, customer_id, fund_code, org_unit_id, particulars, narrative,
@@ -108,12 +146,15 @@ class BillContentTemplates {
 
     @Transactional
     public ContentTemplateView update(UUID id, ContentTemplateInput in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var current = lock(id);
+        requireUsable(Bill.CREATE, (Long) current.content().get("orgUnitId"), (String) current.content().get("fundCode"));
+        requireKeeper((Long) current.content().get("orgUnitId"), (String) current.content().get("fundCode"));
         if (!"ACTIVE".equals(current.status())) {
             throw new Errors.Conflict("TEMPLATE_RETIRED", "A retired template is kept as it was; save a new one instead");
         }
         var v = validate(in, current.id());
+        requireKeeper(v.unit(), v.fund());
         jdbc.sql("""
                 UPDATE bill.content_template SET name = :name, description = :d, customer_id = :c, fund_code = :f, org_unit_id = :u, particulars = :p,
                     narrative = :n, collection_instructions = :ci, lines_json = :lines, due_days = :due, updated_by = :by, updated_at = :at,
@@ -129,11 +170,13 @@ class BillContentTemplates {
     /** Retires a template: no new bills or schedules start from it; those made from it keep the link. */
     @Transactional
     public ContentTemplateView retire(UUID id, String reason) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Say why the template is retired");
         }
         var current = lock(id);
+        requireUsable(Bill.CREATE, (Long) current.content().get("orgUnitId"), (String) current.content().get("fundCode"));
+        requireKeeper((Long) current.content().get("orgUnitId"), (String) current.content().get("fundCode"));
         if (!"ACTIVE".equals(current.status())) {
             throw new Errors.Conflict("TEMPLATE_RETIRED", "The template is already retired");
         }
@@ -151,8 +194,9 @@ class BillContentTemplates {
     /** Drafts a one-time bill from the template (TOR 16.1); the draft is the caller's to review and finalize. */
     @Transactional
     public BillService.BillView draftBill(UUID id, ContentTemplateBill in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var t = active(id);
+        requireUsable(Bill.CREATE, t.orgUnitId(), t.fundCode());
         var date = in == null || in.billDate() == null ? clock.today() : in.billDate();
         var customer = in != null && in.customerId() != null ? in.customerId()
                 : t.customerId() == null ? null : customers.findById(t.customerId()).map(Customer::getPublicId).orElse(null);

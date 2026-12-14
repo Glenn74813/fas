@@ -135,9 +135,11 @@ class ReportDrilldown {
             to = period.endDate();
         }
         var def = definition(code, to);
-        var fund = q.fund() == null || q.fund().isBlank() ? (def.fund() == null ? null : def.fund()) : q.fund().trim().toUpperCase(Locale.ROOT);
+        String fund = q.fund() == null || q.fund().isBlank() ? (def.fund() == null ? null : def.fund()) : q.fund().trim().toUpperCase(Locale.ROOT);
         var by = dimensions.filter(q.dimension() == null ? ReportingDimensions.By.ALL : q.dimension(), to);
-        var units = units(q.orgUnitId(), by, to);
+        var narrowed = statements.narrow(units(q.orgUnitId(), by, to), fund);
+        var units = narrowed.orgUnitIds();
+        fund = narrowed.fundCode();
         var basis = switch (def.layout().basis()) {
             case BALANCE -> StatementLayout.Basis.CLOSING;
             case ACTIVITY -> StatementLayout.Basis.ACTIVITY;
@@ -337,6 +339,9 @@ class ReportDrilldown {
         var j = jdbc.sql("SELECT id, source_module, source_ref, idempotency_key, journal_type FROM acct.journal WHERE public_id = :id").param("id", journalId)
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Journal " + journalId));
+        if (!journalVisible((Long) j[0])) {
+            throw access.outOfScope(JOURNAL_READ, "Journal " + journalId);
+        }
         var links = jdbc.sql("SELECT source_type, source_ref FROM acct.posting_link WHERE journal_id = :id ORDER BY id").param("id", j[0])
                 .query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).list();
         var batch = importBatch((String) j[3]);
@@ -366,8 +371,12 @@ class ReportDrilldown {
     }
 
     private SourceDocumentView view(String type, String ref, String module, ImportBatch batch) {
+        var journals = journalsOf(type, ref, null);
+        if (journals.isEmpty() && !journalScope().everything()) {
+            throw access.outOfScope(JOURNAL_READ, "Source document"); // another branch's document, or none posted
+        }
         var header = sources.stream().filter(s -> s.sourceTypes().contains(type)).findFirst().flatMap(s -> s.find(type, ref)).orElse(null);
-        return new SourceDocumentView(type, ref, module, header, journalsOf(type, ref, null), batch);
+        return new SourceDocumentView(type, ref, module, header, journals, batch);
     }
 
     private List<JournalRef> journalsOf(String type, String ref, Long journalId) {
@@ -376,11 +385,36 @@ class ReportDrilldown {
                     SELECT j.public_id, j.journal_no, j.posting_date, j.status, j.total_debit, NULL, j.description FROM acct.journal j WHERE j.id = :id""")
                     .param("id", journalId).query(this::journalRef).list();
         }
+        var params = new java.util.HashMap<String, Object>();
+        var inScope = journalCondition(params);
         return jdbc.sql("""
                 SELECT j.public_id, j.journal_no, j.posting_date, j.status, j.total_debit, l.event, j.description
                 FROM acct.posting_link l JOIN acct.journal j ON j.id = l.journal_id
-                WHERE l.source_type = :t AND l.source_ref = :r ORDER BY j.posting_date, j.id""").param("t", type).param("r", ref)
-                .query(this::journalRef).list();
+                WHERE l.source_type = :t AND l.source_ref = :r %s ORDER BY j.posting_date, j.id""".formatted(inScope)).params(params)
+                .param("t", type).param("r", ref).query(this::journalRef).list();
+    }
+
+    /** The scope a user reads journals in from here: the journal permission's, else the statements' (Inc 163). */
+    private ph.gov.pcso.fas.shared.security.DataScope journalScope() {
+        var s = access.scopeOf(JOURNAL_READ);
+        return s.isEmpty() ? access.scopeOf(StatementService.READ) : s;
+    }
+
+    /** " AND ..." keeping the journals (aliased j) with a line in the user's offices and funds; "" for head office. */
+    private String journalCondition(java.util.Map<String, Object> params) {
+        var s = journalScope();
+        if (s.everything()) {
+            return "";
+        }
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(s, "djl.org_unit_id", "djl.fund_code", "dsc");
+        params.putAll(f.params());
+        return " AND EXISTS (SELECT 1 FROM acct.journal_line djl WHERE djl.journal_id = j.id AND " + f.sql() + ")";
+    }
+
+    private boolean journalVisible(long journalId) {
+        var params = new java.util.HashMap<String, Object>();
+        params.put("vj", journalId);
+        return jdbc.sql("SELECT COUNT(*) FROM acct.journal j WHERE j.id = :vj" + journalCondition(params)).params(params).query(Long.class).single() > 0;
     }
 
     private JournalRef journalRef(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
@@ -408,8 +442,8 @@ class ReportDrilldown {
     }
 
     private void requireJournalRead() {
-        if (!access.can(JOURNAL_READ, AccessGuard.Scope.ANY) && !access.can(StatementService.READ, AccessGuard.Scope.ANY)) {
-            access.require(JOURNAL_READ);
+        if (access.scopeOf(JOURNAL_READ).isEmpty() && access.scopeOf(StatementService.READ).isEmpty()) {
+            access.requireAny(JOURNAL_READ);
         }
     }
 
@@ -443,9 +477,11 @@ class ReportDrilldown {
         var code = accountCode.trim();
         var account = chart.account(code, last.endDate()).or(() -> chart.account(code, first.startDate()))
                 .orElseThrow(() -> new Errors.NotFound("Account " + code));
-        var fund = fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT);
         var by = dimensions.filter(dimension == null ? ReportingDimensions.By.ALL : dimension, last.endDate());
-        var units = units(orgUnitId, by, last.endDate());
+        var narrowed = statements.narrow(units(orgUnitId, by, last.endDate()),
+                fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT));
+        var fund = narrowed.fundCode();
+        var units = narrowed.orgUnitIds();
         // the account and every account below it (a summary account gathers its detail accounts)
         var ids = new HashSet<Long>();
         for (var a : chart.chartOn(last.endDate())) {

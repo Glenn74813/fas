@@ -96,13 +96,15 @@ class RemittanceService {
     /** Assigns an unmatched remittance to an agent (e.g. a mistyped agency code) and applies it. */
     @Transactional
     public RemittanceView assign(UUID id, String agencyCode, String note) {
-        access.require(UPLOAD);
+        access.requireAny(UPLOAD);
         if (note == null || note.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the remittance belongs to this agency");
         }
         var r = remittances.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Remittance"));
+        requireRemittance(UPLOAD, r);
         var agent = agents.findByAgencyCode(agencyCode == null ? "" : agencyCode.trim().toUpperCase(Locale.ROOT))
                 .orElseThrow(() -> new Errors.NotFound("Agency " + agencyCode));
+        ArScopes.requireUnit(access, UPLOAD, agent.getBranchUnitId(), "Agency " + agencyCode);
         r.matchedTo(agent.getId());
         audit.record(AuditEntry.of(AgentService.MODULE, "remittances", "REMITTANCE_ASSIGNED").object("Remittance", r.getBankRef())
                 .severity(AuditEntry.Severity.MEDIUM).reason(note).after(Map.of("reported", r.getReportedAgencyCode(), "assigned",
@@ -114,8 +116,9 @@ class RemittanceService {
     /** Tries again, e.g. once PCSO has approved the rule for short remittances, or to release a held one. */
     @Transactional
     public RemittanceView retry(UUID id) {
-        access.require(UPLOAD);
+        access.requireAny(UPLOAD);
         var r = remittances.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Remittance"));
+        requireRemittance(UPLOAD, r);
         if (r.getAgentId() == null) {
             throw new Errors.RuleViolation("REMITTANCE_UNMATCHED", "Assign the remittance to an agency first");
         }
@@ -126,15 +129,31 @@ class RemittanceService {
     /** Puts an irregular remittance on hold with an explanation (TOR 25.1.16); it is not applied until released. */
     @Transactional
     public RemittanceView hold(UUID id, String note) {
-        access.require(UPLOAD);
+        access.requireAny(UPLOAD);
         if (note == null || note.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Explain why the remittance is held");
         }
         var r = remittances.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Remittance"));
+        requireRemittance(UPLOAD, r);
         r.waiting("HELD", note.trim());
         audit.record(AuditEntry.of(AgentService.MODULE, "remittances", "REMITTANCE_HELD").object("Remittance", r.getBankRef())
                 .severity(AuditEntry.Severity.MEDIUM).reason(note).build());
         return view(r);
+    }
+
+    /** A remittance is placed by its collecting bank account's office and fund, as deposits are (Inc 165). */
+    private boolean inScope(ph.gov.pcso.fas.shared.security.DataScope scope, Remittance r) {
+        if (scope.everything()) {
+            return true;
+        }
+        var bank = banks.findById(r.getBankAccountId()).orElseThrow();
+        return scope.allows(bank.orgUnitId(), bank.fundCode());
+    }
+
+    private void requireRemittance(String permission, Remittance r) {
+        if (!inScope(access.requireAny(permission), r)) {
+            throw access.outOfScope(permission, "Remittance");
+        }
     }
 
     private void apply(Remittance r) {
@@ -204,17 +223,17 @@ class RemittanceService {
 
     @Transactional(readOnly = true)
     public List<RemittanceView> list(LocalDate from, LocalDate to) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t : from;
-        return remittances.between(f, t).stream().map(this::view).toList();
+        return remittances.between(f, t).stream().filter(r -> inScope(visible, r)).map(this::view).toList();
     }
 
     /** Remittances not yet applied (unmatched, waiting for a rule, or held), for follow-up (TOR 25.1.15(4), 25.1.16). */
     @Transactional(readOnly = true)
     public List<RemittanceView> exceptions() {
-        access.require(AgentService.READ);
-        return remittances.exceptions().stream().map(this::view).toList();
+        var visible = access.requireAny(AgentService.READ);
+        return remittances.exceptions().stream().filter(r -> inScope(visible, r)).map(this::view).toList();
     }
 
     record MonitoringRow(String bankName, String bankAccountCode, String agencyCode, String agencyName, BigDecimal amountDue,
@@ -224,10 +243,13 @@ class RemittanceService {
     /** Daily monitoring: bank, agency, amount due, actual bank remittance and shortage/(overage) (TOR 25.1.13). */
     @Transactional(readOnly = true)
     public List<MonitoringRow> monitoring(LocalDate date) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var d = date == null ? clock.today() : date;
         var out = new ArrayList<MonitoringRow>();
         for (var r : remittances.between(d, d)) {
+            if (!inScope(visible, r)) {
+                continue;
+            }
             var bank = banks.findById(r.getBankAccountId()).orElseThrow();
             var agent = r.getAgentId() == null ? null : agents.findById(r.getAgentId()).orElseThrow();
             var due = r.getAmountDue() != null ? r.getAmountDue() : agent == null ? null : receivableService.openTotal(agent.getId());

@@ -98,7 +98,10 @@ class CashRequirementReport {
      */
     @Transactional(readOnly = true)
     public Requirement requirement(String fundCode, LocalDate through, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        // Inc 164: vouchers and orders of the user's offices and funds, and their bank accounts' cash
+        var dvScope = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "dv.org_unit_id", "dv.fund_code", "crd");
+        var poScope = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "po.org_unit_id", "po.fund_code", "crp");
         var today = clock.today();
         var horizon = through == null ? today.plusDays(30) : through;
         if (horizon.isBefore(today)) {
@@ -118,7 +121,7 @@ class CashRequirementReport {
                 JOIN sup.supplier s ON s.id = dv.supplier_id
                 LEFT JOIN ap.dv_funding f ON f.dv_id = dv.id
                 WHERE dv.status = 'APPROVED' AND (:fund IS NULL OR dv.fund_code = :fund) AND (:allUnits = 1 OR dv.org_unit_id IN (:units))
-                ORDER BY dv.dv_date, dv.dv_no""")
+                  AND\s""" + dvScope.sql() + " ORDER BY dv.dv_date, dv.dv_no").params(dvScope.params())
                 .param("fund", new org.springframework.jdbc.core.SqlParameterValue(java.sql.Types.NVARCHAR, fund))
                 .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> {
@@ -143,8 +146,8 @@ class CashRequirementReport {
                     FROM procurement.purchase_order po
                     JOIN sup.supplier s ON s.id = po.supplier_id
                     WHERE po.status IN ('APPROVED', 'PARTIALLY_SERVED', 'SERVED') AND (:fund IS NULL OR po.fund_code = :fund)
-                      AND (:allUnits = 1 OR po.org_unit_id IN (:units))
-                    ORDER BY po.expected_delivery, po.po_no""")
+                      AND (:allUnits = 1 OR po.org_unit_id IN (:units)) AND\s""" + poScope.sql()
+                    + " ORDER BY po.expected_delivery, po.po_no").params(poScope.params())
                     .param("fund", new org.springframework.jdbc.core.SqlParameterValue(java.sql.Types.NVARCHAR, fund))
                     .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                     .query((rs, n) -> {
@@ -170,7 +173,7 @@ class CashRequirementReport {
         var accounts = new HashMap<String, List<String>>();
         var seen = new HashSet<String>();
         for (var b : banks.all()) {
-            if (!b.active() || fund != null && !fund.equals(b.fundCode())) {
+            if (!b.active() || fund != null && !fund.equals(b.fundCode()) || !visible.allows(b.orgUnitId(), b.fundCode())) {
                 continue;
             }
             accounts.computeIfAbsent(b.fundCode(), k -> new ArrayList<>()).add(b.code());

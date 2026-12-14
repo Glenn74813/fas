@@ -339,7 +339,7 @@ function MyTasks() {
                 <Button size="small" onClick={() => setHistoryOf(t.instanceId)}>History</Button>
                 <Button size="small" onClick={() => setActing({ task: t, decision: 'approve' })}>Approve</Button>
                 <Button size="small" onClick={() => setActing({ task: t, decision: 'return' })}>Return</Button>
-                <Button size="small" color="error" onClick={() => setActing({ task: t, decision: 'reject' })}>Reject</Button>
+                <Button size="small" color="error" onClick={() => setActing({ task: t, decision: 'reject' })}>Disapprove</Button>
                 {can('wf:task:reassign') && <Button size="small" onClick={() => setReassigning(t)}>Reassign</Button>}
               </TableCell>
             </TableRow>
@@ -349,11 +349,11 @@ function MyTasks() {
       </Table>
       {acting && (
         <ReasonDialog open
-          title={`${acting.decision === 'approve' ? 'Approve' : acting.decision === 'return' ? 'Return for correction' : 'Reject'}: ${acting.task.summary}`}
+          title={`${acting.decision === 'approve' ? 'Approve' : acting.decision === 'return' ? 'Return for correction' : 'Disapprove'}: ${acting.task.summary}`}
           description={acting.decision === 'approve'
             ? `Your approval is recorded${acting.task.actingForName ? ` as delegate of ${acting.task.actingForName}` : ''}. You cannot act on another level of the same document.`
             : acting.decision === 'return' ? 'The submitter will see your reason and can correct and resubmit.' : 'This ends the approval. The submitter will see your reason.'}
-          confirmLabel={acting.decision === 'approve' ? 'Approve' : acting.decision === 'return' ? 'Return' : 'Reject'}
+          confirmLabel={acting.decision === 'approve' ? 'Approve' : acting.decision === 'return' ? 'Return' : 'Disapprove'}
           danger={acting.decision === 'reject'} reasonRequired={acting.decision !== 'approve'}
           busy={act.isPending} error={act.error}
           onClose={() => { act.reset(); setActing(null) }}

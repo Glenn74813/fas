@@ -76,8 +76,9 @@ class TagService {
     /** Issues the first tag, or replaces the active one (a reason is then required: damaged, lost, illegible …). */
     @Transactional
     public Label issue(UUID assetId, String reason) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = assets.findByPublicId(assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         if (a.getPropertyNo() == null || a.getStatus() == Asset.Status.PENDING || a.getStatus() == Asset.Status.REJECTED
                 || a.getStatus() == Asset.Status.DISPOSED) {
             throw new Errors.Conflict("ASSET_STATUS", "Only registered property that is not disposed is tagged");
@@ -105,10 +106,11 @@ class TagService {
     /** Labels for printing, of the items' active tags; items without one are skipped. */
     @Transactional(readOnly = true)
     public List<Label> labels(List<UUID> assetIds) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
         var out = new ArrayList<Label>();
         for (var id : assetIds) {
             var a = assets.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Asset"));
+            access.requireRecord(Fa.READ, a.getOrgUnitId(), a.getFundCode(), "Asset");
             tags.findByAssetIdAndStatus(a.getId(), AssetTag.Status.ACTIVE).ifPresent(t -> out.add(label(a, t)));
         }
         return out;
@@ -116,8 +118,9 @@ class TagService {
 
     @Transactional(readOnly = true)
     public List<TagView> history(UUID assetId) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
         var a = assets.findByPublicId(assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.READ, a.getOrgUnitId(), a.getFundCode(), "Asset");
         return tags.findByAssetIdOrderByVersionNoAsc(a.getId()).stream()
                 .map(t -> new TagView(t.getTagCode(), t.getVersionNo(), t.getStatus().name(), t.getReason(), t.getCreatedAt(), t.getSupersededAt())).toList();
     }
@@ -125,11 +128,12 @@ class TagService {
     /** What a scanned code is: a tag (current or superseded) or a property number. */
     @Transactional(readOnly = true)
     public ScanResult scan(String scanned) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
         var r = resolve(scanned);
         if (r == null) {
             throw new Errors.NotFound("Property with tag or number " + clean(scanned));
         }
+        access.requireRecord(Fa.READ, r.asset().getOrgUnitId(), r.asset().getFundCode(), "Property with tag or number " + clean(scanned));
         return new ScanResult(clean(scanned), r.current(), r.currentTag(), register.view(r.asset()));
     }
 

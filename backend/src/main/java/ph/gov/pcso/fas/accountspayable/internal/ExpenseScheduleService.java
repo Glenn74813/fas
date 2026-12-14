@@ -36,6 +36,8 @@ import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.ErrorRecorder;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
@@ -117,7 +119,7 @@ class ExpenseScheduleService {
 
     @Transactional
     public ScheduleView create(ScheduleInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var p = new ArrayList<DomainException.Violation>();
         var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase(Locale.ROOT);
         if (!kind.equals("PREPAID") && !kind.equals("ACCRUED")) {
@@ -164,6 +166,7 @@ class ExpenseScheduleService {
         if (!p.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_SCHEDULE", "The schedule has errors", p);
         }
+        access.require(MANAGE, AccessGuard.Scope.of(unit.get().id(), fund));
         var id = UUID.randomUUID();
         var total = in.totalAmount().setScale(2);
         jdbc.sql("""
@@ -213,18 +216,23 @@ class ExpenseScheduleService {
 
     /** Posts every month of the active schedules that has ended on or before {@code asOf}. */
     public PostResult postDue(LocalDate asOf) {
-        access.require(MANAGE);
-        return postEnded(asOf == null ? clock.today() : asOf);
+        var visible = access.requireAny(MANAGE); // a branch posts its own offices' schedules (Inc 165)
+        return postEnded(asOf == null ? clock.today() : asOf, visible);
     }
 
     PostResult postEnded(LocalDate asOf) {
+        return postEnded(asOf, DataScope.all());
+    }
+
+    private PostResult postEnded(LocalDate asOf, DataScope visible) {
+        var f = OfficeFilter.of(visible, "s.org_unit_id", "s.fund_code", "sc");
         // a month is due once it has ended: its first day is at least a month before the day after asOf
         var due = jdbc.sql("""
                 SELECT l.id, s.public_id, s.kind, s.fund_code, s.org_unit_id, s.description, s.balance_account, s.expense_account, l.period_no, l.period,
                     l.amount, s.months
                 FROM ap.expense_schedule_line l JOIN ap.expense_schedule s ON s.id = l.schedule_id
-                WHERE s.status = 'ACTIVE' AND l.journal_id IS NULL AND EOMONTH(l.period) <= :asOf
-                ORDER BY l.period, s.id, l.period_no""").param("asOf", asOf)
+                WHERE s.status = 'ACTIVE' AND l.journal_id IS NULL AND EOMONTH(l.period) <= :asOf AND\s""" + f.sql() + """
+                ORDER BY l.period, s.id, l.period_no""").params(f.params()).param("asOf", asOf)
                 .query((rs, n) -> new Object[] {rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getString(4), rs.getLong(5),
                         rs.getString(6), rs.getString(7), rs.getString(8), rs.getInt(9), rs.getObject(10, LocalDate.class), rs.getBigDecimal(11), rs.getInt(12)})
                 .list();
@@ -270,19 +278,25 @@ class ExpenseScheduleService {
 
     @Transactional
     public ScheduleView settle(UUID scheduleId, UUID dvId, BigDecimal amount) {
-        access.require(MANAGE);
-        var s = jdbc.sql("SELECT id, kind, status, balance_account, supplier_id, total_amount FROM ap.expense_schedule WHERE public_id = :id")
+        var visible = access.requireAny(MANAGE);
+        var s = jdbc.sql("SELECT id, kind, status, balance_account, supplier_id, total_amount, org_unit_id, fund_code FROM ap.expense_schedule WHERE public_id = :id")
                 .param("id", scheduleId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getObject(5, Long.class), rs.getBigDecimal(6)}).optional().orElseThrow(() -> new Errors.NotFound("Expense schedule"));
+                        rs.getObject(5, Long.class), rs.getBigDecimal(6), rs.getLong(7), rs.getString(8)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("Expense schedule"));
+        access.requireRecord(MANAGE, (Long) s[6], (String) s[7], "Expense schedule");
         if (!"ACCRUED".equals(s[1]) || !("ACTIVE".equals(s[2]) || "COMPLETED".equals(s[2]))) {
             throw new Errors.Conflict("SCHEDULE_STATUS", "Only an approved accrued-expense schedule is settled by vouchers");
         }
         var dv = jdbc.sql("""
                 SELECT dv.id, dv.dv_no, dv.status, dv.supplier_id, COALESCE((SELECT SUM(l.amount) FROM ap.dv_line l WHERE l.dv_id = dv.id
-                    AND l.account_code = :acct), 0)
+                    AND l.account_code = :acct), 0), dv.org_unit_id, dv.fund_code
                 FROM ap.disbursement_voucher dv WHERE dv.public_id = :dv""").param("dv", dvId).param("acct", s[3])
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getBigDecimal(5)}).optional()
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getBigDecimal(5), rs.getLong(6),
+                        rs.getString(7)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Voucher"));
+        if (!visible.allows((Long) dv[5], (String) dv[6])) {
+            throw access.outOfScope(MANAGE, "Voucher"); // another office's voucher (Inc 165)
+        }
         if (!"APPROVED".equals(dv[2]) && !"PAID".equals(dv[2])) {
             throw new Errors.Conflict("DV_STATUS", "Voucher " + dv[1] + " is " + dv[2] + "; only an approved or paid voucher settles an accrual");
         }
@@ -320,8 +334,11 @@ class ExpenseScheduleService {
 
     @Transactional(readOnly = true)
     public ScheduleView get(UUID id) {
-        access.require(READ);
-        var rows = rows(null, null, id);
+        access.requireAny(READ);
+        var at = jdbc.sql("SELECT org_unit_id, fund_code FROM ap.expense_schedule WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional().orElseThrow(() -> new Errors.NotFound("Expense schedule"));
+        access.requireRecord(READ, (Long) at[0], (String) at[1], "Expense schedule");
+        var rows = rows(null, null, id, DataScope.all());
         if (rows.isEmpty()) {
             throw new Errors.NotFound("Expense schedule");
         }
@@ -339,10 +356,10 @@ class ExpenseScheduleService {
 
     @Transactional(readOnly = true)
     public Report report(LocalDate asOf, String fundCode) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var date = asOf == null ? clock.today() : asOf;
         var fund = fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT);
-        var all = rows(date, fund, null).stream().filter(r -> !r.status().equals("REJECTED") && !r.status().equals("CANCELLED")).toList();
+        var all = rows(date, fund, null, visible).stream().filter(r -> !r.status().equals("REJECTED") && !r.status().equals("CANCELLED")).toList();
         var prepaid = all.stream().filter(r -> r.kind().equals("PREPAID")).toList();
         var accrued = all.stream().filter(r -> r.kind().equals("ACCRUED")).toList();
         return new Report(date, prepaid, accrued, prepaid.stream().map(Row::balance).reduce(BigDecimal.ZERO, BigDecimal::add),
@@ -350,7 +367,8 @@ class ExpenseScheduleService {
     }
 
     /** Recognized = entries posted for months up to {@code asOf} (all posted entries when {@code asOf} is null). */
-    private List<Row> rows(LocalDate asOf, String fund, UUID id) {
+    private List<Row> rows(LocalDate asOf, String fund, UUID id, DataScope visible) {
+        var f = OfficeFilter.of(visible, "s.org_unit_id", "s.fund_code", "sc");
         return jdbc.sql("""
                 SELECT s.public_id, s.kind, s.fund_code, s.org_unit_id, s.supplier_id, s.description, s.reference, s.balance_account, s.expense_account,
                     s.start_month, s.months, s.total_amount, s.status,
@@ -361,7 +379,8 @@ class ExpenseScheduleService {
                     (SELECT MIN(l.period) FROM ap.expense_schedule_line l WHERE l.schedule_id = s.id AND l.journal_id IS NULL)
                 FROM ap.expense_schedule s
                 WHERE (:fund IS NULL OR s.fund_code = :fund) AND (:id IS NULL OR s.public_id = :id) AND (:asOf IS NULL OR s.start_month <= :asOf)
-                ORDER BY s.kind DESC, s.start_month, s.id""").param("asOf", asOf).param("fund", fund).param("id", id)
+                  AND\s""" + f.sql() + """
+                ORDER BY s.kind DESC, s.start_month, s.id""").params(f.params()).param("asOf", asOf).param("fund", fund).param("id", id)
                 .query((rs, n) -> {
                     var kind = rs.getString(2);
                     var total = rs.getBigDecimal(12).setScale(2);

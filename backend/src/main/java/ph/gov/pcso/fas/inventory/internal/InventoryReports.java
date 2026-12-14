@@ -50,7 +50,10 @@ class InventoryReports {
         this.master = master;
         this.access = access;
         this.clock = clock;
+        this.places = new WarehouseScope(warehouses, access);
     }
+
+    private final WarehouseScope places;
 
     record CardLine(LocalDate date, String warehouseCode, String fundCode, String type, String docNo, String office, String prNo, String poNo, String supplier,
             String siNo, String drNo, String batchNo, LocalDate expiryDate, BigDecimal qtyIn, BigDecimal costIn, BigDecimal qtyOut, BigDecimal costOut,
@@ -62,13 +65,13 @@ class InventoryReports {
 
     @Transactional(readOnly = true)
     public StockCard stockCard(String itemCode, String warehouseCode, LocalDate asOf) {
-        access.require(MasterDataService.READ);
+        var allowed = places.allower(access.requireAny(MasterDataService.READ)); // the user's warehouses and funds (Inc 166)
         var item = items.findByItemCode(itemCode == null ? "" : itemCode.trim().toUpperCase(Locale.ROOT)).orElseThrow(() -> new Errors.NotFound("Item"));
         Long wh = warehouseCode == null || warehouseCode.isBlank() ? null
                 : warehouses.findByCode(warehouseCode.trim().toUpperCase(Locale.ROOT)).orElseThrow(() -> new Errors.NotFound("Warehouse")).getId();
         var d = asOf == null ? clock.today() : asOf;
         var names = new Names();
-        var lines = movements.card(item.getId(), wh, d).stream().map(m -> {
+        var lines = movements.card(item.getId(), wh, d).stream().filter(m -> allowed.test(m.getWarehouseId(), m.getFundCode())).map(m -> {
             var in = m.getQuantity().signum() > 0;
             return new CardLine(m.getMovementDate(), names.warehouse(m.getWarehouseId()), m.getFundCode(), m.getMovementType(), m.getDocNo(),
                     names.unit(m.getOrgUnitId()), m.getPrNo(), m.getPoNo(), names.supplier(m.getSupplierId()), m.getSiNo(), m.getDrNo(), m.getBatchNo(),
@@ -95,13 +98,16 @@ class InventoryReports {
     /** As above for the warehouses of the offices under a unit of a reporting dimension (TOR 1.2). */
     @Transactional(readOnly = true)
     public Summary summary(LocalDate asOf, ReportingDimensions.By dimension) {
-        access.require(MasterDataService.READ);
+        var allowed = places.allower(access.requireAny(MasterDataService.READ));
         var d = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimension, d);
         var whUnits = new HashMap<Long, Long>();
         var last = new LinkedHashMap<String, StockMovement>();
         var lastReceipt = new HashMap<String, StockMovement>();
         for (var m : movements.upTo(d)) {
+            if (!allowed.test(m.getWarehouseId(), m.getFundCode())) {
+                continue;
+            }
             if (!by.all() && !by.includes(whUnits.computeIfAbsent(m.getWarehouseId(), w -> warehouses.findById(w).map(Warehouse::getOrgUnitId).orElse(null)))) {
                 continue;
             }
@@ -143,7 +149,8 @@ class InventoryReports {
     /** As above for the issues to the offices under a unit of a reporting dimension (TOR 1.2). */
     @Transactional(readOnly = true)
     public Rsmi rsmi(LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
-        access.require(MasterDataService.READ);
+        var visible = access.requireAny(MasterDataService.READ);
+        var allowed = places.allower(visible);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         var by = dimensions.filter(dimension, t);
@@ -152,6 +159,10 @@ class InventoryReports {
         var byItem = new java.util.TreeMap<String, BigDecimal>();
         for (var m : movements.issuesBetween(f, t)) {
             if (!by.includes(m.getOrgUnitId())) {
+                continue;
+            }
+            // issues from the user's warehouses, or to the user's offices (Inc 166)
+            if (!allowed.test(m.getWarehouseId(), m.getFundCode()) && !visible.allows(m.getOrgUnitId(), m.getFundCode())) {
                 continue;
             }
             var item = items.findById(m.getItemId()).orElseThrow();
@@ -170,12 +181,12 @@ class InventoryReports {
     /** Every stock movement in a period, by item and date: receipts, issues, transfers, adjustments and returns. */
     @Transactional(readOnly = true)
     public List<MovementRow> movements(LocalDate from, LocalDate to) {
-        access.require(MasterDataService.READ);
+        var allowed = places.allower(access.requireAny(MasterDataService.READ));
         var names = new Names();
         var byItem = new HashMap<Long, Item>();
         var rows = new ArrayList<MovementRow>();
         for (var m : movements.upTo(to)) {
-            if (m.getMovementDate().isBefore(from)) {
+            if (m.getMovementDate().isBefore(from) || !allowed.test(m.getWarehouseId(), m.getFundCode())) {
                 continue;
             }
             var item = byItem.computeIfAbsent(m.getItemId(), k -> items.findById(k).orElseThrow());
@@ -191,8 +202,8 @@ class InventoryReports {
     /** Items at or below their reorder point or critical level (TOR 23.17). */
     @Transactional(readOnly = true)
     public List<MasterDataService.ItemView> reorder() {
-        access.require(MasterDataService.READ);
-        return items.findAllByOrderByItemCodeAsc().stream().filter(i -> i.isActive()).map(master::view).filter(v -> !"OK".equals(v.stockLevel())).toList();
+        // on hand in the user's warehouses and funds (Inc 166)
+        return master.items().stream().filter(v -> v.active() && !"OK".equals(v.stockLevel())).toList();
     }
 
     /** Caches names for a report. */

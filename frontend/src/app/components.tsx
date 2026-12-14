@@ -36,9 +36,11 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 export function ErrorAlert({ error }: { error: unknown }) {
   if (!error) return null
   const violations = error instanceof ApiError ? error.violations : []
+  const notFound = error instanceof ApiError && error.status === 404
   return (
-    <Alert severity="error" role="alert" sx={{ mb: 2 }}>
+    <Alert severity={notFound ? 'warning' : 'error'} role="alert" sx={{ mb: 2 }}>
       {describeError(error)}
+      {notFound && <Box component="div" sx={{ mt: 0.5 }}>Check the link, or ask the office that keeps the record.</Box>}
       {violations.length > 0 && (
         <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
           {violations.map((v, i) => (

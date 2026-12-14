@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Box,
@@ -27,7 +28,7 @@ import { api, upload } from '../api/client'
 import { DocumentHistory } from '../app/DocumentHistory'
 import { FrameworkAgreements } from './FrameworkAgreements'
 import { CnasCertificates } from './CnasCertificates'
-import type { CanvassSummary, CatalogItem, InvItem, PoBudgetCheck, PrBudgetCheck, ProcFile, PurchaseOrder, PurchaseRequest, Ref, Supplier, UnitNode } from '../api/types'
+import type { CanvassSummary, CatalogItem, InvItem, PoBudgetCheck, PrBudgetCheck, ProcFile, PurchaseOrder, PurchaseRequest, Ref, Supplier } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
 import { useFundNames, useOfficeNames } from '../app/names'
@@ -135,9 +136,9 @@ export function withCatalogItem<T extends { itemCode: string; description: strin
 
 function PrEditor({ pr, onClose }: { pr: PurchaseRequest | null; onClose: (savedId?: string) => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const cats = useQuery({ queryKey: ['pr-categories'], queryFn: () => api<{ code: string; name: string }[]>('/api/v1/procurement/pr-categories') })
-  const [h, setH] = useState({ fundCode: pr?.fundCode ?? '', orgUnitId: pr?.orgUnitId ?? '', category: pr?.category ?? '', purpose: pr?.purpose ?? '',
+  const [h, setH] = useState({ fundCode: pr?.fundCode ?? '', orgUnitId: pr?.orgUnitId ?? units.defaultId, category: pr?.category ?? '', purpose: pr?.purpose ?? '',
     requiredBy: pr?.requiredBy ?? '' })
   const [lines, setLines] = useState<LineDraft[]>(pr ? pr.lines.map((l) => ({ orgUnitId: l.orgUnitId, accountCode: l.accountCode, itemCode: l.itemCode ?? '',
     description: l.description, unit: l.unit, quantity: String(l.quantity), unitCost: String(l.unitCost) }))

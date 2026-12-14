@@ -1,8 +1,9 @@
+import { useOfficeUnits } from '../app/offices'
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableFooter, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { Ref, ScheduleDetail, ScheduleReport, ScheduleRow, Supplier, UnitNode, Voucher } from '../api/types'
+import type { Ref, ScheduleDetail, ScheduleReport, ScheduleRow, Supplier, Voucher } from '../api/types'
 import { ErrorAlert, PageHeader, formatDate, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
 import { useFundNames, useOfficeNames } from '../app/names'
@@ -82,9 +83,9 @@ function Section({ title, label, rows, total, balanceLabel, onOpen }: { title: s
 
 function ScheduleEditor({ onClose }: { onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const suppliers = useQuery({ queryKey: ['suppliers', '', 'ACTIVE'], queryFn: () => api<Supplier[]>('/api/v1/suppliers?q=&status=ACTIVE') })
-  const [f, setF] = useState({ kind: 'PREPAID', fundCode: '', orgUnitId: '', supplierId: '', description: '', reference: '', balanceAccount: '', expenseAccount: '', totalAmount: '', startMonth: today().slice(0, 8) + '01', months: '12' })
+  const [f, setF] = useState({ kind: 'PREPAID', fundCode: '', orgUnitId: units.defaultId, supplierId: '', description: '', reference: '', balanceAccount: '', expenseAccount: '', totalAmount: '', startMonth: today().slice(0, 8) + '01', months: '12' })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const save = useAction(() => api('/api/v1/ap/expense-schedules', { method: 'POST', body: { ...f, months: Number(f.months), reference: f.reference || null, supplierId: f.supplierId || null } }), [['schedules']])
   return (

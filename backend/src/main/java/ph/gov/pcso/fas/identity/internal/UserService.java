@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.audit.AuditEntry;
 import ph.gov.pcso.fas.audit.AuditTrail;
 import ph.gov.pcso.fas.identity.CurrentUser;
+import ph.gov.pcso.fas.identity.OrgScopeResolver;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
@@ -32,10 +33,13 @@ class UserService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final OrgScopeResolver orgScopes;
     private final FindByIndexNameSessionRepository<? extends Session> sessions;
 
     UserService(FasUserRepository users, AccessGuard access, AccessControlService accessControl, CurrentUser currentUser,
-            BusinessClock clock, AuditTrail audit, FindByIndexNameSessionRepository<? extends Session> sessions) {
+            BusinessClock clock, AuditTrail audit, FindByIndexNameSessionRepository<? extends Session> sessions,
+            OrgScopeResolver orgScopes) {
+        this.orgScopes = orgScopes;
         this.users = users;
         this.access = access;
         this.accessControl = accessControl;
@@ -45,14 +49,44 @@ class UserService {
         this.sessions = sessions;
     }
 
-    record Me(UUID id, String displayName, String upn, Set<String> permissions) {
+    /**
+     * The signed-in user. {@code headOffice}: at least one active grant covers every office. {@code offices}: the
+     * distinct offices (and fund, if limited) of the user's office-scoped grants, so screens can show and default
+     * to where the user works (Inc 167).
+     */
+    record Me(UUID id, String displayName, String upn, Set<String> permissions, boolean headOffice, List<Office> offices) {
+    }
+
+    /**
+     * An office a scoped grant names; {@code fundCode} is null when the grant covers all funds, and
+     * {@code includeDescendants} says whether the offices below it are covered too.
+     */
+    record Office(UUID id, String code, String name, String fundCode, boolean includeDescendants) {
     }
 
     @Transactional(readOnly = true)
     public Me me() {
         var user = users.findById(currentUser.requireId()).orElseThrow(() -> new Errors.NotFound("User"));
+        // A disabled user holds nothing (AccessControlService.userScope), so they get no offices either.
+        var effective = user.isActive() ? accessControl.effectiveGrants(user.getId()) : List.<RoleGrant>of();
+        boolean headOffice = effective.stream().anyMatch(g -> g.getOrgUnitId() == null);
+        var offices = new java.util.LinkedHashMap<String, Office>();
+        effective.stream().filter(g -> g.getOrgUnitId() != null).forEach(g -> {
+            var key = g.getOrgUnitId() + ":" + g.getFundCode();
+            var seen = offices.get(key);
+            if (seen != null) {
+                if (g.isIncludeDescendants() && !seen.includeDescendants()) {
+                    offices.put(key, new Office(seen.id(), seen.code(), seen.name(), seen.fundCode(), true));
+                }
+                return;
+            }
+            orgScopes.summaryOf(g.getOrgUnitId()).ifPresent(u -> offices.put(key,
+                    new Office(u.publicId(), u.code(), u.name(), g.getFundCode(), g.isIncludeDescendants())));
+        });
+        var sorted = offices.values().stream()
+                .sorted(java.util.Comparator.comparing(Office::name, String.CASE_INSENSITIVE_ORDER)).toList();
         return new Me(user.getPublicId(), user.getDisplayName(), user.getUpn(),
-                accessControl.effectivePermissions(user.getId()));
+                accessControl.effectivePermissions(user.getId()), headOffice, sorted);
     }
 
     /** {@code mobileNumber} is always masked: it is personal data and the UI only needs to know it exists. */

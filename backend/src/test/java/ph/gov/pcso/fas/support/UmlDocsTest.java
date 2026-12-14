@@ -46,7 +46,7 @@ class UmlDocsTest {
     static final Map<String, String> NAMES = new LinkedHashMap<>();
 
     static {
-        String[][] m = {{"accounting", "Accounting"}, {"financialreporting", "Financial reporting"}, {"budget", "Budget"},
+        String[][] m = {{"assistant", "AI assistant"}, {"accounting", "Accounting"}, {"financialreporting", "Financial reporting"}, {"budget", "Budget"},
             {"cashmanagement", "Cash management"}, {"checkmanagement", "Check management"}, {"bankreconciliation", "Bank reconciliation"},
             {"accountspayable", "Accounts payable"}, {"suppliers", "Suppliers"}, {"accountsreceivable", "Accounts receivable"},
             {"revenueallocation", "Revenue allocation"}, {"billing", "Billing and e-invoicing"}, {"procurement", "Procurement"},

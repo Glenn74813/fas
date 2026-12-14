@@ -7,8 +7,44 @@ classDiagram
   direction LR
   class WorkflowApi["WorkflowApi"] {
     <<interface>>
+    +activeDelegatesOf(long, String) List~Long~
     +cancel(UUID, String) void
+    +decide(String, String, boolean, String) String
+    +instanceInfo(UUID) Optional~InstanceInfo~
+    +openStep(String, String) Optional~OpenStep~
+    +pendingApprovals() Map~Long,List~PendingApproval~~
     +start(StartRequest) UUID
+    +withdraw(String, String, String) void
+  }
+  class WorkflowApi_InstanceInfo["WorkflowApi.InstanceInfo"] {
+    <<record>>
+    +UUID instanceId
+    +String documentType
+    +String documentName
+    +String documentRef
+    +String summary
+    +long initiatorUserId
+    +String status
+    +List~Integer~ plannedSteps
+  }
+  class WorkflowApi_OpenStep["WorkflowApi.OpenStep"] {
+    <<record>>
+    +int stepNo
+    +String stepName
+    +String approverPermission
+    +int stepCount
+    +Instant dueAt
+  }
+  class WorkflowApi_PendingApproval["WorkflowApi.PendingApproval"] {
+    <<record>>
+    +UUID taskId
+    +String documentName
+    +String summary
+    +String stepName
+    +Instant openedAt
+    +Instant dueAt
+    +boolean overdue
+    +boolean asDelegate
   }
   class WorkflowApi_StartRequest["WorkflowApi.StartRequest"] {
     <<record>>
@@ -40,6 +76,20 @@ classDiagram
     RETURNED
     CANCELLED
   }
+  class WorkflowEvents_TaskActed["WorkflowEvents.TaskActed"] {
+    <<record>>
+    +UUID taskId
+    +UUID instanceId
+    +String documentType
+    +String documentRef
+    +int stepNo
+    +String stepName
+    +String approverPermission
+    +Outcome outcome
+    +long actorUserId
+    +Long onBehalfOf
+    +Instant actedAt
+  }
   class WorkflowEvents_TaskEscalated["WorkflowEvents.TaskEscalated"] {
     <<record>>
     +UUID taskId
@@ -69,10 +119,87 @@ classDiagram
     +Instant dueAt
     +Set~Long~ ineligibleUserIds
   }
+  class WorkflowEvents_TaskReassigned["WorkflowEvents.TaskReassigned"] {
+    <<record>>
+    +UUID taskId
+    +UUID instanceId
+    +String documentType
+    +String documentRef
+    +String summary
+    +String stepName
+    +Long fromUserId
+    +Long toUserId
+    +long byUserId
+    +String reason
+  }
+  class WorkflowEvents_TaskReminded["WorkflowEvents.TaskReminded"] {
+    <<record>>
+    +UUID taskId
+    +UUID instanceId
+    +String documentType
+    +String documentRef
+    +String summary
+    +String stepName
+    +String permission
+    +Long orgUnitId
+    +String fundCode
+    +Long assignedUserId
+    +Instant dueAt
+    +Set~Long~ ineligibleUserIds
+  }
+  class WorkflowEvents_TaskTierFired["WorkflowEvents.TaskTierFired"] {
+    <<record>>
+    +UUID taskId
+    +UUID instanceId
+    +String documentType
+    +String documentRef
+    +String summary
+    +String stepName
+    +int tierNo
+    +int fireNo
+    +String action
+    +String permission
+    +Long userId
+    +Long orgUnitId
+    +String fundCode
+    +Instant openedAt
+    +Instant dueAt
+    +Set~Long~ ineligibleUserIds
+  }
+  class WorkflowEvents_TaskWithdrawn["WorkflowEvents.TaskWithdrawn"] {
+    <<record>>
+    +UUID taskId
+    +UUID instanceId
+    +String documentType
+    +String documentRef
+    +String summary
+    +String stepName
+    +String permission
+    +String escalationPermission
+    +Long orgUnitId
+    +String fundCode
+    +Long assignedUserId
+    +Set~Long~ ineligibleUserIds
+    +long byUserId
+    +String reason
+  }
+  class WorkingHours["WorkingHours"] {
+    <<interface>>
+    +workingMinutes() ToLongBiFunction~Instant,Instant~
+  }
+  WorkflowApi *-- WorkflowApi_InstanceInfo
+  WorkflowApi *-- WorkflowApi_OpenStep
+  WorkflowApi *-- WorkflowApi_PendingApproval
   WorkflowApi *-- WorkflowApi_StartRequest
   WorkflowEvents *-- WorkflowEvents_InstanceCompleted
   WorkflowEvents *-- WorkflowEvents_Outcome
+  WorkflowEvents *-- WorkflowEvents_TaskActed
   WorkflowEvents *-- WorkflowEvents_TaskEscalated
   WorkflowEvents *-- WorkflowEvents_TaskOpened
+  WorkflowEvents *-- WorkflowEvents_TaskReassigned
+  WorkflowEvents *-- WorkflowEvents_TaskReminded
+  WorkflowEvents *-- WorkflowEvents_TaskTierFired
+  WorkflowEvents *-- WorkflowEvents_TaskWithdrawn
   WorkflowEvents_InstanceCompleted --> WorkflowEvents_Outcome
+  WorkflowEvents_TaskActed --> WorkflowEvents_Outcome
 ```

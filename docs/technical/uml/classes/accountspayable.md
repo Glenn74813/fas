@@ -11,6 +11,7 @@ classDiagram
     +claimPayment(UUID, String, String) void
     +find(UUID) Optional~Payable~
     +findById(long) Optional~Payable~
+    +paymentVoided(UUID, LocalDate, String, String) void
     +releasePayment(UUID, String) void
     +released(UUID, LocalDate, String) void
     +submitNew(String, UUID, UUID, LocalDate, String, List~NewBilling~, List~NewCharge~, String) UUID
@@ -47,6 +48,11 @@ classDiagram
     +Instant approvedAt
     +String paymentMethod
     +String paymentRef
+    +Long approvedBy
+    +UUID journalId
+    +String currency
+    +BigDecimal foreignNet
+    +BigDecimal fxRate
   }
   class DisbursementApi_VoucherPaid["DisbursementApi.VoucherPaid"] {
     <<record>>

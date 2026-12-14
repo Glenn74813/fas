@@ -42,7 +42,7 @@ class SchemaDocsIT extends SqlServerIntegrationTest {
             {"ops", "Operations"}, {"acct", "Accounting"}, {"rpt", "Financial reporting"}, {"bud", "Budget"}, {"sup", "Suppliers"},
             {"cash", "Cash management"}, {"chk", "Check management"}, {"brec", "Bank reconciliation"}, {"ap", "Accounts payable"},
             {"ar", "Accounts receivable"}, {"rev", "Revenue allocation"}, {"procurement", "Procurement"}, {"inv", "Inventory"},
-            {"fa", "Fixed assets and property"}, {"bill", "Billing and e-invoicing"}, {"coa", "COA audit findings"}};
+            {"fa", "Fixed assets and property"}, {"bill", "Billing and e-invoicing"}, {"coa", "COA audit findings"}, {"ai", "AI assistant"}};
         for (var e : m) {
             MODULES.put(e[0], e[1]);
         }

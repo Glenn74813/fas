@@ -24,6 +24,19 @@ classDiagram
     +long orgUnitId
     +String glAccountCode
     +boolean active
+    +String currency
+  }
+  class BankMovements["BankMovements"] {
+    <<interface>>
+    +movements(long, LocalDate, LocalDate) List~Movement~
+  }
+  class BankMovements_Movement["BankMovements.Movement"] {
+    <<record>>
+    +LocalDate date
+    +String kind
+    +String reference
+    +String particulars
+    +BigDecimal amount
   }
   class DepositClearing["DepositClearing"] {
     <<interface>>
@@ -39,6 +52,89 @@ classDiagram
     +LocalDate depositDate
     +BigDecimal amount
   }
+  class GameFundRatios["GameFundRatios"] {
+    <<interface>>
+    +ratios(LocalDate) List~GameRatio~
+  }
+  class GameFundRatios_GameRatio["GameFundRatios.GameRatio"] {
+    <<record>>
+    +String game
+    +String gameName
+    +String productLine
+    +Map~String,BigDecimal~ fundShares
+    +String basis
+  }
+  class InvestmentHoldings["InvestmentHoldings"] {
+    <<interface>>
+    +heldOn(long, LocalDate) List~Holding~
+  }
+  class InvestmentHoldings_Holding["InvestmentHoldings.Holding"] {
+    <<record>>
+    +UUID id
+    +String kind
+    +String issuer
+    +String reference
+    +String fundCode
+    +BigDecimal faceValue
+    +BigDecimal cost
+    +BigDecimal annualRate
+    +LocalDate placedOn
+    +LocalDate maturesOn
+    +String status
+    +LocalDate maturedOn
+  }
+  class SalesCollectionTransfers["SalesCollectionTransfers"] {
+    <<interface>>
+    +allocated(LocalDate, LocalDate) List~Allocation~
+    +transfers(LocalDate, LocalDate) List~Transfer~
+  }
+  class SalesCollectionTransfers_Allocation["SalesCollectionTransfers.Allocation"] {
+    <<record>>
+    +long collectingAccountId
+    +String fundCode
+    +long remittances
+    +BigDecimal amount
+  }
+  class SalesCollectionTransfers_Transfer["SalesCollectionTransfers.Transfer"] {
+    <<record>>
+    +UUID id
+    +long collectingAccountId
+    +long fundAccountId
+    +String fundCode
+    +LocalDate date
+    +String reference
+    +BigDecimal amount
+    +String status
+    +UUID journalId
+  }
+  class TransferControls["TransferControls"] {
+    <<interface>>
+    +LIMIT_CODES$
+    +enforce(Attempt) void
+    +logged(DomainException) boolean$
+    +refused(Attempt, DomainException) void
+  }
+  class TransferControls_Attempt["TransferControls.Attempt"] {
+    <<record>>
+    +Kind kind
+    +Long fromAccountId
+    +Long toAccountId
+    +BigDecimal amount
+    +LocalDate transferDate
+  }
+  class TransferControls_Kind["TransferControls.Kind"] {
+    <<enumeration>>
+    FUND_TRANSFER
+    ALLOCATED_TRANSFER
+  }
   BankAccountDirectory *-- BankAccountDirectory_BankAccountRef
+  BankMovements *-- BankMovements_Movement
   DepositClearing *-- DepositClearing_InTransit
+  GameFundRatios *-- GameFundRatios_GameRatio
+  InvestmentHoldings *-- InvestmentHoldings_Holding
+  SalesCollectionTransfers *-- SalesCollectionTransfers_Allocation
+  SalesCollectionTransfers *-- SalesCollectionTransfers_Transfer
+  TransferControls *-- TransferControls_Attempt
+  TransferControls *-- TransferControls_Kind
+  TransferControls_Attempt --> TransferControls_Kind
 ```

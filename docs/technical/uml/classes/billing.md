@@ -71,6 +71,24 @@ classDiagram
     +String birMessage
     +String eisUniqueIds
   }
+  class OnlinePaymentRecords["OnlinePaymentRecords"] {
+    <<interface>>
+    +byReference(String, String) Optional~OnlinePayment~
+    +knownGateway(String) boolean
+    +settled(UUID, LocalDate, BigDecimal, BigDecimal, String) void
+  }
+  class OnlinePaymentRecords_OnlinePayment["OnlinePaymentRecords.OnlinePayment"] {
+    <<record>>
+    +UUID intentId
+    +String gateway
+    +String providerRef
+    +String status
+    +BigDecimal amount
+    +BigDecimal paidAmount
+    +String fundCode
+    +String billNo
+    +LocalDate settledOn
+  }
   class PaymentGateway["PaymentGateway"] {
     <<interface>>
     +checkout(CheckoutRequest) Checkout
@@ -78,6 +96,7 @@ classDiagram
     +name() String
     +refund(String, String) Status
     +status(String) Status
+    +verifiedCallback(Map~String,String~, String) VerifiedCallback
     +verifiedReference(Map~String,String~, String) String
   }
   class PaymentGateway_Checkout["PaymentGateway.Checkout"] {
@@ -100,6 +119,7 @@ classDiagram
     FAILED
     EXPIRED
     REFUNDED
+    CHARGEBACK
   }
   class PaymentGateway_Status["PaymentGateway.Status"] {
     <<record>>
@@ -108,6 +128,12 @@ classDiagram
     +Instant paidAt
     +String detail
   }
+  class PaymentGateway_VerifiedCallback["PaymentGateway.VerifiedCallback"] {
+    <<record>>
+    +String providerRef
+    +Instant sentAt
+    +String nonce
+  }
   BillingApi *-- BillingApi_BillRequest
   BillingApi *-- BillingApi_Line
   BillingApi_BillRequest --> BillingApi_Line
@@ -115,9 +141,11 @@ classDiagram
   EInvoicing *-- EInvoicing_Item
   EInvoicing *-- EInvoicing_Online
   EInvoicing_CashierReceipt --> EInvoicing_Item
+  OnlinePaymentRecords *-- OnlinePaymentRecords_OnlinePayment
   PaymentGateway *-- PaymentGateway_Checkout
   PaymentGateway *-- PaymentGateway_CheckoutRequest
   PaymentGateway *-- PaymentGateway_State
   PaymentGateway *-- PaymentGateway_Status
+  PaymentGateway *-- PaymentGateway_VerifiedCallback
   PaymentGateway_Status --> PaymentGateway_State
 ```

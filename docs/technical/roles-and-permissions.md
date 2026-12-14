@@ -155,6 +155,7 @@ A user may not hold both roles of a pair.
 | `ar:writeoff:certify` | accountsreceivable | Certify write-off requests (Chief Accountant level) and record the COA decision on them |
 | `ar:writeoff:legal` | accountsreceivable | Review write-off requests for the legal grounds |
 | `ar:writeoff:request` | accountsreceivable | Request write-off of an agent's small residual balance |
+| `ai:assistant:use` | assistant | Ask the AI assistant how to use FAS and, where enabled, about the records you may already see |
 | `aud:audit:read` | audit | Search the business audit log |
 | `aud:audit:verify` | audit | Verify the audit hash chain |
 | `brec:recon:approve` | bankreconciliation | Review and approve bank reconciliations prepared by someone else |

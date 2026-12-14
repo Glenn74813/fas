@@ -41,5 +41,6 @@ in the migration scripts.
 | `fa` | Fixed assets and property | 25 | 0 | [fa](data-dictionary/fa.md) | [fa](erd/fa.md) |
 | `bill` | Billing and e-invoicing | 20 | 0 | [bill](data-dictionary/bill.md) | [bill](erd/bill.md) |
 | `coa` | COA audit findings | 2 | 0 | [coa](data-dictionary/coa.md) | [coa](erd/coa.md) |
+| `ai` | AI assistant | 2 | 0 | [ai](data-dictionary/ai.md) | [ai](erd/ai.md) |
 
-332 tables, 9 views, 4633 columns.
+334 tables, 9 views, 4652 columns.

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
 import { api } from '../api/client'
-import type { Agent, Asset, CatalogItem, EmployeeDebtor, InvItem, Ref, UnitNode, User } from '../api/types'
+import type { Agent, Asset, CatalogItem, EmployeeDebtor, InvItem, Ref, Supplier, UnitNode, User } from '../api/types'
 import { scopeUnits } from './offices'
 import { PickField } from './PickField'
 import { useSession } from './session'
@@ -77,6 +77,25 @@ export function AgentField(field: Field) {
 /** An employee, kept by employee number. */
 export function EmployeeField(field: Field) {
   return <Lookup {...field} list={useList<EmployeeDebtor>('employees', '/api/v1/ar/employees')} option={(e) => ({ value: e.employeeNo, label: `${e.employeeNo} · ${e.name}` })} />
+}
+
+/** An active supplier, kept by its code. */
+export function SupplierField(field: Field) {
+  return <Lookup {...field} list={useList<Supplier>('suppliers-active', '/api/v1/suppliers?q=&status=ACTIVE')}
+    option={(x) => ({ value: x.code, label: `${x.code} · ${x.name ?? x.tradeName ?? ''}` })} />
+}
+
+/**
+ * The Trans Party of a journal line on a control account, listed from the records its Trans Code (the account's
+ * subledger type) names: suppliers, employees or lotto agents. Any other code takes what is typed.
+ */
+export function TransPartyField({ code, ...field }: Field & { code?: string | null }) {
+  switch (code) {
+    case 'SUPPLIER': return <SupplierField {...field} />
+    case 'EMPLOYEE': return <EmployeeField {...field} />
+    case 'AGENT': return <AgentField {...field} />
+    default: return <PickField {...field} freeSolo options={[]} />
+  }
 }
 
 /** A supply item from the item master, kept by its code. `onPick` gives the whole item, to fill the rest of a line. */

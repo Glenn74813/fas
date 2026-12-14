@@ -1,4 +1,5 @@
 import { useOfficeUnits } from '../app/offices'
+import { TransPartyField } from '../app/lookups'
 import {
   Alert,
   Autocomplete,
@@ -87,6 +88,9 @@ interface LineDraft {
   /** Administrator-defined segment values (TOR 3.1, 3.6): segment code to value code. */
   segments: Record<string, string>
 }
+
+/** What each Trans Code (an account's subledger type) is called on the voucher. */
+const TRANS_CODE_NAMES: Record<string, string> = { SUPPLIER: 'Supplier', EMPLOYEE: 'Employee', AGENT: 'Lotto agent' }
 
 const blankLine = (fundCode = '', orgUnitId = '', currency = ''): LineDraft => ({
   accountCode: '', fundCode, orgUnitId, description: '', debit: '', credit: '', subledgerType: '', subledgerRef: '', currency, segments: {},
@@ -491,11 +495,11 @@ function JournalEditor({ journal, onClose, onSaved }: { journal: JournalView | n
                   <TableCell>
                     <Autocomplete size="small" options={postable} value={account} sx={{ minWidth: 200 }} autoHighlight
                       getOptionLabel={(a) => `${a.code} ${a.name}`} isOptionEqualToValue={(a, b) => a.code === b.code}
-                      onChange={(_, a) => setLine(i, { accountCode: a?.code ?? '', subledgerType: a?.subledgerType ?? '' })}
+                      onChange={(_, a) => setLine(i, { accountCode: a?.code ?? '', subledgerType: a?.subledgerType ?? '', ...((a?.subledgerType ?? '') !== l.subledgerType ? { subledgerRef: '' } : {}) })}
                       onBlur={(e) => {
                         // TOR 2.1.10: a full code (or a name only one account has) typed and left with Tab is taken, and its name shown
                         const a = matchAccount((e.target as HTMLInputElement).value ?? '', postable)
-                        if (a && a.code !== l.accountCode) setLine(i, { accountCode: a.code, subledgerType: a.subledgerType ?? '' })
+                        if (a && a.code !== l.accountCode) setLine(i, { accountCode: a.code, subledgerType: a.subledgerType ?? '', ...((a.subledgerType ?? '') !== l.subledgerType ? { subledgerRef: '' } : {}) })
                       }}
                       renderInput={(p) => <TextField {...p} label="Code or title" />} />
                   </TableCell>
@@ -511,8 +515,11 @@ function JournalEditor({ journal, onClose, onSaved }: { journal: JournalView | n
                   </TableCell>
                   <TableCell><TextField size="small" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label="Particulars" sx={{ minWidth: 170 }} /></TableCell>
                   <TableCell>
-                    <TextField size="small" value={l.subledgerRef} onChange={(e) => setLine(i, { subledgerRef: e.target.value })} aria-label="Trans Code / Trans Party" sx={{ minWidth: 150 }}
-                      required={account?.controlAccount} placeholder={account?.controlAccount ? account.subledgerType ?? '' : ''} />
+                    {/* the Trans Code comes from the account; the Trans Party is picked from that code's records */}
+                    <TransPartyField size="small" code={l.subledgerType} value={l.subledgerRef} onChange={(e) => setLine(i, { subledgerRef: String(e.target.value ?? '') })}
+                      label="" aria-label="Trans Code / Trans Party" sx={{ minWidth: 220 }} required={account?.controlAccount}
+                      placeholder={l.subledgerType ? `Pick the ${TRANS_CODE_NAMES[l.subledgerType]?.toLowerCase() ?? l.subledgerType}` : ''}
+                      helperText={l.subledgerType ? `Trans Code: ${TRANS_CODE_NAMES[l.subledgerType] ?? l.subledgerType}` : undefined} />
                   </TableCell>
                   {segs.active.length > 0 && (
                     <TableCell>

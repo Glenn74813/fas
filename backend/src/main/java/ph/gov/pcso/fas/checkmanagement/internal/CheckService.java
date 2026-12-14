@@ -76,11 +76,14 @@ class CheckService {
     /** Increment 93: reservations, assignment rules, funds available with earmarks (logged refusals) and duplicates (TOR 15.11, 15.13, 15.18). */
     @org.springframework.beans.factory.annotation.Autowired
     private CheckControls controls;
+    /** Inc 164: a check belongs to the office and fund of its bank account. */
+    private final CheckScope scope;
 
     CheckService(ph.gov.pcso.fas.systemconfiguration.DataValidation validation, ph.gov.pcso.fas.accounting.ForeignExchangeApi fx, CheckRepository checks, CheckBookletRepository booklets, DisbursementApi vouchers, BankAccountDirectory banks,
             LedgerApi ledger, PostingApi posting, AccountDetermination rules, OrgDirectory org, ConfigLookup config,
             WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
-            JdbcClient jdbc) {
+            JdbcClient jdbc, CheckScope scope) {
+        this.scope = scope;
         this.validation = validation;
         this.fx = fx;
         this.checks = checks;
@@ -118,8 +121,9 @@ class CheckService {
 
     @Transactional
     public BookletView registerBooklet(UUID bankAccountId, long firstNo, long lastNo, int digits) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE);
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireFor(PREPARE, bank);
         if (firstNo <= 0 || lastNo < firstNo || lastNo - firstNo > 100_000 || digits < String.valueOf(lastNo).length() || digits > 20) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a first and last check number (last ≥ first) and enough digits");
         }
@@ -137,8 +141,7 @@ class CheckService {
 
     @Transactional(readOnly = true)
     public List<BookletView> booklets(UUID bankAccountId) {
-        access.require(READ);
-        var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        var bank = scope.bank(READ, bankAccountId);
         return booklets.findByBankAccountIdOrderByFirstNoAsc(bank.id()).stream().map(b -> view(b, bank.code())).toList();
     }
 
@@ -157,13 +160,15 @@ class CheckService {
      */
     @Transactional
     public CheckView prepare(UUID dvId, UUID bankAccountId, LocalDate checkDate, java.math.BigDecimal fxRate, String fxRateReason) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE);
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireFor(PREPARE, bank);
         if (!bank.active()) {
             throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Bank account " + bank.code() + " is closed");
         }
         var active = booklets.lockActive(bank.id()); // serializes preparation on this bank account
         var dv = vouchers.find(dvId).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(PREPARE, dv.orgUnitId(), dv.fundCode(), "Voucher"); // the voucher's office too, not only the account's (Inc 164)
         if (!dv.payable()) {
             throw new Errors.Conflict("DV_NOT_PAYABLE", "Voucher " + dv.dvNo() + " is " + dv.status() + "; only an approved, unpaid voucher is paid");
         }
@@ -253,7 +258,7 @@ class CheckService {
      */
     @Transactional
     public List<CheckView> prepareBatch(List<UUID> dvIds, UUID bankAccountId, LocalDate checkDate) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE); // each prepare() checks the bank account's office
         if (dvIds == null || dvIds.isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the vouchers to pay");
         }
@@ -298,7 +303,7 @@ class CheckService {
     /** Starts the check's signatures: the levels and amount bands come from the check-signing workflow PCSO approves. */
     private void startSigning(Check c) {
         workflow.start(new WorkflowApi.StartRequest(SIGN_WORKFLOW, c.getPublicId().toString(), "Sign check " + c.getCheckNo() + " · "
-                + c.getPayeeName(), c.getAmount(), "PHP", null, null, Set.of()));
+                + c.getPayeeName(), c.getAmount(), "PHP", scope.placeOf(c).fundCode(), scope.placeOf(c).orgUnitId(), Set.of()));
     }
 
     /**
@@ -307,8 +312,9 @@ class CheckService {
      */
     @Transactional
     public CheckView sign(UUID checkId, int level) {
-        access.require(signPermission(level));
+        access.requireAny(signPermission(level));
         var c = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(signPermission(level), c);
         if (c.getStatus() != Check.Status.PREPARED && c.getStatus() != Check.Status.PARTLY_SIGNED) {
             throw new Errors.Conflict("CHECK_STATUS", "Check " + c.getCheckNo() + " is " + c.getStatus() + " and cannot be signed");
         }
@@ -357,11 +363,12 @@ class CheckService {
 
     @Transactional
     public CheckView release(UUID checkId, String releasedTo) {
-        access.require("chk:check:release");
+        access.requireAny(CheckTagging.RELEASE);
         if (releasedTo == null || releasedTo.isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Record who received the check");
         }
         var c = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(CheckTagging.RELEASE, c);
         controls.beforeRelease(c); // increment 93: TOR 15.13, no release from an overdrawn account
         c.release(currentUser.requireId(), releasedTo.trim(), clock.now());
         history(c, Check.Status.AVAILABLE, Check.Status.RELEASED, "received by " + releasedTo.trim());
@@ -391,7 +398,7 @@ class CheckService {
      */
     @Transactional
     public CheckView requestCancel(UUID checkId, String reason, String kind) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE);
         var k = kind == null || kind.isBlank() ? "CANCELLED" : kind.trim().toUpperCase(java.util.Locale.ROOT);
         if ("VOID".equals(k)) {
             k = "SPOILED"; // a check voided after issue (misprinted, damaged or written wrongly) is the spoiled kind (TOR 15.10)
@@ -400,11 +407,12 @@ class CheckService {
             throw new Errors.RuleViolation("INVALID_KIND", "A check is spoiled, returned or cancelled");
         }
         var c = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(PREPARE, c);
         var before = c.cancelRequested(requireReason(reason), k);
         history(c, before, Check.Status.CANCEL_PENDING, ("CANCELLED".equals(k) ? "" : k.charAt(0) + k.substring(1).toLowerCase(java.util.Locale.ROOT) + ": ") + reason);
         workflow.start(new WorkflowApi.StartRequest(CANCEL_WORKFLOW, c.getPublicId().toString(), ("SPOILED".equals(k) ? "Spoiled check " : "RETURNED".equals(k)
                 ? "Returned check " : "Cancel check ") + c.getCheckNo()
-                + " · " + c.getPayeeName(), c.getAmount(), "PHP", null, null, Set.of()));
+                + " · " + c.getPayeeName(), c.getAmount(), "PHP", scope.placeOf(c).fundCode(), scope.placeOf(c).orgUnitId(), Set.of()));
         jevs.generate(c, CheckJournalVouchers.eventOfCancelKind(k), reason.trim(), currentUser.requireId()); // TOR 15.10: held until approved
         return view(c);
     }
@@ -415,13 +423,14 @@ class CheckService {
      */
     @Transactional
     public CheckView requestLost(UUID checkId, String reason) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE);
         var c = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(PREPARE, c);
         var why = "Lost (stop-payment order): " + requireReason(reason);
         c.staleRequested(why);
         history(c, Check.Status.RELEASED, Check.Status.STALE_PENDING, why);
         workflow.start(new WorkflowApi.StartRequest(STALE_WORKFLOW, c.getPublicId().toString(), "Lost check " + c.getCheckNo()
-                + " · " + c.getPayeeName(), c.getAmount(), "PHP", null, null, Set.of()));
+                + " · " + c.getPayeeName(), c.getAmount(), "PHP", scope.placeOf(c).fundCode(), scope.placeOf(c).orgUnitId(), Set.of()));
         jevs.generate(c, "LOST", why, currentUser.requireId()); // held until approved (TOR 15.8)
         return view(c);
     }
@@ -433,8 +442,9 @@ class CheckService {
      */
     @Transactional
     public CheckView replace(UUID checkId, LocalDate checkDate, String reason) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE);
         var old = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(PREPARE, old); // the replacement is drawn on the same account
         if (old.getStatus() != Check.Status.STALE) {
             throw new Errors.Conflict("CHECK_STATUS", "Only a check taken off the books as stale or lost is replaced");
         }
@@ -492,8 +502,9 @@ class CheckService {
 
     @Transactional
     public CheckView requestStale(UUID checkId, String reason) {
-        access.require(PREPARE);
+        access.requireAny(PREPARE);
         var c = checks.lockByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(PREPARE, c);
         var period = stalePeriod.on(clock.today())
                 .orElseThrow(() -> new Errors.RuleViolation("STALE_PERIOD_NOT_CONFIGURED", "Approve the stale period (" + StalePeriod.MONTHS_KEY + ") first"));
         if (period.staleOn(c.getCheckDate()).isAfter(clock.today())) {
@@ -503,7 +514,7 @@ class CheckService {
         c.staleRequested(requireReason(reason));
         history(c, Check.Status.RELEASED, Check.Status.STALE_PENDING, reason);
         workflow.start(new WorkflowApi.StartRequest(STALE_WORKFLOW, c.getPublicId().toString(), "Stale check " + c.getCheckNo()
-                + " · " + c.getPayeeName(), c.getAmount(), "PHP", null, null, Set.of()));
+                + " · " + c.getPayeeName(), c.getAmount(), "PHP", scope.placeOf(c).fundCode(), scope.placeOf(c).orgUnitId(), Set.of()));
         jevs.generate(c, "STALE", reason.trim(), currentUser.requireId()); // TOR 15.8: the JEV is generated now and held for approval
         return view(c);
     }
@@ -564,18 +575,25 @@ class CheckService {
 
     @Transactional(readOnly = true)
     public List<CheckView> search(String status, UUID bankAccountId, LocalDate from, LocalDate to) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         Check.Status s = status == null || status.isBlank() ? null : Check.Status.valueOf(status);
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
-        return checks.search(s, bank, from == null ? LocalDate.of(2000, 1, 1) : from, to == null ? LocalDate.of(2200, 12, 31) : to,
-                PageRequest.of(0, 1000)).stream().map(this::view).toList();
+        var f = from == null ? LocalDate.of(2000, 1, 1) : from;
+        var t = to == null ? LocalDate.of(2200, 12, 31) : to;
+        var inScope = scope.bankIds(visible); // Inc 164: only the user's bank accounts
+        if (inScope == null) {
+            return checks.search(s, bank, f, t, PageRequest.of(0, 1000)).stream().map(this::view).toList();
+        }
+        if (inScope.isEmpty() || (bank != null && !inScope.contains(bank))) {
+            return List.of();
+        }
+        return checks.searchIn(s, bank, inScope, f, t, PageRequest.of(0, 1000)).stream().map(this::view).toList();
     }
 
     /** Cash position of a bank account (TOR 15.3, 15.6): book balance, checks not yet released, released not yet stale. */
     @Transactional(readOnly = true)
     public CashPosition position(UUID bankAccountId) {
-        access.require(READ);
-        var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        var bank = scope.bank(READ, bankAccountId);
         return new CashPosition(bank.code(), bank.fundCode(), ledger.bookBalance(bank.glAccountCode(), bank.fundCode()),
                 checks.total(bank.id(), List.of(Check.Status.PREPARED, Check.Status.PARTLY_SIGNED, Check.Status.AVAILABLE,
                         Check.Status.CANCEL_PENDING)),
@@ -588,8 +606,7 @@ class CheckService {
      */
     @Transactional(readOnly = true)
     public String positivePay(UUID bankAccountId, LocalDate from, LocalDate to) {
-        access.require(PREPARE); // carries the full bank account number
-        var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        var bank = scope.bank(PREPARE, bankAccountId); // carries the full bank account number
         var sb = new StringBuilder("account_number,check_no,check_date,amount,payee\n");
         checks.search(null, bank.id(), from, to, PageRequest.of(0, 100_000)).stream()
                 .filter(c -> c.getStatus() == Check.Status.AVAILABLE || c.getStatus() == Check.Status.RELEASED)

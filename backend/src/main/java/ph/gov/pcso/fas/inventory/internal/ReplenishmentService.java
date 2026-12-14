@@ -66,12 +66,14 @@ class ReplenishmentService {
 
     @Transactional
     public PurchaseRequestApi.Drafted draft(Request in) {
-        access.require(MasterDataService.READ);
+        access.requireAny(MasterDataService.READ);
         var wh = in.warehouseId() == null ? null : warehouses.findByPublicId(in.warehouseId()).orElse(null);
         if (wh == null || !wh.isActive()) {
             throw new Errors.RuleViolation("UNKNOWN_WAREHOUSE", "Choose an active warehouse");
         }
         var fund = in.fundCode() == null ? "" : in.fundCode().trim().toUpperCase(Locale.ROOT);
+        // the warehouse's office and fund; the PR itself is checked against proc:pr:create there (Inc 166)
+        access.require(MasterDataService.READ, AccessGuard.Scope.of(wh.getOrgUnitId(), fund));
         var input = in.lines() == null ? List.<LineInput>of() : in.lines();
         if (input.isEmpty() || input.size() > 200) {
             throw new Errors.RuleViolation("REQUIRED", "Choose 1 to 200 items to request");

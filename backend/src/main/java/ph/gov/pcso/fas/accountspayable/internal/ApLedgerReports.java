@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
 
 /**
@@ -123,13 +124,14 @@ class ApLedgerReports {
 
     @Transactional(readOnly = true)
     public ApLedger ledger(LocalDate from, LocalDate to, String fundCode, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
+        var lf = OfficeFilter.of(visible, "l.org_unit_id", "l.fund_code", "sc");
         var range = range(from, to);
         var fund = fund(fundCode);
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, range[1]);
         var names = new SupplierNames();
         var raw = jdbc.sql("SELECT TOP " + (MAX_LINES + 1) + " " + """
-                j.posting_date, j.journal_no, LOWER(CONVERT(NVARCHAR(36), j.public_id)), """ + SOURCE_TYPE + """
+                j.posting_date, j.journal_no, LOWER(CONVERT(NVARCHAR(36), j.public_id)),\s""" + SOURCE_TYPE + """
                 , COALESCE(pl.source_ref, j.source_ref), l.subledger_type, l.subledger_ref, a.code, an.name, l.fund_code, u.code, l.debit, l.credit,
                        LOWER(CONVERT(NVARCHAR(36), dv.public_id)), LOWER(CONVERT(NVARCHAR(36), si.public_id))
                 FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
@@ -137,8 +139,8 @@ class ApLedgerReports {
                 OUTER APPLY (SELECT TOP 1 d.public_id FROM ap.disbursement_voucher d WHERE pl.source_type = 'DISBURSEMENT_VOUCHER' AND d.journal_id = j.public_id) dv
                 OUTER APPLY (SELECT TOP 1 i.public_id FROM ap.supplier_invoice i WHERE pl.source_type = 'SUPPLIER_INVOICE' AND i.journal_id = j.public_id) si
                 WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date BETWEEN :from AND :to AND l.account_id IN (""" + PAYABLES_ACCOUNTS + """
-                ) AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
-                ORDER BY j.posting_date, j.journal_no, l.line_no""")
+                ) AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)) AND {office}
+                ORDER BY j.posting_date, j.journal_no, l.line_no""".replace("{office}", lf.sql())).params(lf.params())
                 .param("from", range[0]).param("to", range[1]).param("fund", fund).param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> {
                     var type = rs.getString(4);
@@ -154,19 +156,19 @@ class ApLedgerReports {
             lines.add(l.tagged() ? new LedgerLine(l.postingDate(), l.journalNo(), l.journalPath(), l.source(), l.sourceRef(), l.sourcePath(), l.supplierCode(),
                     names.name(l.supplierCode()), l.accountCode(), l.accountName(), l.fundCode(), l.office(), l.debit(), l.credit(), true) : l);
         }
-        var days = days(range[0], range[1], fund, by);
+        var days = days(range[0], range[1], fund, by, lf);
         var debit = sum(days.stream().map(LedgerDay::debit).toList());
         var credit = sum(days.stream().map(LedgerDay::credit).toList());
         var ap = sum(days.stream().map(LedgerDay::apLedger).toList());
         var gl = sum(days.stream().map(LedgerDay::generalLedger).toList());
         var untagged = days.stream().mapToInt(LedgerDay::untaggedLines).sum();
-        var controls = records.controls(range[1], fund);
+        var controls = records.controls(range[1], fund, visible);
         var controlsAgree = controls.stream().allMatch(c -> c.difference().signum() == 0);
         return new ApLedger(range[0], range[1], fund == null ? null : (String) fund.getValue(), by.label(), lines, days, debit, credit, ap, gl,
                 r(gl.subtract(ap)), untagged, untagged == 0 && gl.compareTo(ap) == 0 && controlsAgree, truncated, controls, controlsAgree);
     }
 
-    private List<LedgerDay> days(LocalDate from, LocalDate to, SqlParameterValue fund, ReportingDimensions.Filter by) {
+    private List<LedgerDay> days(LocalDate from, LocalDate to, SqlParameterValue fund, ReportingDimensions.Filter by, OfficeFilter lf) {
         return jdbc.sql("""
                 SELECT j.posting_date, SUM(l.debit), SUM(l.credit),
                        SUM(CASE WHEN l.subledger_type = 'SUPPLIER' AND l.subledger_ref IS NOT NULL THEN l.credit - l.debit ELSE 0 END),
@@ -174,8 +176,8 @@ class ApLedgerReports {
                        SUM(CASE WHEN l.subledger_type = 'SUPPLIER' AND l.subledger_ref IS NOT NULL THEN 0 ELSE 1 END)
                 FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id
                 WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date BETWEEN :from AND :to AND l.account_id IN (""" + PAYABLES_ACCOUNTS + """
-                ) AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units))
-                GROUP BY j.posting_date ORDER BY j.posting_date""")
+                ) AND (:fund IS NULL OR l.fund_code = :fund) AND (:allUnits = 1 OR l.org_unit_id IN (:units)) AND {office}
+                GROUP BY j.posting_date ORDER BY j.posting_date""".replace("{office}", lf.sql())).params(lf.params())
                 .param("from", from).param("to", to).param("fund", fund).param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> {
                     var ap = r(rs.getBigDecimal(4));
@@ -214,28 +216,29 @@ class ApLedgerReports {
     @Transactional(readOnly = true)
     public GlSummary summary(LocalDate from, LocalDate to, String fundCode, String source, UUID dimensionUnitId, String dimensionAsOf) {
         var all = "ALL".equalsIgnoreCase(source == null ? "" : source.trim());
-        access.require(all ? JOURNAL_READ : READ);
+        var visible = access.requireAny(all ? JOURNAL_READ : READ);
+        var lf = OfficeFilter.of(visible, "l.org_unit_id", "l.fund_code", "sc");
         var range = range(from, to);
         var fund = fund(fundCode);
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, range[1]);
         var where = """
                  WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date BETWEEN :from AND :to AND (:fund IS NULL OR l.fund_code = :fund)
-                   AND (:allUnits = 1 OR l.org_unit_id IN (:units))""" + (all ? "" : " AND " + PAYABLES_SOURCE) + " ";
+                   AND (:allUnits = 1 OR l.org_unit_id IN (:units))""" + " AND " + lf.sql() + (all ? "" : " AND " + PAYABLES_SOURCE) + " ";
         var base = " FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id" + LINK;
         var accounts = bind(jdbc.sql("SELECT a.code, MIN(an.name), SUM(l.debit), SUM(l.credit)" + base + " JOIN acct.account a ON a.id = l.account_id"
-                + accountName(":to") + where + " GROUP BY a.code ORDER BY a.code"), range, fund, by)
+                + accountName(":to") + where + " GROUP BY a.code ORDER BY a.code"), range, fund, by, lf)
                 .query((rs, n) -> new AccountTotal(rs.getString(1), rs.getString(2), r(rs.getBigDecimal(3)), r(rs.getBigDecimal(4)),
                         r(rs.getBigDecimal(3).subtract(rs.getBigDecimal(4))))).list();
         var days = bind(jdbc.sql("SELECT j.posting_date, COUNT(DISTINCT j.id), SUM(l.debit), SUM(l.credit)" + base + where
-                + " GROUP BY j.posting_date ORDER BY j.posting_date"), range, fund, by)
+                + " GROUP BY j.posting_date ORDER BY j.posting_date"), range, fund, by, lf)
                 .query((rs, n) -> new DayTotal(rs.getObject(1, LocalDate.class), rs.getInt(2), r(rs.getBigDecimal(3)), r(rs.getBigDecimal(4)))).list();
         var sources = bind(jdbc.sql("SELECT x.t, COUNT(DISTINCT x.id), SUM(x.debit), SUM(x.credit) FROM (SELECT " + SOURCE_TYPE
-                + " AS t, j.id, l.debit, l.credit" + base + where + ") x GROUP BY x.t ORDER BY x.t"), range, fund, by)
+                + " AS t, j.id, l.debit, l.credit" + base + where + ") x GROUP BY x.t ORDER BY x.t"), range, fund, by, lf)
                 .query((rs, n) -> new SourceTotal(rs.getString(1), sourceName(rs.getString(1)), rs.getInt(2), r(rs.getBigDecimal(3)),
                         r(rs.getBigDecimal(4)))).list();
         var journals = bind(jdbc.sql("SELECT TOP " + (MAX_LINES + 1) + " MIN(j.journal_no), MIN(j.posting_date), MIN(" + SOURCE_TYPE
                 + "), MIN(COALESCE(pl.source_ref, j.source_ref)), MIN(j.description), SUM(l.debit), SUM(l.credit), LOWER(CONVERT(NVARCHAR(36), j.public_id))"
-                + base + where + " GROUP BY j.public_id ORDER BY MIN(j.posting_date), MIN(j.journal_no)"), range, fund, by)
+                + base + where + " GROUP BY j.public_id ORDER BY MIN(j.posting_date), MIN(j.journal_no)"), range, fund, by, lf)
                 .query((rs, n) -> new JournalRow(rs.getString(1), rs.getObject(2, LocalDate.class), sourceName(rs.getString(3)), rs.getString(4),
                         rs.getString(5), r(rs.getBigDecimal(6)), r(rs.getBigDecimal(7)), "/journals?id=" + rs.getString(8))).list();
         maskConfidential(journals);
@@ -271,7 +274,7 @@ class ApLedgerReports {
 
     /** Journal descriptions name the payee: a journal of a claimant's record is described without it for those who may not see claimants. */
     private void maskConfidential(List<JournalRow> journals) {
-        if (journals.isEmpty() || access.can(CLAIMANT_READ, AccessGuard.Scope.ANY)) {
+        if (journals.isEmpty() || !access.scopeOf(CLAIMANT_READ).isEmpty()) {
             return;
         }
         var ids = journals.stream().map(j -> j.path().substring(j.path().indexOf('=') + 1)).toList();
@@ -295,8 +298,9 @@ class ApLedgerReports {
                 j.sourceName(), j.sourceRef(), "(payment to a confidential payee)", j.debit(), j.credit(), j.path()) : j);
     }
 
-    private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, LocalDate[] range, SqlParameterValue fund, ReportingDimensions.Filter by) {
-        return spec.param("from", range[0]).param("to", range[1]).param("fund", fund).param("allUnits", by.sqlAll()).param("units", by.sqlUnits());
+    private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, LocalDate[] range, SqlParameterValue fund, ReportingDimensions.Filter by,
+            OfficeFilter lf) {
+        return spec.params(lf.params()).param("from", range[0]).param("to", range[1]).param("fund", fund).param("allUnits", by.sqlAll()).param("units", by.sqlUnits());
     }
 
     // --- shared ---
@@ -373,7 +377,7 @@ class ApLedgerReports {
     final class SupplierNames {
 
         private final Map<String, String> cache = new HashMap<>();
-        private final boolean claimants = access.can(CLAIMANT_READ, AccessGuard.Scope.ANY);
+        private final boolean claimants = !access.scopeOf(CLAIMANT_READ).isEmpty();
 
         String name(String code) {
             if (code == null) {

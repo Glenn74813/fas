@@ -97,7 +97,8 @@ class BudgetReports {
 
     @Transactional(readOnly = true)
     public Utilization utilization(int yearNo, int fromMonth, int toMonth, String fundCode, List<String> groupBy, List<String> classes) {
-        access.require(BudgetService.READ);
+        var visible = access.requireAny(BudgetService.READ);
+        var bf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "bl.org_unit_id", "bl.fund_code", "bus");
         checkMonths(fromMonth, toMonth);
         var groups = groups(groupBy, EnumSet.of(Group.FUND, Group.ACCOUNT));
         var fund = upper(fundCode);
@@ -108,7 +109,8 @@ class BudgetReports {
                 SELECT bl.id, bl.fund_code, bl.org_unit_id, a.code, bl.original_amount, bl.amendments,
                     (SELECT COUNT(*) FROM bud.budget_month m WHERE m.budget_line_id = bl.id)
                 FROM bud.budget_line bl JOIN acct.account a ON a.id = bl.account_id
-                WHERE bl.year_no = :y AND (:fund IS NULL OR bl.fund_code = :fund)""").param("y", yearNo).param("fund", fund)
+                WHERE bl.year_no = :y AND (:fund IS NULL OR bl.fund_code = :fund)""" + " AND " + bf.sql()).params(bf.params())
+                .param("y", yearNo).param("fund", fund)
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getBigDecimal(5), rs.getBigDecimal(6),
                         rs.getInt(7)}).list();
         var months = new HashMap<Long, BigDecimal[]>();
@@ -209,7 +211,8 @@ class BudgetReports {
 
     @Transactional(readOnly = true)
     public Revenue revenue(int yearNo, int fromMonth, int toMonth, String fundCode, List<String> groupBy) {
-        access.require(BudgetService.READ);
+        var visible = access.requireAny(BudgetService.READ);
+        var rf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "rb.org_unit_id", "rb.fund_code", "brv");
         checkMonths(fromMonth, toMonth);
         var groups = groups(groupBy, EnumSet.of(Group.FUND, Group.ACCOUNT));
         groups.remove(Group.CLASS);
@@ -223,7 +226,8 @@ class BudgetReports {
         jdbc.sql("""
                 SELECT rb.fund_code, rb.org_unit_id, a.code, rb.amount, m.month_no, m.amount
                 FROM bud.revenue_budget rb JOIN acct.account a ON a.id = rb.account_id JOIN bud.revenue_month m ON m.revenue_budget_id = rb.id
-                WHERE rb.year_no = :y AND (:fund IS NULL OR rb.fund_code = :fund)""").param("y", yearNo).param("fund", fund).query((rs, n) -> {
+                WHERE rb.year_no = :y AND (:fund IS NULL OR rb.fund_code = :fund)""" + " AND " + rf.sql()).params(rf.params())
+                .param("y", yearNo).param("fund", fund).query((rs, n) -> {
                     var v = acc.computeIfAbsent(key.apply(new Object[] {rs.getString(1), rs.getLong(2), rs.getString(3)}), k -> zeros(4));
                     if (rs.getInt(5) == 1) {
                         v[0] = v[0].add(rs.getBigDecimal(4));
@@ -235,6 +239,9 @@ class BudgetReports {
                     return 1;
                 }).list();
         for (var a : ledger.activity(yearNo, 1, toMonth, fund, "INCOME")) {
+            if (!visible.allows(a.orgUnitId(), a.fundCode())) {
+                continue; // another office's income (Inc 163)
+            }
             var v = acc.computeIfAbsent(key.apply(new Object[] {a.fundCode(), a.orgUnitId(), a.accountCode()}), k -> zeros(4));
             var earned = a.credit().subtract(a.debit());
             v[3] = v[3].add(earned);
@@ -267,7 +274,8 @@ class BudgetReports {
     /** TOR 21.2: per fund and account, the budget and utilization of the three years before {@code yearNo}, the year and the next. */
     @Transactional(readOnly = true)
     public MultiYear multiYear(int yearNo, String fundCode, String accountCode) {
-        access.require(BudgetService.READ);
+        var visible = access.requireAny(BudgetService.READ);
+        var mf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "bl.org_unit_id", "bl.fund_code", "bmy");
         if (yearNo < 2003 || yearNo > 2199) {
             throw new Errors.RuleViolation("INVALID_YEAR", "Give a fiscal year");
         }
@@ -277,8 +285,9 @@ class BudgetReports {
         jdbc.sql("""
                 SELECT bl.fund_code, a.code, bl.year_no, SUM(bl.original_amount + bl.amendments), SUM(bl.actual + bl.disbursed)
                 FROM bud.budget_line bl JOIN acct.account a ON a.id = bl.account_id
-                WHERE bl.year_no BETWEEN :from AND :to AND (:fund IS NULL OR bl.fund_code = :fund) AND (:acct IS NULL OR a.code LIKE :acct + '%')
-                GROUP BY bl.fund_code, a.code, bl.year_no""").param("from", yearNo - 3).param("to", yearNo + 1).param("fund", upper(fundCode))
+                WHERE bl.year_no BETWEEN :from AND :to AND (:fund IS NULL OR bl.fund_code = :fund) AND (:acct IS NULL OR a.code LIKE :acct + '%%')
+                  AND %s
+                GROUP BY bl.fund_code, a.code, bl.year_no""".formatted(mf.sql())).params(mf.params()).param("from", yearNo - 3).param("to", yearNo + 1).param("fund", upper(fundCode))
                 .param("acct", account).query((rs, n) -> {
                     acc.computeIfAbsent(List.of(rs.getString(1), rs.getString(2)), k -> new HashMap<>()).put(rs.getInt(3),
                             new BigDecimal[] {rs.getBigDecimal(4), rs.getBigDecimal(5)});

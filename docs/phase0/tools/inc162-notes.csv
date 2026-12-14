@@ -1,0 +1,3 @@
+req_id,note
+MP-16.1-01,"Inc-162: branch-scoped access core: every permission has a scope kind (iam.permission.scope_kind: SYSTEM head office only, SHARED reference data, OFFICE records of the grant's offices and fund); AccessGuard.scopeOf / requireAny / requireRecord give lists an office filter (OfficeFilter, SQL) and answer 404 for another branch's record; grants at a region or branch with descendants reach the units below; UnscopedChecksRatchetTest stops new unscoped checks (modules converted in Inc 163-166)"
+MP-5.3-09,"Inc-162: multi-branch access core: a branch user's grant reaches the branch and its satellite offices, a region head's the region's branches, head office every office (BranchScopeIT, SEC-XBRANCH-CORE-*)"

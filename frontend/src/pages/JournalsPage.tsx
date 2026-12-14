@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Autocomplete,
@@ -130,7 +131,7 @@ export function JournalsPage() {
   // TOR 2.1.6: the journals of the offices under a sector, region, branch …, as the structure stood on the "to" date or stands now
   const by = useReportBy(filter.to || undefined, 'financial units')
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const query = new URLSearchParams([...Object.entries(filter).filter(([, v]) => v), ...Object.entries(by.params)]).toString()
   const list = useQuery({ queryKey: ['journals', query, paging], queryFn: () => api<Page<JournalSummary>>(`/api/v1/accounting/journals/page?${query}&${pageQuery(paging)}`) })
   const openId = params.get('id')

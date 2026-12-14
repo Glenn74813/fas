@@ -85,7 +85,7 @@ class DepreciationService {
 
     @Transactional
     public RunView prepare(String month) {
-        access.require(Fa.DEPRECIATION_PREPARE);
+        access.require(Fa.DEPRECIATION_PREPARE); // runs are entity-wide: head office only (Inc 166)
         YearMonth ym;
         try {
             ym = YearMonth.parse(month);
@@ -202,13 +202,13 @@ class DepreciationService {
 
     @Transactional(readOnly = true)
     public List<RunView> list() {
-        access.require(Fa.READ);
+        access.require(Fa.READ); // entity-wide runs: head office only (Inc 166)
         return runs.findAllByOrderByPeriodEndDesc().stream().map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public RunView get(UUID id) {
-        access.require(Fa.READ);
+        access.require(Fa.READ); // entity-wide runs: head office only (Inc 166)
         return view(runs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Depreciation run")));
     }
 
@@ -251,13 +251,13 @@ class DepreciationService {
     @Transactional(readOnly = true)
     public Lapsing lapsing(String classCode, String orgUnitCode, UUID custodianId, UUID supplierId, String location, ReportingDimensions.By dimension,
             LocalDate asOf) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var by = dimensions.filter(dimension, asOf == null ? clock.today() : asOf);
         var custodian = custodianId == null ? null : employees.find(custodianId).map(EmployeeDirectory.EmployeeRef::id).orElse(-1L);
         var supplier = supplierId == null ? null : suppliers.find(supplierId).map(SupplierDirectory.SupplierRef::id).orElse(-1L);
         var rows = new ArrayList<LapsingRow>();
         for (var a : assets.register()) {
-            if (!by.includes(a.getOrgUnitId())) {
+            if (!by.includes(a.getOrgUnitId()) || !visible.allows(a.getOrgUnitId(), a.getFundCode())) {
                 continue;
             }
             var cls = classes.findById(a.getClassId()).orElseThrow();

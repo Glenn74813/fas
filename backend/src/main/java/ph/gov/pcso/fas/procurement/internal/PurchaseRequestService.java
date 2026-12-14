@@ -87,8 +87,9 @@ class PurchaseRequestService {
     /** Standard item codes for a purchase request line (TOR 22.3.2). */
     @Transactional(readOnly = true)
     public java.util.List<ph.gov.pcso.fas.procurement.ItemCatalog.CatalogItem> items(String text) {
-        if (!access.can(CREATE, AccessGuard.Scope.ANY)) {
-            access.require(Proc.READ);
+        // shared item master (Inc 166)
+        if (access.scopeOf(CREATE).isEmpty()) {
+            access.requireAny(Proc.READ);
         }
         return catalog == null ? java.util.List.of() : catalog.search(text, 20);
     }
@@ -115,13 +116,13 @@ class PurchaseRequestService {
 
     @Transactional(readOnly = true)
     public List<PrCategories.Category> categories() {
-        access.require(Proc.READ);
+        access.requireAny(Proc.READ);
         return categories.on(clock.today());
     }
 
     @Transactional
     public PrView save(UUID id, PrInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var pr = id == null ? new PurchaseRequest(currentUser.requireId(), clock.today(), clock.now()) : ownDraft(id);
         var today = clock.today();
         var problems = new ArrayList<DomainException.Violation>();
@@ -188,6 +189,11 @@ class PurchaseRequestService {
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_PR", "The purchase request has errors", problems);
         }
+        // the requesting office and every office charged must be in the user's scope (Inc 166)
+        access.require(CREATE, AccessGuard.Scope.of(unit.get().id(), fund));
+        for (var l : lines) {
+            access.require(CREATE, AccessGuard.Scope.of(l.getOrgUnitId(), fund));
+        }
         pr.edit(fund, unit.get().id(), category, in.purpose().trim(), in.requiredBy(), lines);
         pr = prs.save(pr);
         audit.record(AuditEntry.of(Proc.MODULE, "requests", id == null ? "PR_DRAFTED" : "PR_EDITED").object("PurchaseRequest", pr.getPublicId())
@@ -198,8 +204,7 @@ class PurchaseRequestService {
     /** The budget each line would draw on, added up per budget line, as the preparer sees it before submitting. */
     @Transactional(readOnly = true)
     public List<BudgetCheck> budgetCheck(UUID id) {
-        access.require(Proc.READ);
-        return checks(prs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request")));
+        return checks(readable(id));
     }
 
     private List<BudgetCheck> checks(PurchaseRequest pr) {
@@ -221,7 +226,7 @@ class PurchaseRequestService {
 
     @Transactional
     public PrView submit(UUID id, String budgetAcknowledgement) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var pr = ownDraft(id);
         // TOR 1.11, 1.12: the user-defined rules for purchase requests
         validation.enforce(ProcValidationTargets.REQUEST, pr.getPrDate(), ProcValidationTargets.request(pr, org), "purchase request");
@@ -288,9 +293,12 @@ class PurchaseRequestService {
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the purchase request is cancelled");
         }
+        if (access.scopeOf(CREATE).isEmpty() && access.scopeOf(APPROVE).isEmpty()) {
+            access.requireAny(CREATE);
+        }
         var pr = prs.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request"));
         if (pr.getStatus() == PurchaseRequest.Status.DRAFT) {
-            access.require(CREATE);
+            access.requireRecord(CREATE, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
             if (pr.getPreparedBy() != currentUser.requireId()) {
                 throw new Errors.Forbidden("preparer of this purchase request");
             }
@@ -299,7 +307,7 @@ class PurchaseRequestService {
                 numbering.voidNumber(pr.getNumberAllocationId(), "PR cancelled: " + reason.trim());
             }
         } else if (pr.getStatus() == PurchaseRequest.Status.APPROVED) {
-            access.require(APPROVE);
+            access.requireRecord(APPROVE, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
             if (!pos.forPrLines(pr.getLines().stream().map(PrLine::getId).toList()).stream().filter(p -> p.getStatus() == PurchaseOrder.Status.PENDING
                     || p.getStatus() == PurchaseOrder.Status.DRAFT).toList().isEmpty()) {
                 throw new Errors.Conflict("PO_IN_PROGRESS", "A purchase order for this PR is in draft or awaiting approval; decide it first");
@@ -333,12 +341,11 @@ class PurchaseRequestService {
 
     @Transactional
     public ProcAttachments.FileView attach(UUID id, String fileName, InputStream content) throws IOException {
-        access.require(Proc.READ);
-        if (!access.can(CREATE, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.ANY) && !access.can("proc:canvass:manage",
-                ph.gov.pcso.fas.shared.security.AccessGuard.Scope.ANY)) {
+        var pr = readable(id);
+        if (!access.can(CREATE, AccessGuard.Scope.of(pr.getOrgUnitId(), pr.getFundCode()))
+                && !access.can("proc:canvass:manage", AccessGuard.Scope.of(pr.getOrgUnitId(), pr.getFundCode()))) {
             throw new Errors.Forbidden(CREATE);
         }
-        var pr = prs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request"));
         return attachments.attach("PR", pr.getId(), pr.getPublicId(), fileName, content, currentUser.requireId(), clock.now());
     }
 
@@ -346,17 +353,24 @@ class PurchaseRequestService {
 
     @Transactional(readOnly = true)
     public List<PrView> list(String status, LocalDate from, LocalDate to) {
-        access.require(Proc.READ);
+        var visible = access.requireAny(Proc.READ);
         var s = status == null || status.isBlank() ? null : PurchaseRequest.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.minusDays(90) : from;
-        return prs.search(s, f, t).stream().map(this::view).toList();
+        return prs.search(s, f, t).stream().filter(pr -> visible.allows(pr.getOrgUnitId(), pr.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public PrView get(UUID id) {
-        access.require(Proc.READ);
-        return view(prs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request")));
+        return view(readable(id));
+    }
+
+    /** A PR the user may read: 404 when it is another office's (Inc 166). */
+    PurchaseRequest readable(UUID id) {
+        access.requireAny(Proc.READ);
+        var pr = prs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request"));
+        access.requireRecord(Proc.READ, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
+        return pr;
     }
 
     record RegisterRow(String category, String status, long count, BigDecimal total) {
@@ -365,11 +379,14 @@ class PurchaseRequestService {
     /** Processed PRs by PCSO category and status for a period (TOR 24.1.4, 24.1.5). */
     @Transactional(readOnly = true)
     public List<RegisterRow> register(LocalDate from, LocalDate to) {
-        access.require(Proc.READ);
+        var visible = access.requireAny(Proc.READ);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         var grouped = new TreeMap<String, Object[]>();
         for (var pr : prs.search(null, f, t)) {
+            if (!visible.allows(pr.getOrgUnitId(), pr.getFundCode())) {
+                continue;
+            }
             var k = (pr.getCategory() == null ? "(none)" : pr.getCategory()) + "|" + pr.getStatus();
             var g = grouped.computeIfAbsent(k, x -> new Object[] {0L, BigDecimal.ZERO});
             g[0] = (Long) g[0] + 1;
@@ -400,6 +417,7 @@ class PurchaseRequestService {
 
     private PurchaseRequest ownDraft(UUID id) {
         var pr = prs.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request"));
+        access.requireRecord(CREATE, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
         if (pr.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this purchase request");
         }

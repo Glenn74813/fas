@@ -72,7 +72,7 @@ class CheckVoucherDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> fill(Request r) {
-        if (!access.can(CheckService.READ, AccessGuard.Scope.ANY) && !access.can("ap:dv:read", AccessGuard.Scope.ANY)) {
+        if (access.scopeOf(CheckService.READ).isEmpty() && access.scopeOf("ap:dv:read").isEmpty()) {
             throw new Errors.Forbidden("You may not print vouchers and checks");
         }
         Check c;
@@ -90,6 +90,14 @@ class CheckVoucherDocuments extends ReportDocuments {
             c = checks.findByPublicId(id).orElseThrow();
         } else {
             c = checks.findByPublicId(r.id("Check")).orElseThrow(() -> new Errors.NotFound("Check"));
+        }
+        // Inc 164: the check's account office (check readers) or the voucher's office (voucher readers)
+        var bankRef = banks.findById(c.getBankAccountId()).orElseThrow();
+        var dvOffice = jdbc.sql("SELECT org_unit_id FROM ap.disbursement_voucher WHERE id = :id").param("id", c.getDvId()).query(Long.class).single();
+        var dvFund = jdbc.sql("SELECT fund_code FROM ap.disbursement_voucher WHERE id = :id").param("id", c.getDvId()).query(String.class).single();
+        if (!access.can(CheckService.READ, AccessGuard.Scope.of(bankRef.orgUnitId(), bankRef.fundCode()))
+                && !access.can("ap:dv:read", AccessGuard.Scope.of(dvOffice, dvFund))) {
+            throw access.outOfScope(access.scopeOf(CheckService.READ).isEmpty() ? "ap:dv:read" : CheckService.READ, r.ref().startsWith("dv:") ? "Voucher" : "Check");
         }
         var dv = jdbc.sql("""
                 SELECT d.id, d.public_id, d.dv_no, d.dv_date, d.fund_code, d.supplier_id, d.payee_name, d.particulars, u.code, d.gross_amount, d.tax_amount,

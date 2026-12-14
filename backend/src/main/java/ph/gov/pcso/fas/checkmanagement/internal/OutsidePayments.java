@@ -69,10 +69,12 @@ class OutsidePayments {
     private final AuditTrail audit;
     private final ph.gov.pcso.fas.accounting.ForeignExchangeApi fx;
     private final OutsidePaymentLinks links;
+    private final CheckScope scope; // Inc 164
 
     OutsidePayments(JdbcClient jdbc, DisbursementApi vouchers, BankAccountDirectory banks, PostingApi posting, OrgDirectory org, WorkflowApi workflow,
             UserDirectory users, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
-            ph.gov.pcso.fas.accounting.ForeignExchangeApi fx, OutsidePaymentLinks links) {
+            ph.gov.pcso.fas.accounting.ForeignExchangeApi fx, OutsidePaymentLinks links, CheckScope scope) {
+        this.scope = scope;
         this.fx = fx;
         this.links = links;
         this.jdbc = jdbc;
@@ -123,9 +125,12 @@ class OutsidePayments {
     }
 
     private void requireTagger() {
-        if (!access.can(CheckTagging.RELEASE, AccessGuard.Scope.ANY) && !access.can(CheckService.PREPARE, AccessGuard.Scope.ANY)) {
-            access.require(CheckService.PREPARE);
-        }
+        scope.requireAnyOf(CheckTagging.RELEASE, CheckService.PREPARE);
+    }
+
+    /** Inc 164: a tagger acts where either permission reaches. */
+    private boolean taggerAllows(Long unit, String fund) {
+        return access.scopeOf(CheckTagging.RELEASE).allows(unit, fund) || access.scopeOf(CheckService.PREPARE).allows(unit, fund);
     }
 
     /**
@@ -136,6 +141,8 @@ class OutsidePayments {
     @Transactional(readOnly = true)
     public List<Suggestion> suggestions(UUID bankAccountId, LocalDate from, LocalDate to) {
         requireTagger();
+        var byRelease = CheckScope.filter(access.scopeOf(CheckTagging.RELEASE), "l.bank_account_id", "sr");
+        var byPrepare = CheckScope.filter(access.scopeOf(CheckService.PREPARE), "l.bank_account_id", "sp");
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
         var f = from == null ? clock.today().minusMonths(3) : from;
         var t = to == null ? clock.today() : to;
@@ -147,7 +154,8 @@ class OutsidePayments {
                 WHERE l.status = 'UNMATCHED' AND l.debit > 0 AND l.txn_date BETWEEN :f AND :t AND (:b IS NULL OR l.bank_account_id = :b)
                   AND NOT EXISTS (SELECT 1 FROM chk.[check] c WHERE c.bank_account_id = l.bank_account_id AND c.check_no = l.reference)
                   AND NOT EXISTS (SELECT 1 FROM chk.outside_payment p WHERE p.statement_line_id = l.id AND p.status IN ('PENDING', 'APPROVED'))
-                ORDER BY l.txn_date, l.id""").param("f", f).param("t", t).param("b", new SqlParameterValue(Types.BIGINT, bank))
+                  AND (""" + byRelease.sql() + " OR " + byPrepare.sql() + ") ORDER BY l.txn_date, l.id").params(byRelease.params())
+                .params(byPrepare.params()).param("f", f).param("t", t).param("b", new SqlParameterValue(Types.BIGINT, bank))
                 .query((rs, n) -> new Line(UUID.fromString(rs.getString(1)), rs.getLong(2), rs.getObject(3, LocalDate.class), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getBigDecimal(7))).list();
         var out = new ArrayList<Suggestion>();
@@ -188,7 +196,7 @@ class OutsidePayments {
         return out;
     }
 
-    private record Unpaid(UUID id, String dvNo, LocalDate dvDate, String payee, BigDecimal net, String currency) {
+    private record Unpaid(UUID id, String dvNo, LocalDate dvDate, String payee, BigDecimal net, String currency, long orgUnitId, String fundCode) {
 
         BigDecimal foreignNet() {
             return currency == null ? null : net;
@@ -201,8 +209,9 @@ class OutsidePayments {
                 SELECT public_id FROM ap.disbursement_voucher
                 WHERE status = 'APPROVED' AND payment_method IS NULL AND fund_code = :f ORDER BY dv_date, dv_no""")
                 .param("f", fund).query(UUID.class).list().stream().map(id -> vouchers.find(id).orElseThrow())
+                .filter(dv -> taggerAllows(dv.orgUnitId(), dv.fundCode())) // only the user's offices' vouchers are suggested (Inc 164)
                 .map(dv -> new Unpaid(dv.publicId(), dv.dvNo(), dv.dvDate(), dv.payeeName(), dv.foreign() ? dv.foreignNet() : dv.netAmount(),
-                        dv.foreign() ? dv.currency() : null)).toList();
+                        dv.foreign() ? dv.currency() : null, dv.orgUnitId(), dv.fundCode())).toList();
     }
 
     /** The foreign net at the approved rate of the day, or null when there is none. */
@@ -258,7 +267,7 @@ class OutsidePayments {
             lineId = (Long) line[0];
             lineDate = (LocalDate) line[2];
             lineRef = (String) line[5];
-            var b = banks.findById((Long) line[1]).orElseThrow();
+            var b = scope.requireEither(CheckTagging.RELEASE, CheckService.PREPARE, (Long) line[1], "Statement line");
             if (bankId != null && !bankId.equals(b.publicId())) {
                 throw new Errors.RuleViolation("BANK_DIFFERS", "The statement line is of bank account " + b.code());
             }
@@ -268,6 +277,11 @@ class OutsidePayments {
             throw new Errors.RuleViolation("REQUIRED", "Pick the bank account that was debited");
         }
         var bank = banks.find(bankId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireForEither(CheckTagging.RELEASE, CheckService.PREPARE, bank);
+        var dvScope = ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of(dv.orgUnitId(), dv.fundCode());
+        if (!access.can(CheckTagging.RELEASE, dvScope) && !access.can(CheckService.PREPARE, dvScope)) {
+            throw access.outOfScope(CheckService.PREPARE, "Voucher"); // the voucher's office too (Inc 164)
+        }
         if (!bank.fundCode().equals(dv.fundCode())) {
             throw new Errors.RuleViolation("FUND_DIFFERS", "Bank account " + bank.code() + " is of fund " + bank.fundCode() + "; voucher " + dv.dvNo()
                     + " is of fund " + dv.fundCode());
@@ -448,11 +462,13 @@ class OutsidePayments {
 
     @Transactional(readOnly = true)
     public List<OutsidePayment> list(String status, LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "p.bank_account_id", "op");
         var s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         return jdbc.sql("""
-                SELECT public_id FROM chk.outside_payment WHERE (:s IS NULL OR status = :s) AND (:f IS NULL OR paid_on >= :f) AND (:t IS NULL OR paid_on <= :t)
-                ORDER BY requested_at DESC""").param("s", new SqlParameterValue(Types.NVARCHAR, s))
+                SELECT p.public_id FROM chk.outside_payment p
+                WHERE (:s IS NULL OR p.status = :s) AND (:f IS NULL OR p.paid_on >= :f) AND (:t IS NULL OR p.paid_on <= :t) AND\s""" + inScope.sql()
+                + " ORDER BY p.requested_at DESC").params(inScope.params()).param("s", new SqlParameterValue(Types.NVARCHAR, s))
                 .param("f", new SqlParameterValue(Types.DATE, from == null ? null : java.sql.Date.valueOf(from)))
                 .param("t", new SqlParameterValue(Types.DATE, to == null ? null : java.sql.Date.valueOf(to)))
                 .query(UUID.class).list().stream().map(this::find).toList();
@@ -460,7 +476,10 @@ class OutsidePayments {
 
     @Transactional(readOnly = true)
     public OutsidePayment get(UUID id) {
-        access.require(CheckService.READ);
+        access.requireAny(CheckService.READ);
+        var bankId = jdbc.sql("SELECT bank_account_id FROM chk.outside_payment WHERE public_id = :id").param("id", id).query(Long.class).optional()
+                .orElseThrow(() -> new Errors.NotFound("Payment outside FAS"));
+        scope.requireRecord(CheckService.READ, bankId, "Payment outside FAS");
         return find(id);
     }
 

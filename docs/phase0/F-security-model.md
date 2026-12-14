@@ -16,6 +16,22 @@
 
 Authorization check: `can(user, permission, resourceScope)`. It is evaluated in the application layer (method security plus explicit scope checks in queries). Lists are filtered by scope in SQL, so a branch user never receives another branch's rows (tests `SEC-XBRANCH-*`).
 
+Branch scope as built (Inc 162–168, `docs/phase1/branch-scoped-access-plan.md`):
+
+- Each permission has a kind (`V17_2`): SYSTEM permissions (configuration, security, interfaces, entity-wide tax and
+  closing work) need an unscoped, head-office grant; SHARED ones (reference data such as suppliers, customers, the
+  chart and item catalogue) pass with a grant anywhere; OFFICE permissions are checked against the record's office and
+  fund, or the office of the record it belongs to (a check or deposit by its bank account, an agent by its branch,
+  a stock document by its warehouse, a child row by its parent).
+- A record outside the user's scope answers **404**, not 403, so its existence is not revealed; a user with no grant
+  of the permission at all gets 403. Creating a record needs the permission at the office chosen.
+- Approvals carry the document's office and fund, so a branch's own approvers act on its documents.
+- The unscoped checks are counted per module and may only fall (`UnscopedChecksRatchetTest`).
+- Tests: `SEC-XBRANCH-CORE-*` (BranchScopeIT), `-ACCT-*`, `-RPT-*`, `-BUD-*`, `-CASH-*`, `-CHK-*`, `-BREC-*`, `-AP-*`,
+  `-AR-*`, `-BILL-*`, `-PROC-*`, `-INV-*`, `-FA-*`, `-WF-*` (one IT class or method per module), and the Playwright
+  `branch-scope.spec.ts` (a Cebu user does not see Davao's records; head office sees both and the consolidated
+  trial balance).
+
 Role changes go through the workflow engine: requested → approved by the **Security Administrator** → effective. A Security Administrator can't grant roles to themselves.
 
 ## 3. Baseline roles (PROP; to be validated with PCSO, CL-008)

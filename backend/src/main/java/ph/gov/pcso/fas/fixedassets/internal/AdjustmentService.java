@@ -26,6 +26,7 @@ import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
 import ph.gov.pcso.fas.workflow.WorkflowEvents;
@@ -97,7 +98,7 @@ class AdjustmentService {
 
     @Transactional
     public AdjustmentView improve(ImprovementInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = eligible(in.assetId());
         var date = date(in.date(), a);
         if (in.amount() == null || in.amount().signum() <= 0 || in.amount().stripTrailingZeros().scale() > 2) {
@@ -121,7 +122,7 @@ class AdjustmentService {
 
     @Transactional
     public AdjustmentView reclassify(ReclassificationInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = eligible(in.assetId());
         var date = date(in.date(), a);
         var from = classes.findById(a.getClassId()).orElseThrow();
@@ -159,7 +160,7 @@ class AdjustmentService {
      */
     @Transactional
     public AdjustmentView reviseEstimate(EstimateInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = eligible(in.assetId());
         var date = date(in.date(), a);
         if (a.getUsefulLifeMonths() == null || a.getDepreciationStart() == null) {
@@ -279,17 +280,22 @@ class AdjustmentService {
 
     @Transactional(readOnly = true)
     public List<AdjustmentView> list(UUID assetId) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var ids = assetId == null
-                ? jdbc.sql("SELECT TOP 500 public_id FROM fa.asset_adjustment ORDER BY id DESC").query(UUID.class).list()
-                : jdbc.sql("SELECT x.public_id FROM fa.asset_adjustment x JOIN fa.asset a ON a.id = x.asset_id WHERE a.public_id = :a ORDER BY x.id DESC")
-                        .param("a", assetId).query(UUID.class).list();
+                ? jdbc.sql("SELECT TOP 500 x.public_id FROM fa.asset_adjustment x JOIN fa.asset a ON a.id = x.asset_id WHERE " + f.sql() + " ORDER BY x.id DESC")
+                        .params(f.params()).query(UUID.class).list()
+                : jdbc.sql("SELECT x.public_id FROM fa.asset_adjustment x JOIN fa.asset a ON a.id = x.asset_id WHERE a.public_id = :a AND " + f.sql()
+                        + " ORDER BY x.id DESC").param("a", assetId).params(f.params()).query(UUID.class).list();
         return ids.stream().map(this::get).toList();
     }
 
     @Transactional(readOnly = true)
     public AdjustmentView get(UUID id) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
+        var owner = jdbc.sql("SELECT a.org_unit_id, a.fund_code FROM fa.asset_adjustment x JOIN fa.asset a ON a.id = x.asset_id WHERE x.public_id = :id")
+                .param("id", id).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("Asset adjustment " + id));
+        access.requireRecord(Fa.READ, (Long) owner[0], (String) owner[1], "Asset adjustment");
         var me = currentUser.requireId();
         return jdbc.sql("""
                 SELECT x.public_id, a.public_id, a.property_no, a.description, x.kind, x.adjustment_date, x.amount, x.added_life_months, f.code, t.code,
@@ -307,6 +313,7 @@ class AdjustmentService {
 
     private Asset eligible(UUID assetId) {
         var a = assets.findByPublicId(assetId == null ? new UUID(0, 0) : assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         var cls = classes.findById(a.getClassId()).orElseThrow();
         if (!cls.ppe() || a.isExpensed()) {
             throw new Errors.RuleViolation("NOT_PPE", "Only PPE is improved or reclassified; semi-expendables are expensed when issued");

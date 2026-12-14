@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, MenuItem, Stack, Table, TableBody, TableCell, TableFooter, TableHead,
   TableRow, TextField, Typography,
@@ -7,7 +8,7 @@ import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router'
 import { api, upload } from '../api/client'
 import { manilaTime, postedText } from '../app/DocumentHistory'
-import type { PaymentRequest, PoSuggestion, PurchaseOrder, Ref, Supplier, UnitNode } from '../api/types'
+import type { PaymentRequest, PoSuggestion, PurchaseOrder, Ref, Supplier } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
 import { useFundNames, useOfficeNames } from '../app/names'
@@ -144,10 +145,10 @@ function RequestDialog({ id, onClose, onEdit }: { id: string; onClose: () => voi
 
 function RequestEditor({ request, onClose, onSaved }: { request: PaymentRequest | null; onClose: () => void; onSaved: (r: PaymentRequest) => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const suppliers = useQuery({ queryKey: ['suppliers', '', 'ACTIVE'], queryFn: () => api<Supplier[]>('/api/v1/suppliers?q=&status=ACTIVE') })
   const [h, setH] = useState({
-    fundCode: request?.fundCode ?? '', orgUnitId: request?.orgUnitId ?? '', supplierId: request?.supplierId ?? '',
+    fundCode: request?.fundCode ?? '', orgUnitId: request?.orgUnitId ?? units.defaultId, supplierId: request?.supplierId ?? '',
     requestDate: request?.requestDate ?? today(), purpose: request?.purpose ?? '', poId: request?.poId ?? '',
   })
   const [lines, setLines] = useState<LineDraft[]>(request

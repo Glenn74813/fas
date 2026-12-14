@@ -145,7 +145,7 @@ class CashBalanceReport {
      */
     @Transactional(readOnly = true)
     public CashBalance balance(LocalDate from, LocalDate asOf, String fundCode, UUID bankAccountId, String groupBy, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var to = asOf == null ? clock.today() : asOf;
         var start = from == null ? to.withDayOfMonth(1) : from;
         if (to.isBefore(start)) {
@@ -153,7 +153,7 @@ class CashBalanceReport {
         }
         var fund = upper(fundCode);
         var group = upper(groupBy);
-        var run = new Run(start, to, fund, bankAccountId, dimension);
+        var run = new Run(start, to, fund, bankAccountId, dimension, visible);
         var byPair = new HashMap<String, List<BankAccountDirectory.BankAccountRef>>();
         run.accounts.forEach(b -> byPair.computeIfAbsent(b.glAccountCode() + "|" + b.fundCode(), k -> new ArrayList<>()).add(b));
         // every bank account on the same cash account and fund, in or out of the report, shares its balance
@@ -210,7 +210,7 @@ class CashBalanceReport {
     /** The checks behind one figure of the report ({@code category}: ISSUED, CANCELLED, VOID, STALE, UNRELEASED or OUTSTANDING). */
     @Transactional(readOnly = true)
     public CheckList checks(String category, LocalDate from, LocalDate asOf, String fundCode, UUID bankAccountId, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var cat = upper(category);
         if (cat == null || !CATEGORIES.containsKey(cat)) {
             throw new Errors.RuleViolation("INVALID_CATEGORY", "Choose issued, cancelled, void, stale, unreleased or outstanding checks");
@@ -220,7 +220,7 @@ class CashBalanceReport {
         if (to.isBefore(start)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "The beginning date must not be after the as-of date");
         }
-        var run = new Run(start, to, upper(fundCode), bankAccountId, dimension);
+        var run = new Run(start, to, upper(fundCode), bankAccountId, dimension, visible);
         var lines = run.lines().stream().filter(l -> l.category().equals(cat)).toList();
         var total = lines.stream().map(CheckLine::amount).reduce(Count.ZERO, Count::plus, Count::plus);
         return new CheckList(cat, CATEGORIES.get(cat), start, to, run.by.label(), lines, total);
@@ -245,13 +245,16 @@ class CashBalanceReport {
         final Map<Long, Map<String, ReportingDimensions.Value>> dims = new HashMap<>();
         final Map<Long, DisbursementApi.Payable> dvs = new HashMap<>();
 
-        Run(LocalDate from, LocalDate to, String fund, UUID bankAccountId, ReportingDimensions.By dimension) {
+        /** {@code visible}: only the bank accounts of the user's offices and funds (Inc 164). */
+        Run(LocalDate from, LocalDate to, String fund, UUID bankAccountId, ReportingDimensions.By dimension,
+                ph.gov.pcso.fas.shared.security.DataScope visible) {
             this.from = from;
             this.to = to;
             this.by = dimensions.filter(dimension == null ? ReportingDimensions.By.ALL : dimension, to);
-            Long only = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id)
-                    .orElseThrow(() -> new Errors.NotFound("Bank account"));
+            Long only = bankAccountId == null ? null : banks.find(bankAccountId).filter(b -> visible.allows(b.orgUnitId(), b.fundCode()))
+                    .map(BankAccountDirectory.BankAccountRef::id).orElseThrow(() -> new Errors.NotFound("Bank account"));
             this.accounts = banks.all().stream()
+                    .filter(b -> visible.allows(b.orgUnitId(), b.fundCode()))
                     .filter(b -> only == null || b.id() == only)
                     .filter(b -> fund == null || fund.equals(b.fundCode()))
                     .filter(b -> by.includes(b.orgUnitId()))

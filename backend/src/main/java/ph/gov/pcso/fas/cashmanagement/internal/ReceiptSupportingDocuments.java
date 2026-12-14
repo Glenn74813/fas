@@ -31,22 +31,26 @@ class ReceiptSupportingDocuments implements SupportingDocumentPolicy {
         return "Official receipt";
     }
 
-    @Override
-    public boolean canRead(String ownerRef) {
-        return access.can("cash:report:read", AccessGuard.Scope.ANY);
-    }
-
-    @Override
-    public boolean canAttach(String ownerRef) {
+    /** The receipt's office and fund, which the checks go by (Inc 164). */
+    private AccessGuard.Scope office(String ownerRef) {
         UUID id;
         try {
             id = UUID.fromString(ownerRef);
         } catch (IllegalArgumentException e) {
             throw new Errors.NotFound("Official receipt");
         }
-        if (jdbc.sql("SELECT COUNT(*) FROM cash.receipt WHERE public_id = :id").param("id", id).query(Integer.class).single() == 0) {
-            throw new Errors.NotFound("Official receipt");
-        }
-        return access.can("cash:receipt:issue", AccessGuard.Scope.ANY);
+        return jdbc.sql("SELECT org_unit_id, fund_code FROM cash.receipt WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> AccessGuard.Scope.of(rs.getLong(1), rs.getString(2))).optional()
+                .orElseThrow(() -> new Errors.NotFound("Official receipt"));
+    }
+
+    @Override
+    public boolean canRead(String ownerRef) {
+        return access.can("cash:report:read", office(ownerRef));
+    }
+
+    @Override
+    public boolean canAttach(String ownerRef) {
+        return access.can("cash:receipt:issue", office(ownerRef));
     }
 }

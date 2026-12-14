@@ -276,8 +276,9 @@ class LossService {
 
     @Transactional
     public LossView report(ReportInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var a = assets.findByPublicId(in.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase(Locale.ROOT);
         if (!KINDS.contains(kind)) {
             throw new Errors.RuleViolation("INVALID_KIND", "Report the property LOST, STOLEN, DAMAGED or DESTROYED");
@@ -332,8 +333,9 @@ class LossService {
 
     @Transactional
     public LossView requestRelief(UUID id, ReliefInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var loss = losses.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Loss report"));
+        requireLoss(loss);
         if (in.reference() == null || in.reference().isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Give the reference of the request for relief filed with COA");
         }
@@ -349,8 +351,9 @@ class LossService {
 
     @Transactional
     public LossView decide(UUID id, DecisionInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var loss = losses.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Loss report"));
+        requireLoss(loss);
         if (in.reference() == null || in.reference().isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Give the reference of the COA decision on the request for relief");
         }
@@ -391,8 +394,15 @@ class LossService {
 
     @Transactional(readOnly = true)
     public List<LossView> list() {
-        access.require(Fa.READ);
-        return losses.findAllByOrderByReportDateDescIdDesc().stream().map(l -> view(l, assets.findById(l.getAssetId()).orElseThrow())).toList();
+        var visible = access.requireAny(Fa.READ);
+        return losses.findAllByOrderByReportDateDescIdDesc().stream().map(l -> java.util.Map.entry(l, assets.findById(l.getAssetId()).orElseThrow()))
+                .filter(e -> visible.allows(e.getValue().getOrgUnitId(), e.getValue().getFundCode())).map(e -> view(e.getKey(), e.getValue())).toList();
+    }
+
+    /** A loss report belongs to its asset's office (Inc 166). */
+    private void requireLoss(LossReport loss) {
+        var a = assets.findById(loss.getAssetId()).orElseThrow();
+        access.requireRecord(MANAGE, a.getOrgUnitId(), a.getFundCode(), "Loss report");
     }
 
     private UUID charge(LossReport loss, Asset a, LocalDate date) {

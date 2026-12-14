@@ -22,6 +22,7 @@ import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
 
@@ -111,7 +112,9 @@ class InventoryAnalysis {
     /** As above for the warehouses of the offices under a unit of a reporting dimension (TOR 1.2). */
     @Transactional(readOnly = true)
     public Valuation valuation(LocalDate asOf, String fundCode, String categoryCode, ReportingDimensions.By dimension) {
-        access.require(MasterDataService.READ);
+        // the stock of the user's warehouses and funds (Inc 166)
+        var visible = access.requireAny(MasterDataService.READ);
+        var sc = OfficeFilter.of(visible, "w.org_unit_id", "m.fund_code", "sc");
         var date = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimension, date);
         var fund = upper(fundCode);
@@ -123,9 +126,9 @@ class InventoryAnalysis {
                       GROUP BY item_id, warehouse_id, fund_code) last ON last.last_id = m.id
                 JOIN inv.item i ON i.id = m.item_id JOIN inv.item_category c ON c.id = i.category_id JOIN inv.warehouse w ON w.id = m.warehouse_id
                 WHERE m.balance_qty > 0 AND (:fund IS NULL OR m.fund_code = :fund) AND (:cat IS NULL OR c.code = :cat)
-                  AND (:allUnits = 1 OR w.org_unit_id IN (:units))
-                ORDER BY c.code, i.item_code, w.code, m.fund_code""").param("d", date).param("fund", fund).param("cat", category)
-                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
+                  AND (:allUnits = 1 OR w.org_unit_id IN (:units)) AND\s""" + sc.sql()
+                + " ORDER BY c.code, i.item_code, w.code, m.fund_code").param("d", date).param("fund", fund).param("cat", category)
+                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits()).params(sc.params())
                 .query((rs, n) -> new Object[] {new ValuationRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         rs.getString(6), rs.getString(7), rs.getBigDecimal(8).stripTrailingZeros(), rs.getBigDecimal(9).divide(rs.getBigDecimal(8), 4,
                                 RoundingMode.HALF_UP), s(rs.getBigDecimal(9))), rs.getString(10)}).list();
@@ -138,22 +141,24 @@ class InventoryAnalysis {
         }
         var values = rows.stream().map(r -> (ValuationRow) r[0]).toList();
         var showLayers = !date.isBefore(clock.today());
-        var layers = showLayers ? layers(fund, category, date, by) : List.<Layer>of();
+        var layers = showLayers ? layers(fund, category, date, by, visible) : List.<Layer>of();
         return new Valuation(date, values, cats.entrySet().stream().map(e -> new CategoryTotal(e.getKey(), (String) e.getValue()[0],
                 (String) e.getValue()[1], s((BigDecimal) e.getValue()[2]))).toList(), s(values.stream().map(ValuationRow::value)
                         .reduce(BigDecimal.ZERO, BigDecimal::add)), layers, showLayers, by.label());
     }
 
-    private List<Layer> layers(String fund, String category, LocalDate today, ReportingDimensions.Filter by) {
+    private List<Layer> layers(String fund, String category, LocalDate today, ReportingDimensions.Filter by,
+            ph.gov.pcso.fas.shared.security.DataScope visible) {
+        var sl = OfficeFilter.of(visible, "w.org_unit_id", "l.fund_code", "sl");
         var names = new HashMap<Long, String>();
         return jdbc.sql("""
                 SELECT i.item_code, w.code, l.fund_code, l.received_on, l.source_ref, l.qty_remaining, l.unit_cost, l.cost_remaining, l.supplier_id,
                     l.si_no, l.dr_no, l.batch_no, l.expiry_date
                 FROM inv.stock_lot l JOIN inv.item i ON i.id = l.item_id JOIN inv.item_category c ON c.id = i.category_id JOIN inv.warehouse w ON w.id = l.warehouse_id
                 WHERE l.qty_remaining > 0 AND (:fund IS NULL OR l.fund_code = :fund) AND (:cat IS NULL OR c.code = :cat)
-                  AND (:allUnits = 1 OR w.org_unit_id IN (:units))
-                ORDER BY i.item_code, w.code, l.received_on, l.id""").param("fund", fund).param("cat", category)
-                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits()).query((rs, n) -> {
+                  AND (:allUnits = 1 OR w.org_unit_id IN (:units)) AND\s""" + sl.sql()
+                + " ORDER BY i.item_code, w.code, l.received_on, l.id").param("fund", fund).param("cat", category)
+                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits()).params(sl.params()).query((rs, n) -> {
                     var sup = rs.getObject(9, Long.class);
                     var expiry = rs.getObject(13, LocalDate.class);
                     return new Layer(rs.getString(1), rs.getString(2), rs.getString(3), rs.getObject(4, LocalDate.class), rs.getString(5),
@@ -287,7 +292,7 @@ class InventoryAnalysis {
 
     @Transactional(readOnly = true)
     public Adhoc adhoc(LocalDate from, LocalDate to, String fundCode, List<String> groupBy, List<String> types) {
-        access.require(MasterDataService.READ);
+        var sc = OfficeFilter.of(access.requireAny(MasterDataService.READ), "w.org_unit_id", "m.fund_code", "sc"); // the user's warehouses (Inc 166)
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         if (f.isAfter(t) || f.plusYears(5).isBefore(t)) {
@@ -309,8 +314,8 @@ class InventoryAnalysis {
                     m.quantity, m.total_cost
                 FROM inv.stock_movement m JOIN inv.item i ON i.id = m.item_id JOIN inv.item_category c ON c.id = i.category_id
                 JOIN inv.warehouse w ON w.id = m.warehouse_id
-                WHERE m.movement_date BETWEEN :f AND :t AND (:fund IS NULL OR m.fund_code = :fund)
-                ORDER BY m.movement_date, m.id""").param("f", f).param("t", t).param("fund", upper(fundCode)).query((rs, n) -> {
+                WHERE m.movement_date BETWEEN :f AND :t AND (:fund IS NULL OR m.fund_code = :fund) AND\s""" + sc.sql()
+                + " ORDER BY m.movement_date, m.id").param("f", f).param("t", t).param("fund", upper(fundCode)).params(sc.params()).query((rs, n) -> {
                     var type = rs.getString(5);
                     if (!wanted.isEmpty() && !wanted.contains(type)) {
                         return 0;

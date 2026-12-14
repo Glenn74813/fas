@@ -118,7 +118,7 @@ class BudgetService {
     /** With the basis of the grouping (TOR 1.4): the structure as it stood at the end of the year, or as it stands now. */
     @Transactional(readOnly = true)
     public List<BudgetApi.Availability> utilization(int yearNo, String fundCode, UUID orgUnitId, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var year = chart.fiscalYear(yearNo).orElseThrow(() -> new Errors.NotFound("Fiscal year " + yearNo));
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, year.endDate());
         Long unit = orgUnitId == null ? null : org.unitOn(orgUnitId, year.endDate()).map(OrgDirectory.UnitRef::id)
@@ -129,13 +129,15 @@ class BudgetService {
                 .filter(l -> fundCode == null || fundCode.isBlank() || l.getFundCode().equalsIgnoreCase(fundCode.trim()))
                 .filter(l -> unit == null || l.getOrgUnitId() == unit)
                 .filter(l -> by.includes(l.getOrgUnitId()))
+                .filter(l -> visible.allows(l.getOrgUnitId(), l.getFundCode()))
                 .map(l -> control.view(l, asOf)).toList();
     }
 
     @Transactional(readOnly = true)
     public List<LedgerEntryView> ledger(UUID lineId) {
-        access.require(READ);
+        access.requireAny(READ);
         var line = lines.findByPublicId(lineId).orElseThrow(() -> new Errors.NotFound("Budget line"));
+        access.requireRecord(READ, line.getOrgUnitId(), line.getFundCode(), "Budget line");
         return jdbc.sql("""
                 SELECT entry_type, from_stage, to_stage, amount, source_type, source_ref, event, entry_date, exceeded,
                        acknowledgement, created_at
@@ -148,15 +150,21 @@ class BudgetService {
 
     @Transactional(readOnly = true)
     public List<AmendmentView> amendments(int yearNo) {
-        access.require(READ);
-        return amendments.findByYearNoOrderByRequestedAtDesc(yearNo).stream().map(this::view).toList();
+        var visible = access.requireAny(READ);
+        // a branch user sees the amendments touching their offices (head office: all)
+        return amendments.findByYearNoOrderByRequestedAtDesc(yearNo).stream()
+                .filter(a -> visible.everything() || a.getLines().stream().anyMatch(l -> visible.allows(l.getOrgUnitId(), l.getFundCode())))
+                .map(this::view).toList();
     }
 
     /** Budget override report (G §6): every request with its decision, requester and approver. */
     @Transactional(readOnly = true)
     public List<OverrideView> overrides() {
-        access.require(READ);
-        return overrides.findAllByOrderByRequestedAtDesc().stream().map(o -> {
+        var visible = access.requireAny(READ);
+        return overrides.findAllByOrderByRequestedAtDesc().stream()
+                .filter(o -> visible.everything() || lines.findById(o.getBudgetLineId())
+                        .map(l -> visible.allows(l.getOrgUnitId(), l.getFundCode())).orElse(false))
+                .map(o -> {
             var line = lines.findById(o.getBudgetLineId()).orElseThrow();
             return new OverrideView(o.getPublicId(), o.getSourceType(), o.getSourceRef(), line.getFundCode(),
                     org.unit(line.getOrgUnitId()).map(OrgDirectory.UnitRef::code).orElse(null),
@@ -247,7 +255,7 @@ class BudgetService {
 
     @Transactional
     public AmendmentView requestAmendment(AmendmentInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         BudgetAmendment.Kind kind;
         try {
             kind = BudgetAmendment.Kind.valueOf(in.kind());
@@ -282,6 +290,7 @@ class BudgetService {
             errors.addAll(userRules(in.yearNo(), "EXPENSE", "AMENDMENT", l.fundCode(), l.orgUnitId(), null, l.accountCode(), d));
             errors.forEach(e -> problems.add(new DomainException.Violation("lines[" + resolved.size() + "]", "INVALID_LINE", e)));
             if (k != null && errors.isEmpty()) {
+                access.require(MANAGE, AccessGuard.Scope.of(k.orgUnitId(), k.fundCode())); // own offices only (Inc 163)
                 resolved.add(new AmendmentLine(k.fundCode(), k.orgUnitId(), k.accountId(), d));
                 perFund.merge(k.fundCode(), d, BigDecimal::add);
             }

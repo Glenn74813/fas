@@ -64,7 +64,7 @@ class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<CategoryView> categories() {
-        access.require(READ);
+        access.requireAny(READ); // shared reference data (Inc 166)
         return categories.findAllByOrderByCodeAsc().stream().map(MasterDataService::view).toList();
     }
 
@@ -133,15 +133,17 @@ class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<ItemView> items() {
-        access.require(READ);
-        return items.findAllByOrderByItemCodeAsc().stream().map(this::view).toList();
+        var visible = access.requireAny(READ); // the catalogue is shared; on-hand figures are the user's offices' (Inc 166)
+        var units = new java.util.HashMap<Long, Long>();
+        return items.findAllByOrderByItemCodeAsc().stream().map(i -> view(i, visible, units)).toList();
     }
 
     /** On-hand quantity by item code, e.g. for a purchase request (TOR 23.12). */
     @Transactional(readOnly = true)
     public Optional<ItemView> item(String itemCode) {
-        access.require(READ);
-        return items.findByItemCode(itemCode.trim().toUpperCase(Locale.ROOT)).map(this::view);
+        var visible = access.requireAny(READ);
+        var units = new java.util.HashMap<Long, Long>();
+        return items.findByItemCode(itemCode.trim().toUpperCase(Locale.ROOT)).map(i -> view(i, visible, units));
     }
 
     @Transactional
@@ -198,7 +200,7 @@ class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<WarehouseView> warehouses() {
-        access.require(READ);
+        access.requireAny(READ); // every warehouse, as reference data: transfers go to other offices' warehouses (Inc 166)
         return warehouses.findAllByOrderByCodeAsc().stream().map(this::view).toList();
     }
 
@@ -237,8 +239,14 @@ class MasterDataService {
     }
 
     ItemView view(Item i) {
+        return view(i, ph.gov.pcso.fas.shared.security.DataScope.all(), new java.util.HashMap<>());
+    }
+
+    /** With on-hand quantity and value over the warehouses and funds of {@code visible} only. */
+    private ItemView view(Item i, ph.gov.pcso.fas.shared.security.DataScope visible, Map<Long, Long> units) {
         var cat = categories.findById(i.getCategoryId()).orElseThrow();
-        var bals = balances.findByItemId(i.getId());
+        var bals = balances.findByItemId(i.getId()).stream().filter(b -> visible.everything() || visible.allows(units.computeIfAbsent(b.getWarehouseId(),
+                w -> warehouses.findById(w).map(Warehouse::getOrgUnitId).orElse(null)), b.getFundCode())).toList();
         var qty = bals.stream().map(StockBalance::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
         var value = bals.stream().map(StockBalance::getTotalCost).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new ItemView(i.getPublicId(), i.getItemCode(), i.getName(), i.getDescription(), cat.getCode(), cat.getCostingMethod(), i.getUnit(),
@@ -302,5 +310,58 @@ class MasterDataService {
 
     private static String blank(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+}
+
+/**
+ * Places inventory records by their warehouse's office (Inc 166): stock, IARs, stock documents, counts and write-downs
+ * carry a warehouse and a fund, and the warehouse belongs to an org unit. Each service makes its own from its repository.
+ */
+final class WarehouseScope {
+
+    private final WarehouseRepository warehouses;
+    private final AccessGuard access;
+
+    WarehouseScope(WarehouseRepository warehouses, AccessGuard access) {
+        this.warehouses = warehouses;
+        this.access = access;
+    }
+
+    Long unitOf(long warehouseId) {
+        return warehouses.findById(warehouseId).map(Warehouse::getOrgUnitId).orElse(null);
+    }
+
+    boolean allows(ph.gov.pcso.fas.shared.security.DataScope visible, long warehouseId, String fund) {
+        return visible.everything() || visible.allows(unitOf(warehouseId), fund);
+    }
+
+    /** For a report over many rows: whether a warehouse and fund are inside {@code visible}, warehouses' offices cached for the call. */
+    java.util.function.BiPredicate<Long, String> allower(ph.gov.pcso.fas.shared.security.DataScope visible) {
+        if (visible.everything()) {
+            return (w, f) -> true;
+        }
+        var units = new java.util.HashMap<Long, Long>();
+        return (w, f) -> visible.allows(units.computeIfAbsent(w, this::unitOf), f);
+    }
+
+    /** 404 "{@code what} not found" when the warehouse's office and fund are outside the user's scope. */
+    void requireRecord(String permission, long warehouseId, String fund, String what) {
+        access.requireRecord(permission, unitOf(warehouseId), fund, what);
+    }
+
+    /** 403 unless the user holds {@code permission} for the warehouse's office and fund (creating there). */
+    void require(String permission, long warehouseId, String fund) {
+        access.require(permission, AccessGuard.Scope.of(unitOf(warehouseId), fund));
+    }
+
+    boolean can(String permission, long warehouseId, String fund) {
+        return access.can(permission, AccessGuard.Scope.of(unitOf(warehouseId), fund));
+    }
+
+    /** The SQL filter of rows with a warehouse column and a fund column. */
+    static ph.gov.pcso.fas.shared.security.OfficeFilter filter(ph.gov.pcso.fas.shared.security.DataScope visible, String warehouseColumn,
+            String fundColumn, String prefix) {
+        return ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "(SELECT w_" + prefix + ".org_unit_id FROM inv.warehouse w_" + prefix
+                + " WHERE w_" + prefix + ".id = " + warehouseColumn + ")", fundColumn, prefix);
     }
 }

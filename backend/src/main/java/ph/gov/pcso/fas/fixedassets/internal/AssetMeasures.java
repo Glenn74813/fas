@@ -36,6 +36,7 @@ import ph.gov.pcso.fas.documents.DocumentFormat;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.reporting.MaturityProfile;
 import ph.gov.pcso.fas.shared.reporting.NoteSchedule;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
@@ -142,14 +143,14 @@ class AssetMeasures {
 
     @Transactional(readOnly = true)
     public List<AssetRow> assets() {
-        access.require(READ);
+        var f = OfficeFilter.of(access.requireAny(READ), "a.org_unit_id", "a.fund_code", "sc");
         return jdbc.sql("""
                 SELECT a.public_id, a.property_no, a.description, c.code, c.name, c.kind, c.measurement, c.depreciable, a.acquisition_cost,
                        a.acquisition_cost - a.accumulated_depreciation - a.accumulated_impairment, a.held_for_sale, a.revaluation_surplus, a.status,
                        a.fair_value, a.fair_value_on, a.fair_value_level
                 FROM fa.asset a JOIN fa.asset_class c ON c.id = a.class_id
-                WHERE c.kind IN ('PPE', 'INVESTMENT_PROP') AND a.expensed = 0 AND a.status NOT IN ('PENDING', 'REJECTED', 'DISPOSED')
-                ORDER BY c.kind DESC, a.property_no""").query((rs, n) -> new AssetRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
+                WHERE c.kind IN ('PPE', 'INVESTMENT_PROP') AND a.expensed = 0 AND a.status NOT IN ('PENDING', 'REJECTED', 'DISPOSED') AND\s""" + f.sql()
+                + " ORDER BY c.kind DESC, a.property_no").params(f.params()).query((rs, n) -> new AssetRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
                 rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8), rs.getBigDecimal(9).setScale(2, RoundingMode.HALF_UP),
                 rs.getBigDecimal(10).setScale(2, RoundingMode.HALF_UP), rs.getBoolean(11), rs.getBigDecimal(12).setScale(2, RoundingMode.HALF_UP), rs.getString(13),
                 rs.getBigDecimal(14), rs.getObject(15, LocalDate.class), rs.getObject(16, Integer.class))).list();
@@ -157,10 +158,10 @@ class AssetMeasures {
 
     @Transactional(readOnly = true)
     public List<MeasureView> list(String kind) {
-        access.require(READ);
+        var f = OfficeFilter.of(access.requireAny(READ), "a.org_unit_id", "a.fund_code", "sc");
         var k = kind == null || kind.isBlank() ? null : kind.trim().toUpperCase(Locale.ROOT);
-        return jdbc.sql("SELECT TOP 500 public_id FROM fa.asset_measure WHERE (:k IS NULL OR kind = :k) ORDER BY id DESC")
-                .param("k", new SqlParameterValue(Types.NVARCHAR, k)).query(UUID.class).list().stream().map(this::get).toList();
+        return jdbc.sql("SELECT TOP 500 m.public_id FROM fa.asset_measure m JOIN fa.asset a ON a.id = m.asset_id WHERE (:k IS NULL OR m.kind = :k) AND "
+                + f.sql() + " ORDER BY m.id DESC").param("k", new SqlParameterValue(Types.NVARCHAR, k)).params(f.params()).query(UUID.class).list().stream().map(this::get).toList();
     }
 
     MeasureView get(UUID id) {
@@ -684,7 +685,7 @@ class AssetMeasures {
 
     @Transactional(readOnly = true)
     public List<PolicyView> policies() {
-        access.require(READ);
+        access.requireAny(READ); // class measurement models: shared reference data (Inc 166)
         var me = currentUser.requireId();
         return jdbc.sql("""
                 SELECT x.public_id, c.code, c.name, x.measurement, x.reason, x.status, x.prepared_by, x.prepared_at FROM fa.class_measurement_change x

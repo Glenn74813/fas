@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Autocomplete,
   Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Stack, Table, TableBody, TableCell, TableFooter, TableHead,
@@ -6,7 +7,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { AppComparison, BudgetProposal, MultiYearReport, Ref, RevenueReport, UnitNode, UtilizationReport, UtilizationRow } from '../api/types'
+import type { AppComparison, BudgetProposal, MultiYearReport, Ref, RevenueReport, UtilizationReport, UtilizationRow } from '../api/types'
 import { ErrorAlert, ReasonDialog, useAction } from '../app/components'
 import { useSession } from '../app/session'
 import { peso } from './JournalsPage'
@@ -150,7 +151,7 @@ export function proposalLines(lines: LineDraft[]) {
 
 function ProposalEditor({ year, proposal, onClose, onSaved }: { year: number; proposal: BudgetProposal | null; onClose: () => void; onSaved: (p: BudgetProposal) => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const [title, setTitle] = useState(proposal?.title ?? `FY ${year} budget`)
   const [basis, setBasis] = useState(proposal?.basis ?? '')
   const [lines, setLines] = useState<LineDraft[]>(proposal ? proposal.lines.map((l) => ({

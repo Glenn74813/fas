@@ -175,9 +175,12 @@ class EisService {
     private final ObjectMapper json;
     private final boolean scheduling;
     private final BirEisSettings bir;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     EisService(EisSubmissionRepository submissions, BillSettings settings, EisSender sender, Optional<EisTransport> transport, AccessGuard access,
-            BusinessClock clock, AuditTrail audit, ObjectMapper json, @Value("${fas.scheduling.enabled:true}") boolean scheduling, BirEisSettings bir) {
+            BusinessClock clock, AuditTrail audit, ObjectMapper json, @Value("${fas.scheduling.enabled:true}") boolean scheduling, BirEisSettings bir,
+            org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.jdbc = jdbc;
         this.bir = bir;
         this.submissions = submissions;
         this.settings = settings;
@@ -338,9 +341,18 @@ class EisService {
 
     @Transactional(readOnly = true)
     public List<SubmissionView> list(String status) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         var s = status == null || status.isBlank() ? null : EisSubmission.Status.valueOf(status.trim().toUpperCase(java.util.Locale.ROOT));
-        return submissions.search(s, PageRequest.of(0, 500)).stream().map(EisService::view).toList();
+        if (visible.everything()) {
+            return submissions.search(s, PageRequest.of(0, 500)).stream().map(EisService::view).toList();
+        }
+        // a submission is placed by the document it reports (Inc 165)
+        var f = BillScope.documents(visible, "s.doc_type", "s.doc_public_id", "sc");
+        var ids = jdbc.sql("SELECT TOP 500 s.id FROM bill.eis_submission s WHERE " + f.sql() + (s == null ? "" : " AND s.status = :st")
+                + " ORDER BY s.updated_at DESC").params(f.params()).params(s == null ? java.util.Map.of() : java.util.Map.of("st", s.name()))
+                .query(Long.class).list();
+        return submissions.findAllById(ids).stream().sorted(java.util.Comparator.comparing(EisSubmission::getUpdatedAt).reversed()).map(EisService::view)
+                .toList();
     }
 
     static SubmissionView view(EisSubmission s) {

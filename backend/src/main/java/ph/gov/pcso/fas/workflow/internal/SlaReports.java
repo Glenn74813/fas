@@ -96,14 +96,14 @@ class SlaReports {
 
     @Transactional(readOnly = true)
     public Report report(Filter f) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         if (f.from() == null || f.to() == null || f.to().isBefore(f.from())) {
             throw new Errors.RuleViolation("PERIOD_INVALID", "Give the period: from a date to a date not before it");
         }
         if (f.to().toEpochDay() - f.from().toEpochDay() > MAX_DAYS) {
             throw new Errors.RuleViolation("PERIOD_TOO_LONG", "Report on at most " + MAX_DAYS + " days at a time");
         }
-        var lines = lines(f);
+        var lines = lines(f, visible);
         var group = f.groupBy() == null ? GroupBy.DOCUMENT_TYPE : f.groupBy();
         var grouped = new LinkedHashMap<String, List<Line>>();
         var labels = new HashMap<String, String>();
@@ -129,30 +129,34 @@ class SlaReports {
                 .limit(MAX_BREACHES).map(l -> new Breach(l.documentName(), l.documentRef(), l.summary(), l.stepName(), l.approver(), l.office(),
                         l.openedAt(), l.dueAt(), l.actedAt(), hours(lateMinutes(l, now)), l.actedAt() == null))
                 .toList();
-        return new Report(f.from(), f.to(), group.name(), rows, row("", "All", lines, now), breaches, now, options(f));
+        return new Report(f.from(), f.to(), group.name(), rows, row("", "All", lines, now), breaches, now, options(f, visible));
     }
 
-    private Options options(Filter f) {
+    private Options options(Filter f, ph.gov.pcso.fas.shared.security.DataScope visible) {
+        // offices, levels and approvers of the user's offices only (Inc 166)
+        var of = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "i.org_unit_id", "i.fund_code", "sv");
         var zone = BusinessClock.BUSINESS_ZONE;
         var a = BusinessCalendar.utc(f.from().atStartOfDay(zone).toInstant());
         var b = BusinessCalendar.utc(f.to().plusDays(1).atStartOfDay(zone).toInstant());
         var types = definitions.findAllByOrderByDocumentTypeAsc().stream().map(d -> new Option(d.getDocumentType(), d.getName()))
                 .sorted(Comparator.comparing(Option::name)).toList();
-        var steps = jdbc.sql("SELECT DISTINCT step_name FROM wf.approval_task WHERE opened_at >= :a AND opened_at < :b ORDER BY step_name")
-                .param("a", a).param("b", b).query(String.class).list();
+        var steps = jdbc.sql("SELECT DISTINCT t.step_name FROM wf.approval_task t JOIN wf.workflow_instance i ON i.id = t.instance_id"
+                + " WHERE t.opened_at >= :a AND t.opened_at < :b AND " + of.sql() + " ORDER BY t.step_name")
+                .param("a", a).param("b", b).params(of.params()).query(String.class).list();
         var approvers = jdbc.sql("""
                 SELECT DISTINCT u.public_id, u.display_name FROM wf.approval_task t JOIN iam.fas_user u ON u.id = t.acted_by
-                WHERE t.opened_at >= :a AND t.opened_at < :b ORDER BY u.display_name""").param("a", a).param("b", b)
-                .query((rs, n) -> new Option(rs.getString(1).toLowerCase(java.util.Locale.ROOT), rs.getString(2))).list();
+                JOIN wf.workflow_instance i ON i.id = t.instance_id
+                WHERE t.opened_at >= :a AND t.opened_at < :b AND\s""" + of.sql() + " ORDER BY u.display_name").param("a", a).param("b", b)
+                .params(of.params()).query((rs, n) -> new Option(rs.getString(1).toLowerCase(java.util.Locale.ROOT), rs.getString(2))).list();
         var offices = jdbc.sql("""
                 SELECT DISTINCT o.public_id, v.name FROM wf.workflow_instance i JOIN wf.approval_task t ON t.instance_id = i.id
                 JOIN org.org_unit o ON o.id = i.org_unit_id JOIN org.v_unit v ON v.id = o.id
-                WHERE t.opened_at >= :a AND t.opened_at < :b ORDER BY v.name""").param("a", a).param("b", b)
-                .query((rs, n) -> new Option(rs.getString(1).toLowerCase(java.util.Locale.ROOT), rs.getString(2))).list();
+                WHERE t.opened_at >= :a AND t.opened_at < :b AND\s""" + of.sql() + " ORDER BY v.name").param("a", a).param("b", b)
+                .params(of.params()).query((rs, n) -> new Option(rs.getString(1).toLowerCase(java.util.Locale.ROOT), rs.getString(2))).list();
         return new Options(types, steps, approvers, offices);
     }
 
-    private List<Line> lines(Filter f) {
+    private List<Line> lines(Filter f, ph.gov.pcso.fas.shared.security.DataScope visible) {
         var zone = BusinessClock.BUSINESS_ZONE;
         var from = f.from().atStartOfDay(zone).toInstant();
         var to = f.to().plusDays(1).atStartOfDay(zone).toInstant();
@@ -181,6 +185,9 @@ class SlaReports {
                 continue; // withdrawn with its document: nobody was asked to decide it any more
             }
             var i = instanceCache.computeIfAbsent(t.getInstanceId(), id -> instances.findById(id).orElseThrow());
+            if (!visible.allows(i.getOrgUnitId(), i.getFundCode())) {
+                continue;
+            }
             if (f.documentType() != null && !f.documentType().isBlank() && !f.documentType().equals(i.getDocumentType())) {
                 continue;
             }

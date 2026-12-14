@@ -21,6 +21,7 @@ import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
@@ -197,14 +198,14 @@ class FrameworkService {
 
     @Transactional(readOnly = true)
     public List<AgreementView> list() {
-        access.require(Proc.READ);
+        access.requireAny(Proc.READ); // agreements are entity-wide; their call-offs are filtered by office (Inc 166)
         return jdbc.sql("SELECT public_id FROM procurement.framework_agreement ORDER BY CASE status WHEN 'ACTIVE' THEN 0 ELSE 1 END, end_date DESC")
                 .query(UUID.class).list().stream().map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public AgreementView get(UUID id) {
-        access.require(Proc.READ);
+        access.requireAny(Proc.READ);
         return view(id);
     }
 
@@ -216,7 +217,7 @@ class FrameworkService {
      */
     @Transactional
     public AgreementView callOff(UUID agreementId, UUID itemId, UUID prLineId) {
-        access.require(CanvassService.MANAGE);
+        access.requireAny(CanvassService.MANAGE);
         var fa = jdbc.sql("SELECT id, reference, supplier_id, start_date, end_date, ceiling, status FROM procurement.framework_agreement WITH (UPDLOCK) "
                 + "WHERE public_id = :id").param("id", agreementId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3),
                         rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class), rs.getBigDecimal(6), rs.getString(7)}).optional()
@@ -231,7 +232,7 @@ class FrameworkService {
         var item = jdbc.sql("SELECT id, line_no, item_code, unit, unit_price, max_quantity FROM procurement.framework_item WHERE public_id = :i AND agreement_id = :fa")
                 .param("i", itemId).param("fa", fa[0]).query((rs, n) -> new Object[] {rs.getLong(1), rs.getInt(2), rs.getString(3), rs.getString(4),
                         rs.getBigDecimal(5), rs.getBigDecimal(6)}).optional().orElseThrow(() -> new Errors.NotFound("Item of the agreement"));
-        var pr = canvass.approvedPrOf(prLineId);
+        var pr = canvass.approvedPrOf(prLineId, CanvassService.MANAGE);
         var line = CanvassService.line(pr, prLineId);
         var qty = line.remaining();
         if (qty.signum() <= 0) {
@@ -294,14 +295,18 @@ class FrameworkService {
                 .query((rs, n) -> new ItemView(rs.getObject(1, UUID.class), rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         rs.getBigDecimal(6).setScale(2, RoundingMode.HALF_UP), rs.getBigDecimal(7) == null ? null : rs.getBigDecimal(7).stripTrailingZeros(),
                         rs.getBigDecimal(8).stripTrailingZeros())).list();
+        // a branch user sees the call-offs of their offices' PRs; the agreement's balance stays entity-wide (Inc 166)
+        var scope = access.scopeOf(Proc.READ).isEmpty() ? access.scopeOf(CanvassService.MANAGE) : access.scopeOf(Proc.READ);
+        var f = OfficeFilter.of(scope, "pr.org_unit_id", "pr.fund_code", "sc");
         var calls = jdbc.sql("""
                 SELECT pr.pr_no, l.line_no, i.line_no, c.quantity, c.amount, c.called_at
                 FROM procurement.framework_call_off c JOIN procurement.pr_line l ON l.id = c.pr_line_id
                 JOIN procurement.purchase_request pr ON pr.id = l.pr_id JOIN procurement.framework_item i ON i.id = c.item_id
-                WHERE c.agreement_id = :fa ORDER BY c.called_at""").param("fa", faId)
+                WHERE c.agreement_id = :fa AND\s""" + f.sql() + " ORDER BY c.called_at").param("fa", faId).params(f.params())
                 .query((rs, n) -> new CallOffView(rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getBigDecimal(4).stripTrailingZeros(),
                         rs.getBigDecimal(5).setScale(2, RoundingMode.HALF_UP), rs.getObject(6, LocalDateTime.class).toInstant(ZoneOffset.UTC))).list();
-        var used = calls.stream().map(CallOffView::amount).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        var used = jdbc.sql("SELECT COALESCE(SUM(amount), 0) FROM procurement.framework_call_off WHERE agreement_id = :fa").param("fa", faId)
+                .query(BigDecimal.class).single().setScale(2, RoundingMode.HALF_UP);
         var ceiling = ((BigDecimal) a[6]).setScale(2, RoundingMode.HALF_UP);
         var supplier = suppliers.findById((long) a[3]).orElseThrow();
         var inForce = "ACTIVE".equals(a[7]) && !today.isBefore((LocalDate) a[4]) && !today.isAfter((LocalDate) a[5]);

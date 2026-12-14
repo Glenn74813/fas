@@ -69,6 +69,9 @@ Created in `V1_3__identity.sql`.
 | `code` | nvarchar(100) | no | PK |  |
 | `module` | nvarchar(40) | no |  |  |
 | `description` | nvarchar(400) | no |  |  |
+| `scope_kind` | nvarchar(10) | no |  | How the permission is scoped: SYSTEM (entity-wide, head office only), SHARED (reference data every office reads) or OFFICE (records of the grant's offices and fund); Allowed values: OFFICE, SHARED, SYSTEM; default `('OFFICE')` |
+
+- check ck_permission_scope_kind: `([scope_kind]='OFFICE' OR [scope_kind]='SHARED' OR [scope_kind]='SYSTEM')`
 
 ## iam.role
 

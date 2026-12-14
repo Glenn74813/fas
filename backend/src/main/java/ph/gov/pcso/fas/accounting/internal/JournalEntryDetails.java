@@ -25,8 +25,10 @@ class JournalEntryDetails {
 
     private final JdbcClient jdbc;
     private final AccessGuard access;
+    private final JournalScope scope;
 
-    JournalEntryDetails(JdbcClient jdbc, AccessGuard access) {
+    JournalEntryDetails(JdbcClient jdbc, AccessGuard access, JournalScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.access = access;
     }
@@ -61,11 +63,12 @@ class JournalEntryDetails {
 
     @Transactional(readOnly = true)
     public Details details(UUID id) {
-        access.require(JournalService.READ);
+        access.requireAny(JournalService.READ);
         var head = jdbc.sql("SELECT id, journal_no, auto_reverse_mode FROM acct.journal WHERE public_id = :p").param("p", id)
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Journal"));
         long jid = (Long) head[0];
+        scope.requireVisible(jid, JournalService.READ);
         var no = (String) head[1];
         var from = jdbc.sql("""
                 SELECT c.line_no, s.public_id, s.journal_no, c.source_line_no, u.display_name, c.copied_at
@@ -107,7 +110,9 @@ class JournalEntryDetails {
     /** Posted accruals not yet reversed, by auto-reversal date (those due by {@code dueBy} only, if given). */
     @Transactional(readOnly = true)
     public List<PendingAutoReversal> pendingAutoReversals(LocalDate dueBy, LocalDate today) {
-        access.require(JournalService.READ);
+        var visible = access.requireAny(JournalService.READ);
+        var params = new java.util.HashMap<String, Object>();
+        var inScope = scope.journals(visible, "j", params);
         return jdbc.sql("""
                 SELECT TOP (%d) j.public_id, j.journal_no, j.description, j.posting_date, j.auto_reverse_on, j.auto_reverse_mode, j.total_debit,
                        pr.public_id, lr.outcome, lr.message, lr.run_at
@@ -117,8 +122,8 @@ class JournalEntryDetails {
                 OUTER APPLY (SELECT TOP 1 x.outcome, x.message, x.run_at FROM acct.auto_reversal_run x WHERE x.journal_id = j.id
                              ORDER BY x.id DESC) lr
                 WHERE j.status = 'POSTED' AND j.auto_reverse_on IS NOT NULL AND j.reversed_by_id IS NULL
-                  AND (:dueBy IS NULL OR j.auto_reverse_on <= :dueBy)
-                ORDER BY j.auto_reverse_on, j.id""".formatted(LIMIT))
+                  AND (:dueBy IS NULL OR j.auto_reverse_on <= :dueBy) %s
+                ORDER BY j.auto_reverse_on, j.id""".formatted(LIMIT, inScope)).params(params)
                 .param("dueBy", new org.springframework.jdbc.core.SqlParameterValue(java.sql.Types.DATE, dueBy == null ? null : java.sql.Date.valueOf(dueBy)))
                 .query((rs, n) -> {
                     var reversal = rs.getObject(8, UUID.class);

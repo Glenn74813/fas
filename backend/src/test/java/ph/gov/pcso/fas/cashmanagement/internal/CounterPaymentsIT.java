@@ -155,7 +155,8 @@ class CounterPaymentsIT extends SqlServerIntegrationTest {
         var op = order("1000.00");
         assertThatThrownBy(() -> Actors.as(cashier, () -> collections.issueReceipt(op, List.of(
                 CollectionService.PaymentInput.card(new BigDecimal("1000.00"), "VISA", "4111111111111111", "TID-01", "AP0002")))))
-                .isInstanceOf(DomainException.class).hasMessageContaining("last 4 digits");
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> assertThat(((DomainException) e).violations()).anyMatch(v -> v.message().contains("last 4 digits")));
         assertThatThrownBy(() -> Actors.as(cashier, () -> collections.issueReceipt(op, List.of(
                 CollectionService.PaymentInput.card(new BigDecimal("1000.00"), "VISA", "4242", null, null)))))
                 .isInstanceOf(DomainException.class);

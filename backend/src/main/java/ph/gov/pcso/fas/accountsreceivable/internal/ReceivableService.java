@@ -173,7 +173,7 @@ class ReceivableService implements ReceivablesApi {
     /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
     @Transactional(readOnly = true)
     public Balance balance(LocalDate asOf, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var d = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, d);
         var grouped = new TreeMap<String, BalanceRow>();
@@ -181,7 +181,7 @@ class ReceivableService implements ReceivablesApi {
         var agentCache = new HashMap<Long, Agent>();
         for (var r : receivables.openAsOf(d)) {
             var a = agentCache.computeIfAbsent(r.getAgentId(), id -> agents.findById(id).orElseThrow());
-            if (!by.includes(a.getBranchUnitId())) {
+            if (!by.includes(a.getBranchUnitId()) || !visible.allows(a.getBranchUnitId(), r.getFundCode())) {
                 continue;
             }
             var p = places.computeIfAbsent(a.getBranchUnitId(), id -> org.areaRegionBranch(id, d));
@@ -216,7 +216,7 @@ class ReceivableService implements ReceivablesApi {
 
     @Transactional(readOnly = true)
     public Aging aging(LocalDate asOf, List<Integer> limits, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var d = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, d);
         var lim = limits == null || limits.isEmpty() ? List.<Integer>of() : limits.stream().sorted().distinct().toList();
@@ -234,7 +234,7 @@ class ReceivableService implements ReceivablesApi {
         var names = new HashMap<String, Agent>();
         for (var r : receivables.openAsOf(d)) {
             var a = agents.findById(r.getAgentId()).orElseThrow();
-            if (!by.includes(a.getBranchUnitId())) {
+            if (!by.includes(a.getBranchUnitId()) || !visible.allows(a.getBranchUnitId(), r.getFundCode())) {
                 continue;
             }
             names.putIfAbsent(a.getAgencyCode(), a);
@@ -272,8 +272,13 @@ class ReceivableService implements ReceivablesApi {
     /** The agent's subsidiary ledger: sales due (debits), remittances applied and write-offs (credits). */
     @Transactional(readOnly = true)
     public Ledger ledger(UUID agentId, LocalDate from, LocalDate to) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var a = agents.findByPublicId(agentId).orElseThrow(() -> new Errors.NotFound("Agent"));
+        ArScopes.requireUnit(access, AgentService.READ, a.getBranchUnitId(), "Agent");
+        // a grant limited to some funds at the branch sees only those funds' entries (Inc 165)
+        var unit = a.getBranchUnitId();
+        java.util.function.Predicate<String> fundOk = fund -> visible.allows(unit, null) || visible.allows(unit, fund);
+        var allFunds = visible.allows(unit, null);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         if (t.isBefore(f)) {
@@ -282,6 +287,9 @@ class ReceivableService implements ReceivablesApi {
         var all = new ArrayList<LedgerEntry>();
         var bySource = new TreeMap<String, Object[]>();
         for (var r : receivables.forAgent(a.getId(), LocalDate.of(1900, 1, 1), t)) {
+            if (!fundOk.test(r.getFundCode())) {
+                continue;
+            }
             var e = bySource.computeIfAbsent(r.getSourceType() + "|" + r.getSourceRef(), k -> new Object[] {r.getBusinessDate(), r.getGameCode(),
                     BigDecimal.ZERO, r.getSourceType(), r.getSourceRef(), r.getCategory()});
             e[2] = ((BigDecimal) e[2]).add(r.getAmount());
@@ -294,12 +302,20 @@ class ReceivableService implements ReceivablesApi {
                 BigDecimal.ZERO, null)));
         var credit = BigDecimal.ZERO;
         for (var r : remittances.appliedForAgent(a.getId(), LocalDate.of(1900, 1, 1), t)) {
+            var applied = allFunds ? r.getAppliedAmount() : r.getApplications().stream().filter(x -> fundOk.test(x.getFundCode()))
+                    .map(RemittanceApplication::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (!allFunds && applied.signum() == 0) {
+                continue;
+            }
             all.add(new LedgerEntry(r.getRemittanceDate(), "REMITTANCE", r.getBankRef(), r.getPaymentMode() + " remittance ("
-                    + r.getOutcome().toLowerCase() + ")", BigDecimal.ZERO, r.getAppliedAmount(), null));
-            credit = credit.add(r.getExcessAmount() == null ? BigDecimal.ZERO : r.getExcessAmount());
+                    + r.getOutcome().toLowerCase() + ")", BigDecimal.ZERO, applied, null));
+            if (allFunds || (r.getExcessFund() != null && fundOk.test(r.getExcessFund()))) {
+                credit = credit.add(r.getExcessAmount() == null ? BigDecimal.ZERO : r.getExcessAmount());
+            }
         }
         for (var w : writeOffs.findAllByOrderByRequestedAtDesc()) {
-            if (w.getAgentId() == a.getId() && "POSTED".equals(w.getStatus())) {
+            // the older write-offs carry no fund: shown to holders of every fund at the branch
+            if (allFunds && w.getAgentId() == a.getId() && "POSTED".equals(w.getStatus())) {
                 var date = LocalDate.ofInstant(w.getDecidedAt(), BusinessClock.BUSINESS_ZONE);
                 if (!date.isAfter(t)) {
                     all.add(new LedgerEntry(date, "WRITE_OFF", w.getPublicId().toString(), "Write-off: " + w.getReason(), BigDecimal.ZERO,
@@ -310,6 +326,9 @@ class ReceivableService implements ReceivablesApi {
         var policyRequests = policyWriteOffs == null ? null : policyWriteOffs.getIfAvailable();
         if (policyRequests != null) {
             for (var w : policyRequests.findByAgentIdAndStatus(a.getId(), "POSTED")) {
+                if (!WriteOffRequestService.inScope(visible, w)) {
+                    continue;
+                }
                 if (!w.getPostedOn().isAfter(t)) {
                     all.add(new LedgerEntry(w.getPostedOn(), "WRITE_OFF", w.getRequestNo(), "Write-off " + w.getRequestNo() + " ("
                             + WriteOffPolicy.groundName(w.getGround()) + ")", BigDecimal.ZERO, w.getAmount(), null));

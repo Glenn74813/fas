@@ -584,7 +584,7 @@ class SupplierConfirmations {
         }
         var ids = jdbc.sql("SELECT id FROM ap.confirmation_letter WHERE letter_date BETWEEN :f AND :t ORDER BY letter_date DESC, letter_no DESC")
                 .param("f", f).param("t", t).query(Long.class).list();
-        var claimants = access.can(ApLedgerReports.CLAIMANT_READ, AccessGuard.Scope.ANY);
+        var claimants = !access.scopeOf(ApLedgerReports.CLAIMANT_READ).isEmpty();
         var all = new ArrayList<Letter>();
         for (var id : ids) {
             var l = load(id, false);
@@ -874,7 +874,7 @@ class SupplierConfirmations {
     }
 
     private boolean visible(SupplierDirectory.SupplierRef s) {
-        return !s.claimant() || access.can(ApLedgerReports.CLAIMANT_READ, AccessGuard.Scope.ANY);
+        return !s.claimant() || !access.scopeOf(ApLedgerReports.CLAIMANT_READ).isEmpty();
     }
 
     private void checkVisible(SupplierDirectory.SupplierRef s) {

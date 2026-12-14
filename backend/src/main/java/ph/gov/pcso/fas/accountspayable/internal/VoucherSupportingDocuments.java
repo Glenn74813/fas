@@ -33,7 +33,18 @@ class VoucherSupportingDocuments implements SupportingDocumentPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can("ap:dv:read", AccessGuard.Scope.ANY);
+        try {
+            var at = office(UUID.fromString(ownerRef));
+            return at != null && access.scopeOf("ap:dv:read").allows((Long) at[0], (String) at[1]); // its office's readers (Inc 165)
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** The record's office and fund, or null when there is none. */
+    private Object[] office(UUID id) {
+        return jdbc.sql("SELECT org_unit_id, fund_code FROM ap.disbursement_voucher WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional().orElse(null);
     }
 
     @Override
@@ -44,9 +55,14 @@ class VoucherSupportingDocuments implements SupportingDocumentPolicy {
         } catch (IllegalArgumentException e) {
             throw new Errors.NotFound("Disbursement voucher");
         }
-        if (jdbc.sql("SELECT COUNT(*) FROM ap.disbursement_voucher WHERE public_id = :id").param("id", id).query(Integer.class).single() == 0) {
+        var at = office(id);
+        if (at == null) {
             throw new Errors.NotFound("Disbursement voucher");
         }
-        return access.can("ap:dv:create", AccessGuard.Scope.ANY);
+        var scope = access.scopeOf("ap:dv:create");
+        if (!scope.isEmpty() && !scope.allows((Long) at[0], (String) at[1])) {
+            throw access.outOfScope("ap:dv:create", "Disbursement voucher");
+        }
+        return !scope.isEmpty();
     }
 }

@@ -18,6 +18,7 @@ import ph.gov.pcso.fas.documents.SupportingDocumentsApi;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -74,9 +75,12 @@ class TransmittalService {
     /** How many supporting documents go with the voucher: its own and those of the request it was prepared from. */
     @Transactional(readOnly = true)
     public int documentsOf(UUID dvId) {
-        access.require(VoucherService.READ);
-        var dv = jdbc.sql("SELECT id FROM ap.disbursement_voucher WHERE public_id = :id").param("id", dvId).query(Long.class).optional()
+        access.requireAny(VoucherService.READ);
+        var at = jdbc.sql("SELECT id, org_unit_id, fund_code FROM ap.disbursement_voucher WHERE public_id = :id").param("id", dvId)
+                .query((rs, i) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getString(3)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(VoucherService.READ, (Long) at[1], (String) at[2], "Voucher");
+        var dv = (Long) at[0];
         var n = supporting.count(VoucherSupportingDocuments.OWNER, dvId.toString());
         for (var r : jdbc.sql("SELECT id, public_id FROM ap.payment_request WHERE dv_id = :dv").param("dv", dv)
                 .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2)}).list()) {
@@ -88,7 +92,7 @@ class TransmittalService {
 
     @Transactional
     public Transmittal create(TransmittalInput in) {
-        access.require(VoucherService.CREATE);
+        access.requireAny(VoucherService.CREATE); // and each voucher's office below (Inc 165)
         if (in == null || in.items() == null || in.items().isEmpty() || in.items().size() > 200) {
             throw new Errors.RuleViolation("INVALID_SELECTION", "Choose 1 to 200 vouchers to transmit");
         }
@@ -109,9 +113,10 @@ class TransmittalService {
             if (it.dvId() == null || !seen.add(it.dvId())) {
                 throw new Errors.RuleViolation("INVALID_SELECTION", "Each voucher is listed once");
             }
-            var dv = jdbc.sql("SELECT id, dv_no, status FROM ap.disbursement_voucher WHERE public_id = :id").param("id", it.dvId())
-                    .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3)}).optional()
+            var dv = jdbc.sql("SELECT id, dv_no, status, org_unit_id, fund_code FROM ap.disbursement_voucher WHERE public_id = :id").param("id", it.dvId())
+                    .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5)}).optional()
                     .orElseThrow(() -> new Errors.NotFound("Voucher"));
+            access.requireRecord(VoucherService.CREATE, (Long) dv[3], (String) dv[4], "Voucher");
             if (dv[1] == null || "CANCELLED".equals(dv[2]) || "REJECTED".equals(dv[2])) {
                 throw new Errors.RuleViolation("DV_NOT_TRANSMITTABLE", "Only numbered vouchers that are not cancelled or rejected are transmitted"
                         + (dv[1] == null ? "" : " (" + dv[1] + " is " + ((String) dv[2]).toLowerCase() + ")"));
@@ -153,8 +158,7 @@ class TransmittalService {
     /** The receiving office's acknowledgment: who received the slip and when. */
     @Transactional
     public Transmittal receive(UUID id, String receivedBy, java.time.Instant receivedAt) {
-        access.require(VoucherService.READ);
-        var t = get(id);
+        var t = get(id); // 404 for another office's slip
         if (!t.status().equals("TRANSMITTED")) {
             throw new Errors.Conflict("ALREADY_RECEIVED", "Transmittal " + t.transmittalNo() + " was already received");
         }
@@ -178,19 +182,36 @@ class TransmittalService {
             FROM ap.transmittal t LEFT JOIN iam.fas_user u ON u.id = t.prepared_by
             """;
 
+    /**
+     * A slip has no office of its own: it is visible when every voucher on it is in the user's scope (Inc 165), so a
+     * branch never sees another office's vouchers through a slip.
+     */
+    private static String allVouchersIn(OfficeFilter f) {
+        return " NOT EXISTS (SELECT 1 FROM ap.transmittal_item si JOIN ap.disbursement_voucher sd ON sd.id = si.dv_id WHERE si.transmittal_id = t.id"
+                + " AND NOT " + f.sql() + ")";
+    }
+
     @Transactional(readOnly = true)
     public Transmittal get(UUID id) {
-        access.require(VoucherService.READ);
-        return jdbc.sql(HEAD + " WHERE t.public_id = :id").param("id", id).query(TransmittalService::head).optional().map(this::withItems)
+        var visible = access.requireAny(VoucherService.READ);
+        var f = OfficeFilter.of(visible, "sd.org_unit_id", "sd.fund_code", "sc");
+        var head = jdbc.sql(HEAD + " WHERE t.public_id = :id").param("id", id).query(TransmittalService::head).optional()
                 .orElseThrow(() -> new Errors.NotFound("Transmittal slip"));
+        if (!visible.everything() && jdbc.sql("SELECT COUNT(*) FROM ap.transmittal t WHERE t.id = :t AND" + allVouchersIn(f)).params(f.params())
+                .param("t", head.tid()).query(Integer.class).single() == 0) {
+            throw access.outOfScope(VoucherService.READ, "Transmittal slip");
+        }
+        return withItems(head);
     }
 
     @Transactional(readOnly = true)
     public List<Transmittal> list(LocalDate from, LocalDate to) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
+        var of = OfficeFilter.of(visible, "sd.org_unit_id", "sd.fund_code", "sc");
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.minusMonths(3) : from;
-        return jdbc.sql(HEAD + " WHERE t.slip_date BETWEEN :f AND :t ORDER BY t.slip_date DESC, t.transmittal_no DESC").param("f", f).param("t", t)
+        return jdbc.sql(HEAD + " WHERE t.slip_date BETWEEN :f AND :t AND" + allVouchersIn(of) + " ORDER BY t.slip_date DESC, t.transmittal_no DESC")
+                .params(of.params()).param("f", f).param("t", t)
                 .query(TransmittalService::head).list().stream().map(this::withItems).toList();
     }
 

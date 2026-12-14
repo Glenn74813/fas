@@ -76,7 +76,8 @@ class CardSettlements {
      */
     @Transactional(readOnly = true)
     public List<CardPayment> payments(LocalDate from, LocalDate to, String fund, boolean unsettledOnly) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var office = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "r.org_unit_id", "r.fund_code", "cpv");
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         if (t.isBefore(f)) {
@@ -88,8 +89,8 @@ class CardSettlements {
                 FROM cash.receipt_payment p JOIN cash.receipt r ON r.id = p.receipt_id
                   LEFT JOIN cash.card_settlement s ON s.id = p.card_settlement_id LEFT JOIN cash.bank_account b ON b.id = s.bank_account_id
                 WHERE p.method = 'CARD' AND r.receipt_date BETWEEN :f AND :t AND (:fund IS NULL OR r.fund_code = :fund)
-                  AND (:open = 0 OR (p.card_settlement_id IS NULL AND r.status = 'ISSUED'))
-                ORDER BY r.receipt_date, r.receipt_no, p.id""").param("f", f).param("t", t)
+                  AND (:open = 0 OR (p.card_settlement_id IS NULL AND r.status = 'ISSUED')) AND\s""" + office.sql() + """
+                ORDER BY r.receipt_date, r.receipt_no, p.id""").params(office.params()).param("f", f).param("t", t)
                 .param("fund", fund == null || fund.isBlank() ? null : fund.trim().toUpperCase(), Types.NVARCHAR).param("open", unsettledOnly ? 1 : 0)
                 .query((rs, n) -> new CardPayment(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10), rs.getBigDecimal(11),
@@ -99,14 +100,15 @@ class CardSettlements {
     /** Settlements recorded for the period, latest first. */
     @Transactional(readOnly = true)
     public List<SettlementView> settlements(LocalDate from, LocalDate to) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var office = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "b.org_unit_id", "b.fund_code", "csv");
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         var rows = jdbc.sql("""
                 SELECT s.public_id, s.acquirer_ref, s.settlement_date, b.code, b.bank_name, s.fund_code, s.gross_amount, s.fee_amount, s.net_amount,
                   (SELECT COUNT(*) FROM cash.receipt_payment p WHERE p.card_settlement_id = s.id), s.journal_id, u.display_name
                 FROM cash.card_settlement s JOIN cash.bank_account b ON b.id = s.bank_account_id JOIN iam.fas_user u ON u.id = s.created_by
-                WHERE s.settlement_date BETWEEN :f AND :t ORDER BY s.settlement_date DESC, s.id DESC""").param("f", f).param("t", t)
+                WHERE s.settlement_date BETWEEN :f AND :t AND\s""" + office.sql() + " ORDER BY s.settlement_date DESC, s.id DESC").params(office.params()).param("f", f).param("t", t)
                 .query((rs, n) -> new Object[] {rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getInt(10),
                         rs.getObject(11, UUID.class), rs.getString(12)}).list();
@@ -124,11 +126,12 @@ class CardSettlements {
     /** Records the bank's settlement of the unsettled card payments on the receipts given, and posts it. */
     @Transactional
     public SettlementView settle(SettleInput in) {
-        access.require(CollectionService.DEPOSIT);
+        access.requireAny(CollectionService.DEPOSIT);
         if (in == null || in.bankAccountId() == null || in.receiptIds() == null || in.receiptIds().isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the account the bank credited and the receipts it settled");
         }
         var bank = banks.findByPublicId(in.bankAccountId()).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(CollectionService.DEPOSIT, bank.getOrgUnitId(), bank.getFundCode(), "Bank account");
         if (!bank.active() || !"PHP".equals(bank.getCurrencyCode())) {
             throw new Errors.RuleViolation("BANK_ACCOUNT", "Card payments settle into an active peso account; " + bank.getCode() + " is not one");
         }
@@ -153,14 +156,15 @@ class CardSettlements {
         var gross = BigDecimal.ZERO;
         for (var rid : new LinkedHashSet<>(in.receiptIds())) {
             var rows = jdbc.sql("""
-                    SELECT p.id, p.amount, r.receipt_no, r.fund_code, r.status, r.receipt_date, p.card_settlement_id
+                    SELECT p.id, p.amount, r.receipt_no, r.fund_code, r.status, r.receipt_date, p.card_settlement_id, r.org_unit_id
                     FROM cash.receipt r WITH (UPDLOCK, ROWLOCK) JOIN cash.receipt_payment p WITH (UPDLOCK, ROWLOCK) ON p.receipt_id = r.id
                     WHERE r.public_id = :p AND p.method = 'CARD'""").param("p", rid)
                     .query((rs, n) -> new Object[] {rs.getLong(1), rs.getBigDecimal(2), rs.getString(3), rs.getString(4), rs.getString(5),
-                            rs.getObject(6, LocalDate.class), rs.getObject(7)}).list();
+                            rs.getObject(6, LocalDate.class), rs.getObject(7), rs.getLong(8)}).list();
             if (rows.isEmpty()) {
                 throw new Errors.RuleViolation("NO_CARD_PAYMENT", "A receipt chosen has no card payment");
             }
+            access.requireRecord(CollectionService.DEPOSIT, (Long) rows.get(0)[7], (String) rows.get(0)[3], "Receipt");
             for (var r : rows) {
                 var no = (String) r[2];
                 if (!"ISSUED".equals(r[4])) {

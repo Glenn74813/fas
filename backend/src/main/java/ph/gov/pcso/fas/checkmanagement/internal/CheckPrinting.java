@@ -53,10 +53,12 @@ class CheckPrinting {
     private final UserDirectory users;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final CheckScope scope; // Inc 164
 
     CheckPrinting(JdbcClient jdbc, CheckService checks, BankInterfaces interfaces, BankAccountDirectory banks, WorkflowApi workflow, AccessGuard access,
             CurrentUser currentUser, UserDirectory users, BusinessClock clock, AuditTrail audit,
-            ph.gov.pcso.fas.systemconfiguration.ConfigLookup config, com.fasterxml.jackson.databind.ObjectMapper json) {
+            ph.gov.pcso.fas.systemconfiguration.ConfigLookup config, com.fasterxml.jackson.databind.ObjectMapper json, CheckScope scope) {
+        this.scope = scope;
         this.config = config;
         this.json = json;
         this.jdbc = jdbc;
@@ -87,8 +89,7 @@ class CheckPrinting {
 
     @Transactional(readOnly = true)
     public Queue queue(UUID bankAccountId) {
-        access.require(CheckService.PREPARE);
-        var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        var bank = scope.bank(CheckService.PREPARE, bankAccountId);
         var list = jdbc.sql("""
                 SELECT c.public_id, c.check_no, dv.dv_no, c.payee_name, c.amount, c.check_date, c.status, COALESCE(o.origin, 'SINGLE'), cb.batch_no,
                        (SELECT TOP 1 r.run_no FROM chk.print_run_item i JOIN chk.print_run r ON r.id = i.run_id WHERE i.check_id = c.id AND r.confirmed_at IS NULL)
@@ -164,8 +165,9 @@ class CheckPrinting {
     /** Starts a print run of the chosen checks (in number order); they are then printed through the CHECK template. */
     @Transactional
     public RunView run(UUID bankAccountId, List<UUID> checkIds) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireFor(CheckService.PREPARE, bank);
         if (checkIds == null || checkIds.isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the checks to print");
         }
@@ -201,8 +203,9 @@ class CheckPrinting {
     /** An alignment test on the account's check stock: a voided sample, no check number used. */
     @Transactional
     public RunView alignment(UUID bankAccountId) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireFor(CheckService.PREPARE, bank);
         return view(insertRun(bank, "ALIGNMENT", stock(bank), 0, BigDecimal.ZERO));
     }
 
@@ -223,10 +226,11 @@ class CheckPrinting {
     /** The forms came out: confirmed, with the spoiled ones taken back as spoiled (the treasurer approves; numbers voided). */
     @Transactional
     public RunView confirm(UUID runId, List<UUID> spoiled, String reason) {
-        access.require(CheckService.PREPARE);
-        var r = jdbc.sql("SELECT id, run_no, confirmed_at, kind FROM chk.print_run WITH (UPDLOCK) WHERE public_id = :id").param("id", runId)
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getObject(3, LocalDateTime.class), rs.getString(4)}).optional()
-                .orElseThrow(() -> new Errors.NotFound("Print run"));
+        access.requireAny(CheckService.PREPARE);
+        var r = jdbc.sql("SELECT id, run_no, confirmed_at, kind, bank_account_id FROM chk.print_run WITH (UPDLOCK) WHERE public_id = :id").param("id", runId)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getObject(3, LocalDateTime.class), rs.getString(4), rs.getLong(5)})
+                .optional().orElseThrow(() -> new Errors.NotFound("Print run"));
+        scope.requireRecord(CheckService.PREPARE, (long) r[4], "Print run");
         if (r[2] != null) {
             throw new Errors.Conflict("ALREADY_CONFIRMED", "Print run " + r[1] + " was already confirmed");
         }
@@ -256,13 +260,14 @@ class CheckPrinting {
 
     @Transactional(readOnly = true)
     public List<RunView> runs(LocalDate from, LocalDate to, UUID bankAccountId) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "p.bank_account_id", "pr");
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
         return jdbc.sql("""
-                SELECT public_id FROM chk.print_run WHERE printed_at >= :f AND printed_at < :t AND (:b IS NULL OR bank_account_id = :b)
-                ORDER BY printed_at DESC, id DESC""").param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay()).param("b", bank, Types.BIGINT)
+                SELECT p.public_id FROM chk.print_run p WHERE p.printed_at >= :f AND p.printed_at < :t AND (:b IS NULL OR p.bank_account_id = :b)
+                  AND\s""" + inScope.sql() + " ORDER BY p.printed_at DESC, p.id DESC").params(inScope.params()).param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay()).param("b", bank, Types.BIGINT)
                 .query(UUID.class).list().stream().map(this::view).toList();
     }
 
@@ -312,14 +317,17 @@ class CheckPrinting {
 
     /** The voided sample printed by an alignment test, in the check's fields. */
     Map<String, Object> alignmentSample(String ref) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var runId = UUID.fromString(ref.substring(ALIGNMENT.length()));
         var run = jdbc.sql("""
-                SELECT b.code, b.bank_name, b.fund_code, p.kind, CONCAT(CONVERT(NVARCHAR(10), p.offset_top_mm), ';', CONVERT(NVARCHAR(10), p.offset_left_mm))
+                SELECT b.code, b.bank_name, b.fund_code, p.kind, CONCAT(CONVERT(NVARCHAR(10), p.offset_top_mm), ';', CONVERT(NVARCHAR(10), p.offset_left_mm)),
+                       CONVERT(NVARCHAR(20), b.id)
                 FROM chk.print_run p JOIN cash.bank_account b ON b.id = p.bank_account_id WHERE p.public_id = :id""")
-                .param("id", runId).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)})
+                .param("id", runId).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                        rs.getString(6)})
                 .optional()
                 .filter(x -> "ALIGNMENT".equals(x[3])).orElseThrow(() -> new Errors.NotFound("Alignment test"));
+        scope.requireRecord(CheckService.PREPARE, Long.parseLong(run[5]), "Alignment test");
         var m = new HashMap<String, Object>();
         m.put("checkNo", "0000000");
         m.put("checkDate", ph.gov.pcso.fas.documents.DocumentFormat.date(clock.today()));
@@ -351,11 +359,12 @@ class CheckPrinting {
 
     @Transactional
     public ReprintView requestReprint(UUID checkId, String reason) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var why = CheckAssignmentRules.required(reason, "Say why the check must be printed again", 1000);
-        var c = jdbc.sql("SELECT id, check_no, status, amount, payee_name, public_id FROM chk.[check] WHERE public_id = :id").param("id", checkId)
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getString(5)}).optional()
-                .orElseThrow(() -> new Errors.NotFound("Check"));
+        var c = jdbc.sql("SELECT id, check_no, status, amount, payee_name, bank_account_id FROM chk.[check] WHERE public_id = :id").param("id", checkId)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getString(5), rs.getLong(6)})
+                .optional().orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireRecord(CheckService.PREPARE, (long) c[5], "Check");
         if (!List.of("PREPARED", "PARTLY_SIGNED", "AVAILABLE").contains((String) c[2])) {
             throw new Errors.Conflict("CHECK_STATUS", "Check " + c[1] + " is " + CheckAssignmentRules.words((String) c[2]).toLowerCase()
                     + "; only an unreleased check is reprinted");
@@ -396,8 +405,10 @@ class CheckPrinting {
 
     @Transactional(readOnly = true)
     public List<ReprintView> reprints(String status) {
-        access.require(CheckService.READ);
-        return jdbc.sql("SELECT public_id FROM chk.reprint_request WHERE (:s IS NULL OR status = :s) ORDER BY requested_at DESC, id DESC")
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "c.bank_account_id", "rp");
+        return jdbc.sql("SELECT r.public_id FROM chk.reprint_request r JOIN chk.[check] c ON c.id = r.check_id WHERE (:s IS NULL OR r.status = :s) AND "
+                + inScope.sql() + " ORDER BY r.requested_at DESC, r.id DESC").params(inScope.params())
                 .param("s", CheckAssignmentRules.trim(status), Types.NVARCHAR).query(UUID.class).list().stream().map(this::reprint).toList();
     }
 
@@ -424,14 +435,18 @@ class CheckPrinting {
     /** Every copy of a check printed in the period (originals, reprints and alignment tests), with the reprint's approval. */
     @Transactional(readOnly = true)
     public List<LogEntry> printLog(LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        // a copy's bank account: its check's, or for an alignment test its print run's (Inc 164)
+        var inScope = CheckScope.filter(visible, "COALESCE(c.bank_account_id, (SELECT pr.bank_account_id FROM chk.print_run pr"
+                + " WHERE CONCAT(N'" + ALIGNMENT + "', CONVERT(NVARCHAR(36), pr.public_id)) = l.document_ref))", "pl");
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         var rows = jdbc.sql("""
                 SELECT l.document_ref, c.check_no, b.code, c.payee_name, l.copy_no, l.draft_copy, l.printed_by, l.printed_at, c.id
                 FROM doc.print_log l LEFT JOIN chk.[check] c ON CONVERT(NVARCHAR(36), c.public_id) = l.document_ref
                 LEFT JOIN cash.bank_account b ON b.id = c.bank_account_id
-                WHERE l.document_type = 'CHECK' AND l.printed_at >= :f AND l.printed_at < :t ORDER BY l.printed_at DESC, l.id DESC""")
+                WHERE l.document_type = 'CHECK' AND l.printed_at >= :f AND l.printed_at < :t AND\s""" + inScope.sql()
+                + " ORDER BY l.printed_at DESC, l.id DESC").params(inScope.params())
                 .param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay())
                 .query((rs, n) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5), rs.getBoolean(6),
                         rs.getLong(7), rs.getObject(8, LocalDateTime.class), rs.getObject(9, Long.class)}).list();

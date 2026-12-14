@@ -63,8 +63,8 @@ class CanvassService {
 
     @Transactional
     public Summary quote(UUID prLineId, QuoteInput in) {
-        access.require(MANAGE);
-        var pr = approvedPrOf(prLineId);
+        access.requireAny(MANAGE);
+        var pr = approvedPrOf(prLineId, MANAGE);
         var line = line(pr, prLineId);
         if (line.remaining().signum() <= 0) {
             throw new Errors.RuleViolation("LINE_CLOSED", "Line " + line.getLineNo() + " has nothing left to order");
@@ -90,8 +90,8 @@ class CanvassService {
 
     @Transactional
     public Summary award(UUID prLineId, UUID supplierId, String reason) {
-        access.require(MANAGE);
-        var pr = approvedPrOf(prLineId);
+        access.requireAny(MANAGE);
+        var pr = approvedPrOf(prLineId, MANAGE);
         var line = line(pr, prLineId);
         var supplier = suppliers.find(supplierId).filter(SupplierDirectory.SupplierRef::active)
                 .orElseThrow(() -> new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Choose an active supplier"));
@@ -114,8 +114,10 @@ class CanvassService {
 
     @Transactional(readOnly = true)
     public Summary summary(UUID prId) {
-        access.require(Proc.READ);
-        return summary(prs.findByPublicId(prId).orElseThrow(() -> new Errors.NotFound("Purchase request")));
+        access.requireAny(Proc.READ);
+        var pr = prs.findByPublicId(prId).orElseThrow(() -> new Errors.NotFound("Purchase request"));
+        access.requireRecord(Proc.READ, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
+        return summary(pr);
     }
 
     private Summary summary(PurchaseRequest pr) {
@@ -150,13 +152,16 @@ class CanvassService {
     /** The lowest prices quoted for an item (by item code or exact description) across canvasses, lowest first (TOR 24.2.9). */
     @Transactional(readOnly = true)
     public List<PriceRow> lowest(String item, int top) {
-        access.require(Proc.READ);
+        var visible = access.requireAny(Proc.READ);
         if (item == null || item.isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Give an item code or description");
         }
         var rows = new ArrayList<PriceRow>();
         for (var q : quotes.forItem(item.trim())) {
             var pr = prs.findByLineId(q.getPrLineId()).orElseThrow();
+            if (!visible.allows(pr.getOrgUnitId(), pr.getFundCode())) {
+                continue; // only the canvasses of the user's offices (Inc 166)
+            }
             var line = pr.getLines().stream().filter(l -> l.getId() == q.getPrLineId()).findFirst().orElseThrow();
             var s = suppliers.findById(q.getSupplierId()).orElseThrow();
             rows.add(new PriceRow(s.code(), s.name(), q.getUnitPrice(), line.getUnit(), pr.getPrNo()));
@@ -165,8 +170,10 @@ class CanvassService {
         return rows.subList(0, Math.min(rows.size(), Math.max(1, top)));
     }
 
-    PurchaseRequest approvedPrOf(UUID prLineId) {
+    /** The approved PR of a line, 404 when it is outside the user's scope for {@code permission} (Inc 166). */
+    PurchaseRequest approvedPrOf(UUID prLineId, String permission) {
         var pr = prs.findByLinePublicIds(List.of(prLineId)).stream().findFirst().orElseThrow(() -> new Errors.NotFound("PR line"));
+        access.requireRecord(permission, pr.getOrgUnitId(), pr.getFundCode(), "PR line");
         pr = prs.lockById(pr.getId()).orElseThrow();
         if (pr.getStatus() != PurchaseRequest.Status.APPROVED) {
             throw new Errors.RuleViolation("PR_NOT_APPROVED", "Only an approved purchase request is canvassed (this one is " + pr.getStatus() + ")");

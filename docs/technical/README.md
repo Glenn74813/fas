@@ -42,4 +42,4 @@ in the migration scripts.
 | `bill` | Billing and e-invoicing | 20 | 0 | [bill](data-dictionary/bill.md) | [bill](erd/bill.md) |
 | `coa` | COA audit findings | 2 | 0 | [coa](data-dictionary/coa.md) | [coa](erd/coa.md) |
 
-332 tables, 9 views, 4633 columns.
+332 tables, 9 views, 4634 columns.

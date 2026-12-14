@@ -26,7 +26,15 @@ class DemoData {
 
     private static final Logger log = LoggerFactory.getLogger(DemoData.class);
 
-    record DemoUser(String name, String description, List<String> roles) {
+    /**
+     * A demo user. {@code office} is the code of the office (and the offices below it) the user's roles are limited to,
+     * or null for head office (unscoped) access. The branches are created by the areas, after the users, so an
+     * office-limited user's grants are made by {@link BranchScopeDemo} once its office exists.
+     */
+    record DemoUser(String name, String description, List<String> roles, String office) {
+        DemoUser(String name, String description, List<String> roles) {
+            this(name, description, roles, null);
+        }
     }
 
     /** Stands for every role in the role table: the demo account below holds them all. */
@@ -37,7 +45,7 @@ class DemoData {
             new ComplianceDemo(), new PfrsDemo(), new PfrsMeasurementDemo(), new DimensionsDemo(), new RetentionDemo(), new IntegrityDemo(), new ForeignCurrencyDemo(),
             new WorkflowDemo(), new ValidationRulesDemo(), new TemplatesDemo(), new UploadTransferGatewayDemo(), new GlInquiryDemo(), new JournalEntryDemo(),
             new ChartControlDemo(), new CostAllocationDemo(), new GlControlsDemo(), new FundUtilizationDemo(), new ManagementToolsDemo(),
-            new NotificationsDemo(), new DataIntegrationDemo(), new CollectionsDepositsDemo(), new CashManagementGeneralDemo(), new SupplierMasterDemo(), new TaxComplianceDemo(), new PaymentProcessingDemo(), new BillWordingDemo(), new CheckLifeCycleDemo(), new CashPositionForecastDemo(), new CheckPreparationDemo(), new CheckLifeCycleGapsDemo(), new ApLedgerConfirmationDemo(), new BillingTemplatesDemo(), new AccountStatementsDemo(), new PettyCashMatchingDemo(), new PcsoRulesDemo(), new PcsoDecisionsDemo(), new PcsoFeedsDemo(), new BankReconDailyDemo(), new RevenueAllocationDemo(), new SettingsFormsDemo(), new WriteOffPolicyDemo(), new ClosingDemo()); // closing (TOR 5.x) last: it closes last year after the others have posted
+            new NotificationsDemo(), new DataIntegrationDemo(), new CollectionsDepositsDemo(), new CashManagementGeneralDemo(), new SupplierMasterDemo(), new TaxComplianceDemo(), new PaymentProcessingDemo(), new BillWordingDemo(), new CheckLifeCycleDemo(), new CashPositionForecastDemo(), new CheckPreparationDemo(), new CheckLifeCycleGapsDemo(), new ApLedgerConfirmationDemo(), new BillingTemplatesDemo(), new AccountStatementsDemo(), new PettyCashMatchingDemo(), new PcsoRulesDemo(), new PcsoDecisionsDemo(), new PcsoFeedsDemo(), new BankReconDailyDemo(), new RevenueAllocationDemo(), new BranchScopeDemo(), new SettingsFormsDemo(), new WriteOffPolicyDemo(), new ClosingDemo()); // closing (TOR 5.x) last: it closes last year after the others have posted
 
     static final List<DemoUser> USERS = List.of(
             new DemoUser("Demo All Roles", "Demo only: holds every role, so every menu and action is open."
@@ -93,6 +101,16 @@ class DemoData {
             new DemoUser("Agnes AGM Corporate", "AGM, Corporate Services: approval level above the Finance Head", List.of("AGM_CORPORATE")),
             new DemoUser("Gil General Manager", "General Manager: last approval level of the largest amounts", List.of("GENERAL_MANAGER")),
             new DemoUser("Tito Third Signatory", "Third signature on checks above the amount PCSO sets", List.of("CHECK_SIGNATORY_3")),
+            // Branch users (TOR 1.6, 27.2.10): their roles are limited to one office and the offices below it, so they
+            // see and act on that office's records only; another office's record opens as "not found".
+            new DemoUser("Cebu Branch Cashier", "Cebu Branch only: collects orders of payment, issues receipts, deposits to Cebu's bank account."
+                    + " Sees no other office's receipts or bank accounts", List.of("CASHIER"), BranchScopeDemo.CEBU),
+            new DemoUser("Cebu Branch Accountant", "Cebu Branch only: prepares Cebu's journals and disbursement vouchers, reads its reports."
+                    + " Sees no other office's vouchers or journals", List.of("ACCOUNTANT", "AP_CLERK"), BranchScopeDemo.CEBU),
+            new DemoUser("Davao Branch Cashier", "Davao Branch only: collects, issues receipts and deposits for Davao; sees nothing of Cebu",
+                    List.of("CASHIER"), BranchScopeDemo.DAVAO),
+            new DemoUser("NCR Region Head", "NCR region only (read-only): every NCR branch's records and reports, nothing of the other regions",
+                    List.of("AUDITOR"), BranchScopeDemo.NCR),
             // A second account with every role, for the automated screen checks: one user is signed in at one terminal
             // only, so a check that signed in as Demo All Roles would sign out the person using it.
             new DemoUser("Screen Check (all roles)", "Demo only: used by the automated screen checks, so they do not sign Demo All Roles out", ALL_ROLES));
@@ -109,6 +127,10 @@ class DemoData {
         var userIds = new java.util.HashMap<String, Long>();
         for (var u : USERS) {
             var id = ids.user(u.name());
+            userIds.put(u.name(), id);
+            if (u.office() != null) {
+                continue; // granted by BranchScopeDemo once the office exists
+            }
             var roles = u.roles() == ALL_ROLES
                     ? ctx.getBean(org.springframework.jdbc.core.simple.JdbcClient.class)
                             .sql("SELECT code FROM iam.role ORDER BY code").query(String.class).list()

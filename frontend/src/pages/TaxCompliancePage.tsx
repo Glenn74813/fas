@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableFooter, TableHead,
   TableRow, Tabs, TextField, Typography,
@@ -8,7 +9,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type {
   BirAlphalist, BirFiling, BirReturn, Form2000, Lgu, RemittanceAgency, RemittanceReport, Supplier, TaxComputation, TaxComputationSummary, TaxExemption,
-  TaxSetting, UnitNode,
+  TaxSetting,
 } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, formatDateTime, today, useAction } from '../app/components'
 import { ExportMenu } from '../app/ExportMenu'
@@ -340,8 +341,8 @@ function ComputationBody({ c }: { c: TaxComputation }) {
 function ComputationDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { can } = useSession()
   const c = useQuery({ queryKey: ['tax-computation', id], queryFn: () => api<TaxComputation>(`/api/v1/ap/tax-computations/${id}`) })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
-  const [unit, setUnit] = useState('')
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
+  const [unit, setUnit] = useState(units.defaultId)
   const [rejecting, setRejecting] = useState(false)
   const [form, setForm] = useState(false)
   const keys = [['tax-computation', id], ['tax-computations']]

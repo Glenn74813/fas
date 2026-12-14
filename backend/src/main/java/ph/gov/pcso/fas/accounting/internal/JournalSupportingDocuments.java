@@ -16,7 +16,10 @@ class JournalSupportingDocuments implements SupportingDocumentPolicy {
     private final AccessGuard access;
     private final JdbcClient jdbc;
 
-    JournalSupportingDocuments(AccessGuard access, JdbcClient jdbc) {
+    private final JournalScope scope;
+
+    JournalSupportingDocuments(AccessGuard access, JdbcClient jdbc, JournalScope scope) {
+        this.scope = scope;
         this.access = access;
         this.jdbc = jdbc;
     }
@@ -33,7 +36,11 @@ class JournalSupportingDocuments implements SupportingDocumentPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can("acct:journal:read", AccessGuard.Scope.ANY);
+        try {
+            return scope.canSee(UUID.fromString(ownerRef), "acct:journal:read");
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     @Override
@@ -47,6 +54,6 @@ class JournalSupportingDocuments implements SupportingDocumentPolicy {
         if (jdbc.sql("SELECT COUNT(*) FROM acct.journal WHERE public_id = :id").param("id", id).query(Integer.class).single() == 0) {
             throw new Errors.NotFound("Journal entry voucher");
         }
-        return access.can("acct:journal:create", AccessGuard.Scope.ANY);
+        return !access.scopeOf("acct:journal:create").isEmpty() && scope.canSee(id, "acct:journal:read");
     }
 }

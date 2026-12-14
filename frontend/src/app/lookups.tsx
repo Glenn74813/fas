@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
 import { api } from '../api/client'
 import type { Agent, Asset, CatalogItem, EmployeeDebtor, InvItem, Ref, UnitNode, User } from '../api/types'
+import { scopeUnits } from './offices'
 import { PickField } from './PickField'
 import { useSession } from './session'
 import type { PickOption } from './PickField'
@@ -47,17 +48,21 @@ export function PermissionField(field: Field & { blank?: string }) {
   return <PickField {...rest} options={blank ? [{ value: '', label: blank }, ...options] : options} freeSolo={list.isError} />
 }
 
-/** An office, kept by its code. `types` narrows the list (e.g. only branches). */
+/** An office, kept by its code. `types` narrows the list (e.g. only branches); a branch user sees only their offices (Inc 167). */
 export function UnitCodeField({ types, blank, ...field }: Field & { types?: string[]; blank?: string }) {
+  const session = useSession()
   const list = useList<UnitNode>('units', '/api/v1/org/units')
-  const rows = (list.data ?? []).filter((u) => !types || types.includes(u.unitType.toUpperCase()))
+  const rows = scopeUnits(list.data ?? [], session).filter((u) => !types || types.includes(u.unitType.toUpperCase()))
   const options: PickOption[] = rows.map((u) => ({ value: u.code, label: `${u.code} · ${u.name}` }))
   return <PickField {...field} options={blank ? [{ value: '', label: blank }, ...options] : options} freeSolo={list.isError} />
 }
 
-/** An office, kept by its ID. */
+/** An office, kept by its ID; a branch user sees only their offices (Inc 167). */
 export function UnitIdField(field: Field) {
-  return <Lookup {...field} list={useList<UnitNode>('units', '/api/v1/org/units')} option={(u) => ({ value: u.id, label: `${u.code} · ${u.name}` })} />
+  const session = useSession()
+  const list = useList<UnitNode>('units', '/api/v1/org/units')
+  const scoped = { data: list.data ? scopeUnits(list.data, session) : undefined, isError: list.isError }
+  return <Lookup {...field} list={scoped} option={(u) => ({ value: u.id, label: `${u.code} · ${u.name}` })} />
 }
 
 export function FundCodeField(field: Field) {

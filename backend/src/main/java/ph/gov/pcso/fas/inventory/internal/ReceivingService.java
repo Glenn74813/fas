@@ -66,6 +66,7 @@ class ReceivingService {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final WarehouseScope places;
 
     private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
 
@@ -90,6 +91,7 @@ class ReceivingService {
         this.currentUser = currentUser;
         this.clock = clock;
         this.audit = audit;
+        this.places = new WarehouseScope(warehouses, access);
     }
 
     record PoLineView(long lineId, int lineNo, String prNo, String itemCode, boolean stockItem, String description, String unit, BigDecimal ordered,
@@ -118,8 +120,9 @@ class ReceivingService {
     /** Approved POs with something left to deliver, with what each line can still receive. */
     @Transactional(readOnly = true)
     public List<ReceivablePo> receivable() {
-        access.require(MasterDataService.READ);
-        return orders.receivable().stream().map(this::receivable).toList();
+        var visible = access.scopeOf(CREATE).isEmpty() ? access.requireAny(MasterDataService.READ) : access.scopeOf(CREATE);
+        // the POs of the user's offices (Inc 166)
+        return orders.receivable().stream().filter(po -> visible.allows(po.orgUnitId(), po.fundCode())).map(this::receivable).toList();
     }
 
     private ReceivablePo receivable(PurchaseOrderApi.Order po) {
@@ -135,8 +138,9 @@ class ReceivingService {
 
     @Transactional
     public IarView draft(IarInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var po = orders.find(in.poId()).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(CREATE, po.orgUnitId(), po.fundCode(), "Purchase order");
         if (!po.receivable()) {
             throw new Errors.RuleViolation("PO_NOT_RECEIVABLE", "PO " + po.poNo() + " is " + po.status() + "; nothing can be received on it");
         }
@@ -144,6 +148,7 @@ class ReceivingService {
         if (wh == null || !wh.isActive()) {
             throw new Errors.RuleViolation("UNKNOWN_WAREHOUSE", "Choose an active warehouse");
         }
+        places.require(CREATE, wh.getId(), po.fundCode()); // the IAR is placed by its warehouse (Inc 166)
         var dr = in.drNo() == null ? "" : in.drNo().trim();
         if (dr.isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "The supplier's delivery receipt number is required");
@@ -211,7 +216,7 @@ class ReceivingService {
 
     @Transactional
     public IarView submit(UUID id) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var iar = ownDraft(id);
         var po = orders.find(iar.getPoId()).orElseThrow();
         lines(po, iar.getLines().stream().map(l -> new LineInput(l.getPoLineId(), l.getQtyDelivered(), l.getQtyAccepted(), l.getBatchNo(), l.getExpiryDate()))
@@ -231,7 +236,7 @@ class ReceivingService {
 
     @Transactional
     public IarView cancel(UUID id, String reason) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var iar = ownDraft(id);
         iar.cancelled(reason == null || reason.isBlank() ? "cancelled draft" : reason.trim());
         return view(iar);
@@ -305,15 +310,17 @@ class ReceivingService {
 
     @Transactional(readOnly = true)
     public List<IarView> list(String status) {
-        access.require(MasterDataService.READ);
+        var visible = access.requireAny(MasterDataService.READ);
         var s = status == null || status.isBlank() ? null : Iar.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return iars.search(s).stream().map(this::view).toList();
+        return iars.search(s).stream().filter(i -> places.allows(visible, i.getWarehouseId(), i.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public IarView get(UUID id) {
-        access.require(MasterDataService.READ);
-        return view(iars.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("IAR")));
+        access.requireAny(MasterDataService.READ);
+        var iar = iars.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("IAR"));
+        places.requireRecord(MasterDataService.READ, iar.getWarehouseId(), iar.getFundCode(), "IAR");
+        return view(iar);
     }
 
     /** What the printed IAR adds to the view: the PO it receives against, and when it was inspected and decided. */
@@ -350,6 +357,7 @@ class ReceivingService {
 
     private Iar ownDraft(UUID id) {
         var iar = iars.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("IAR"));
+        places.requireRecord(CREATE, iar.getWarehouseId(), iar.getFundCode(), "IAR");
         if (iar.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this IAR");
         }

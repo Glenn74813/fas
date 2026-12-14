@@ -57,13 +57,14 @@ class RequestDocuments {
         this.audit = audit;
     }
 
-    private record Row(long id, String status, long requestedBy, String claimType, String rfpNo, Long dvId) {
+    private record Row(long id, String status, long requestedBy, String claimType, String rfpNo, Long dvId, long orgUnitId, String fundCode) {
     }
 
     private Row row(UUID id) {
-        return jdbc.sql("SELECT id, status, requested_by, claim_type, rfp_no, dv_id FROM ap.payment_request WHERE public_id = :id").param("id", id)
+        return jdbc.sql("SELECT id, status, requested_by, claim_type, rfp_no, dv_id, org_unit_id, fund_code FROM ap.payment_request WHERE public_id = :id")
+                .param("id", id)
                 .query((rs, n) -> new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5),
-                        rs.getObject(6) == null ? null : rs.getLong(6)))
+                        rs.getObject(6) == null ? null : rs.getLong(6), rs.getLong(7), rs.getString(8)))
                 .optional().orElseThrow(() -> new Errors.NotFound("Request for Payment"));
     }
 
@@ -94,8 +95,9 @@ class RequestDocuments {
     /** The requester sets the kind of claim of a draft request. */
     @Transactional
     public Check setClaimType(UUID id, String code) {
-        access.require(PaymentRequestService.CREATE);
+        access.requireAny(PaymentRequestService.CREATE);
         var r = row(id);
+        access.requireRecord(PaymentRequestService.CREATE, r.orgUnitId, r.fundCode, "Request for Payment");
         if (!"DRAFT".equals(r.status) || currentUser.requireId() != r.requestedBy) {
             throw new Errors.Conflict("RFP_NOT_DRAFT", "Only the requester changes the kind of claim, while the request is a draft");
         }
@@ -156,7 +158,7 @@ class RequestDocumentPolicy implements ph.gov.pcso.fas.documents.SupportingDocum
         this.currentUser = currentUser;
     }
 
-    private record Row(String status, long requestedBy) {
+    private record Row(String status, long requestedBy, long orgUnitId, String fundCode) {
     }
 
     private Row row(String ref) {
@@ -166,8 +168,8 @@ class RequestDocumentPolicy implements ph.gov.pcso.fas.documents.SupportingDocum
         } catch (IllegalArgumentException e) {
             throw new Errors.NotFound("Request for Payment");
         }
-        return jdbc.sql("SELECT status, requested_by FROM ap.payment_request WHERE public_id = :id").param("id", id)
-                .query((rs, n) -> new Row(rs.getString(1), rs.getLong(2))).optional().orElseThrow(() -> new Errors.NotFound("Request for Payment"));
+        return jdbc.sql("SELECT status, requested_by, org_unit_id, fund_code FROM ap.payment_request WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> new Row(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getString(4))).optional().orElseThrow(() -> new Errors.NotFound("Request for Payment"));
     }
 
     // --- SupportingDocumentPolicy ---
@@ -186,8 +188,8 @@ class RequestDocumentPolicy implements ph.gov.pcso.fas.documents.SupportingDocum
     @Override
     public boolean canRead(String ownerRef) {
         var r = row(ownerRef);
-        return currentUser.requireId() == r.requestedBy() || access.can(PaymentRequestService.READ, AccessGuard.Scope.ANY)
-                || access.can(VoucherService.READ, AccessGuard.Scope.ANY);
+        return currentUser.requireId() == r.requestedBy() || access.scopeOf(PaymentRequestService.READ).allows(r.orgUnitId(), r.fundCode())
+                || access.scopeOf(VoucherService.READ).allows(r.orgUnitId(), r.fundCode()); // readers of its office (Inc 165)
     }
 
     /** Only the requester, while the request is a draft. */
@@ -195,7 +197,7 @@ class RequestDocumentPolicy implements ph.gov.pcso.fas.documents.SupportingDocum
     public boolean canAttach(String ownerRef) {
         var r = row(ownerRef);
         return "DRAFT".equals(r.status()) && currentUser.requireId() == r.requestedBy()
-                && access.can(PaymentRequestService.CREATE, AccessGuard.Scope.ANY);
+                && access.scopeOf(PaymentRequestService.CREATE).allows(r.orgUnitId(), r.fundCode());
     }
 
 }

@@ -71,8 +71,9 @@ class GatePassService {
 
     @Transactional
     public GatePassView release(ReleaseInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = assets.findByPublicId(in.assetId() == null ? new UUID(0, 0) : in.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         if (a.getStatus() != Asset.Status.IN_STORAGE && a.getStatus() != Asset.Status.ISSUED) {
             throw new Errors.Conflict("ASSET_STATUS", a.getPropertyNo() + " is " + a.getStatus().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
                     + "; only property in storage or issued can go out on a gate pass");
@@ -106,8 +107,10 @@ class GatePassService {
 
     @Transactional
     public GatePassView returned(UUID id, ReturnInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var p = passes.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Gate pass"));
+        var item = assets.findById(p.getAssetId()).orElseThrow();
+        access.requireRecord(Fa.MANAGE, item.getOrgUnitId(), item.getFundCode(), "Gate pass");
         var on = in == null || in.returnedOn() == null ? clock.today() : in.returnedOn();
         if (on.isBefore(p.getReleasedOn()) || on.isAfter(clock.today())) {
             throw new Errors.RuleViolation("INVALID_DATE", "The return date must be between the release date and today");
@@ -123,10 +126,14 @@ class GatePassService {
     /** Passes released in the period, in release order; {@code status} RELEASED or RETURNED to limit them. */
     @Transactional(readOnly = true)
     public List<GatePassView> list(LocalDate from, LocalDate to, String status) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var end = to == null ? clock.today() : to;
         var start = from == null ? end.withDayOfYear(1) : from;
         return passes.released(start, end).stream().filter(p -> status == null || status.isBlank() || p.getStatus().name().equalsIgnoreCase(status.trim()))
+                .filter(p -> {
+                    var a = assets.findById(p.getAssetId()).orElseThrow();
+                    return visible.allows(a.getOrgUnitId(), a.getFundCode());
+                })
                 .map(this::view).toList();
     }
 

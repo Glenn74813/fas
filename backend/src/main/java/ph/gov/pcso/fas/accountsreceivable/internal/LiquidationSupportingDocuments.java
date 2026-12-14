@@ -33,7 +33,22 @@ class LiquidationSupportingDocuments implements SupportingDocumentPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can("ar:agent:read", AccessGuard.Scope.ANY);
+        try {
+            return inScope(UUID.fromString(ownerRef), "ar:agent:read");
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** Whether the user holds {@code permission} for the cash advance's office and fund (Inc 165). */
+    private boolean inScope(UUID id, String permission) {
+        var scope = access.scopeOf(permission);
+        if (scope.isEmpty() || scope.everything()) {
+            return scope.everything();
+        }
+        return jdbc.sql("""
+                SELECT c.org_unit_id, c.fund_code FROM ar.liquidation l JOIN ar.cash_advance c ON c.id = l.cash_advance_id WHERE l.public_id = :id""")
+                .param("id", id).query((rs, n) -> scope.allows(rs.getLong(1), rs.getString(2))).optional().orElse(false);
     }
 
     @Override
@@ -47,6 +62,6 @@ class LiquidationSupportingDocuments implements SupportingDocumentPolicy {
         if (jdbc.sql("SELECT COUNT(*) FROM ar.liquidation WHERE public_id = :id").param("id", id).query(Integer.class).single() == 0) {
             throw new Errors.NotFound("Liquidation");
         }
-        return access.can("ar:employee:manage", AccessGuard.Scope.ANY);
+        return inScope(id, "ar:employee:manage");
     }
 }

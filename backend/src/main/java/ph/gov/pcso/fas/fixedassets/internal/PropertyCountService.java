@@ -88,7 +88,7 @@ class PropertyCountService {
 
     @Transactional
     public CountView open(OpenInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         AssetClass.Kind kind;
         try {
             kind = AssetClass.Kind.valueOf(in.kind() == null ? "" : in.kind().trim().toUpperCase(Locale.ROOT));
@@ -101,6 +101,7 @@ class PropertyCountService {
             throw new Errors.RuleViolation("REQUIRED", "Choose the office and the fund counted");
         }
         var fund = in.fundCode().trim().toUpperCase(Locale.ROOT);
+        access.require(Fa.MANAGE, AccessGuard.Scope.of(office.id(), fund));
         if (counts.anyOpen(office.id(), fund, kind)) {
             throw new Errors.Conflict("COUNT_OPEN", "A count of this office's " + kind + " (" + fund + ") is already in progress");
         }
@@ -122,8 +123,9 @@ class PropertyCountService {
     /** Records one item seen: by its tag (current or superseded) or its property number. */
     @Transactional
     public CountView scan(UUID countId, ScanInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var count = counts.findByPublicId(countId).orElseThrow(() -> new Errors.NotFound("Physical count"));
+        access.requireRecord(Fa.MANAGE, count.getOrgUnitId(), count.getFundCode(), "Physical count");
         count.requireOpen();
         var code = TagService.clean(in.code());
         if (code.isEmpty()) {
@@ -158,8 +160,9 @@ class PropertyCountService {
 
     @Transactional
     public CountView submit(UUID countId) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var count = counts.findByPublicId(countId).orElseThrow(() -> new Errors.NotFound("Physical count"));
+        access.requireRecord(Fa.MANAGE, count.getOrgUnitId(), count.getFundCode(), "Physical count");
         if (count.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("Only the property officer who opened the count submits it");
         }
@@ -174,8 +177,9 @@ class PropertyCountService {
 
     @Transactional
     public CountView cancel(UUID countId, String reason) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var count = counts.findByPublicId(countId).orElseThrow(() -> new Errors.NotFound("Physical count"));
+        access.requireRecord(Fa.MANAGE, count.getOrgUnitId(), count.getFundCode(), "Physical count");
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the count is cancelled");
         }
@@ -207,15 +211,17 @@ class PropertyCountService {
 
     @Transactional(readOnly = true)
     public List<CountView> list(String status) {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var s = status == null || status.isBlank() ? null : PropertyCount.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return counts.search(s).stream().map(this::view).toList();
+        return counts.search(s).stream().filter(c -> visible.allows(c.getOrgUnitId(), c.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public CountView get(UUID id) {
-        access.require(Fa.READ);
-        return view(counts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Physical count")));
+        access.requireAny(Fa.READ);
+        var count = counts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Physical count"));
+        access.requireRecord(Fa.READ, count.getOrgUnitId(), count.getFundCode(), "Physical count");
+        return view(count);
     }
 
     CountView view(PropertyCount c) {

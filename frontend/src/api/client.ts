@@ -134,10 +134,15 @@ export function fileName(disposition: string | null): string | null {
   return m ? decodeURIComponent(m[1]!) : null
 }
 
+/** What a 404 says: the server never tells a missing record from one outside the user's offices. */
+export const NOT_FOUND_MESSAGE = 'Not found, or outside your offices.'
+
 /** Human-readable message for an error, including the correlation ID users quote to the helpdesk. */
 export function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     const ref = error.correlationId ? ` (ref ${error.correlationId})` : ''
+    // The server answers 404 both for a record that does not exist and for one in another office (Inc 167).
+    if (error.status === 404) return `${NOT_FOUND_MESSAGE} ${error.message}${ref}`
     return `${error.message}${ref}`
   }
   return error instanceof Error ? error.message : String(error)

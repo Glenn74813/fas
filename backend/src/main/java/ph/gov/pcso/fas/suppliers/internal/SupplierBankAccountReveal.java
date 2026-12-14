@@ -42,7 +42,7 @@ class SupplierBankAccountReveal {
 
     @Transactional
     public Revealed reveal(String code, UUID bankAccountId) {
-        access.require(SupplierService.READ);
+        access.requireAny(SupplierService.READ);
         if (!access.can(UNMASK, AccessGuard.Scope.ANY)) {
             security.signal(SecurityEvents.Kind.UNMASK_DENIED, "Supplier " + code + " bank account " + bankAccountId);
             throw new Errors.Forbidden(UNMASK);

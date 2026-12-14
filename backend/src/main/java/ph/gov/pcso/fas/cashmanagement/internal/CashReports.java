@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 
 /**
  * Cash disbursement reports (TOR 10.1.14(5), (13)): the Cash Disbursement Record of petty cash and of vouchers paid in
@@ -69,7 +70,9 @@ class CashReports {
      */
     @Transactional(readOnly = true)
     public CashDisbursementRecord disbursementRecord(LocalDate from, LocalDate to, String fundCode, ReportingDimensions.By dimension) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var pcf = OfficeFilter.of(visible, "f.org_unit_id", "f.fund_code", "cdp");
+        var cpv = OfficeFilter.of(visible, "dv.org_unit_id", "p.fund_code", "cdv");
         range(from, to);
         var by = dimensions.filter(dimension, to);
         var fund = upper(fundCode);
@@ -79,15 +82,16 @@ class CashReports {
                            v.purpose, v.account_code AS account, v.amount, v.status, f.org_unit_id AS unit, CAST(NULL AS UNIQUEIDENTIFIER) AS dv
                     FROM cash.petty_cash_voucher v JOIN cash.petty_cash_fund f ON f.id = v.fund_id
                     WHERE v.pcv_date BETWEEN :from AND :to AND (:fund IS NULL OR f.fund_code = :fund)
-                      AND (:allUnits = 1 OR f.org_unit_id IN (:units))
+                      AND (:allUnits = 1 OR f.org_unit_id IN (:units)) AND\s""" + pcf.sql() + """
                     UNION ALL
                     SELECT p.public_id, p.payment_date, p.dv_no, 'VOUCHER', p.cash_account, p.fund_code, p.payee, p.particulars, p.cash_account, p.amount,
                            'PAID', dv.org_unit_id, dv.public_id
                     FROM cash.cash_payment p JOIN ap.disbursement_voucher dv ON dv.id = p.dv_id
                     WHERE p.payment_date BETWEEN :from AND :to AND (:fund IS NULL OR p.fund_code = :fund)
-                      AND (:allUnits = 1 OR dv.org_unit_id IN (:units))) x
+                      AND (:allUnits = 1 OR dv.org_unit_id IN (:units)) AND\s""" + cpv.sql() + """
+                    ) x
                 ORDER BY x.source, x.book, x.d, x.ref
-                """).param("from", from).param("to", to).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                """).params(pcf.params()).params(cpv.params()).param("from", from).param("to", to).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
                 .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)), rs.getObject(2, LocalDate.class), rs.getString(3), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9), rs.getBigDecimal(10), rs.getString(11),
@@ -118,7 +122,9 @@ class CashReports {
 
     @Transactional(readOnly = true)
     public CashDisbursed cashDisbursed(LocalDate from, LocalDate to, String fundCode, ReportingDimensions.By dimension) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var pcf = OfficeFilter.of(visible, "f.org_unit_id", "f.fund_code", "cdp");
+        var cpv = OfficeFilter.of(visible, "dv.org_unit_id", "p.fund_code", "cdv");
         range(from, to);
         var by = dimensions.filter(dimension, to);
         var fund = upper(fundCode);
@@ -126,16 +132,16 @@ class CashReports {
                 SELECT 'PETTY_CASH', f.code, f.fund_code, v.account_code, COUNT(*), SUM(v.amount)
                 FROM cash.petty_cash_voucher v JOIN cash.petty_cash_fund f ON f.id = v.fund_id
                 WHERE v.pcv_date BETWEEN :from AND :to AND v.status <> 'CANCELLED' AND (:fund IS NULL OR f.fund_code = :fund)
-                  AND (:allUnits = 1 OR f.org_unit_id IN (:units))
+                  AND (:allUnits = 1 OR f.org_unit_id IN (:units)) AND\s""" + pcf.sql() + """
                 GROUP BY f.code, f.fund_code, v.account_code
                 UNION ALL
                 SELECT 'VOUCHER', p.cash_account, p.fund_code, p.cash_account, COUNT(*), SUM(p.amount)
                 FROM cash.cash_payment p JOIN ap.disbursement_voucher dv ON dv.id = p.dv_id
                 WHERE p.payment_date BETWEEN :from AND :to AND (:fund IS NULL OR p.fund_code = :fund)
-                  AND (:allUnits = 1 OR dv.org_unit_id IN (:units))
+                  AND (:allUnits = 1 OR dv.org_unit_id IN (:units)) AND\s""" + cpv.sql() + """
                 GROUP BY p.cash_account, p.fund_code
                 ORDER BY 1, 2, 4
-                """).param("from", from).param("to", to).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                """).params(pcf.params()).params(cpv.params()).param("from", from).param("to", to).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
                 .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> new DisbursedRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getBigDecimal(6)))
                 .list();

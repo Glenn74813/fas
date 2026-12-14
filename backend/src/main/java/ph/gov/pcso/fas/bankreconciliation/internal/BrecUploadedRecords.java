@@ -19,7 +19,7 @@ class BrecUploadedRecords implements UploadedRecords {
 
     @Override
     public Set<String> typeCodes() {
-        return Set.of("BANK_STATEMENT", "GATEWAY_SETTLEMENT");
+        return Set.of("BANK_STATEMENT", "GATEWAY_SETTLEMENT", "INVESTMENT_STATEMENT");
     }
 
     @Override
@@ -33,6 +33,10 @@ class BrecUploadedRecords implements UploadedRecords {
                     SELECT TOP (:n) provider_ref, CONCAT(gateway, ' ', CONVERT(NVARCHAR(10), settlement_date, 23), ' (', match_status, ')'), gross
                     FROM brec.gateway_settlement WHERE import_job = :j ORDER BY id""").param("n", limit).param("j", jobId)
                     .query((rs, i) -> link(rs, "Settlement", "/bank-reconciliation")).list();
+            case "INVESTMENT_STATEMENT" -> jdbc.sql("""
+                    SELECT TOP (:n) bank_ref, CONCAT(holding_reference, ' ', CONVERT(NVARCHAR(10), statement_date, 23), ' (', compare_status, ')'), principal
+                    FROM brec.investment_statement_line WHERE import_job = :j ORDER BY id""").param("n", limit).param("j", jobId)
+                    .query((rs, i) -> link(rs, "Investment statement line", "/bank-reconciliation")).list();
             default -> List.of();
         };
     }

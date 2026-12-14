@@ -107,7 +107,7 @@ class WriteOffRequestService {
 
     @Transactional(readOnly = true)
     public PolicyView policy() {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         var today = clock.today();
         var current = config.effective(ArSettings.WRITE_OFF_POLICY, today);
         var history = config.approvedHistory(ArSettings.WRITE_OFF_POLICY, "").stream()
@@ -121,7 +121,7 @@ class WriteOffRequestService {
     /** Checks a policy as written in the form, with the same rules as the approval (the chart included). */
     @Transactional(readOnly = true)
     public List<String> validate(String value) {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         return validator.validate(ArSettings.WRITE_OFF_POLICY, value);
     }
 
@@ -142,7 +142,7 @@ class WriteOffRequestService {
     /** Whether a sample receivable qualifies under the policy as written in the form (or the approved one when none is given). */
     @Transactional(readOnly = true)
     public EvaluationView preview(String value, Sample s) {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         WriteOffPolicy.Policy policy;
         if (value == null || value.isBlank()) {
             policy = settings.writeOffPolicy(clock.today()).map(ArSettings.VersionedPolicy::policy)
@@ -187,19 +187,21 @@ class WriteOffRequestService {
 
     @Transactional(readOnly = true)
     public List<RequestView> list() {
-        access.require(AgentService.READ);
-        return requests.findAllByOrderByRequestedAtDesc().stream().map(r -> view(r, false)).toList();
+        var visible = access.requireAny(AgentService.READ);
+        return requests.findAllByOrderByRequestedAtDesc().stream().filter(r -> inScope(visible, r)).map(r -> view(r, false)).toList();
     }
 
     @Transactional(readOnly = true)
     public RequestView get(UUID id) {
-        access.require(AgentService.READ);
-        return view(requests.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request")), true);
+        access.requireAny(AgentService.READ);
+        var r = requests.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+        requireRequest(AgentService.READ, r);
+        return view(r, true);
     }
 
     @Transactional
     public RequestView create(RequestInput in) {
-        access.require(WriteOffService.REQUEST);
+        access.requireAny(WriteOffService.REQUEST);
         var type = in.debtorType() == null ? "" : in.debtorType().trim().toUpperCase(java.util.Locale.ROOT);
         if (!WriteOffPolicy.TYPES.contains(type)) {
             throw new Errors.RuleViolation("DEBTOR_TYPE", "Choose the kind of debtor: agent, officer or employee, billing customer or other");
@@ -215,6 +217,7 @@ class WriteOffRequestService {
                     throw new Errors.RuleViolation("AGENT_REQUIRED", "Choose the agent");
                 }
                 var agent = agents.findByPublicId(in.agentId()).orElseThrow(() -> new Errors.NotFound("Agent"));
+                ArScopes.requireUnit(access, WriteOffService.REQUEST, agent.getBranchUnitId(), "Agent");
                 r = new WriteOffRequest(no, type, agent.getId(), agent.getAgencyCode(), agent.getAgencyName(), agent.getBranchUnitId(), ground, reason,
                         currentUser.requireId(), now);
                 r = requests.save(r);
@@ -225,6 +228,7 @@ class WriteOffRequestService {
                 var e = jdbc.sql("SELECT name, org_unit_id FROM ar.employee WHERE employee_no = :n").param("n", ref)
                         .query((rs, n) -> new Object[] {rs.getString(1), rs.getLong(2)}).optional()
                         .orElseThrow(() -> new Errors.NotFound("Employee " + ref));
+                ArScopes.requireUnit(access, WriteOffService.REQUEST, (Long) e[1], "Employee " + ref);
                 r = requests.save(new WriteOffRequest(no, type, null, ref, (String) e[0], (Long) e[1], ground, reason, currentUser.requireId(), now));
                 r.replaceLines(enteredLines(in.lines()));
             }
@@ -235,6 +239,7 @@ class WriteOffRequestService {
                     throw new Errors.RuleViolation("OFFICE_REQUIRED", "Choose the office whose books carry the receivable");
                 }
                 var unit = org.unitOn(in.orgUnitId(), clock.today()).orElseThrow(() -> new Errors.NotFound("Office"));
+                ArScopes.requireAtUnit(access, WriteOffService.REQUEST, unit.id());
                 r = requests.save(new WriteOffRequest(no, type, null, ref, name, unit.id(), ground, reason, currentUser.requireId(), now));
                 r.replaceLines(enteredLines(in.lines()));
             }
@@ -243,6 +248,7 @@ class WriteOffRequestService {
             throw new Errors.RuleViolation("NOTHING_TO_WRITE_OFF", "AGENT".equals(type) ? "Agency " + r.getPartyRef() + " has no open receivable to write off"
                     : "Add the receivables to write off");
         }
+        requireFunds(r);
         audit.record(AuditEntry.of(AgentService.MODULE, "writeoff-requests", "WRITE_OFF_REQUEST_DRAFTED").object("WriteOffRequest", r.getPublicId())
                 .reason(reason).transactionRef(r.getRequestNo()).after(Map.of("debtor", r.getPartyRef(), "amount", r.getAmount().toPlainString(), "ground", ground))
                 .build());
@@ -252,21 +258,24 @@ class WriteOffRequestService {
     /** Changes a draft: its ground and reason, and its lines (an agent's are read again from the open receivables). */
     @Transactional
     public RequestView update(UUID id, RequestInput in) {
-        access.require(WriteOffService.REQUEST);
+        access.requireAny(WriteOffService.REQUEST);
         var r = requests.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+        requireRequest(WriteOffService.REQUEST, r);
         r.edit(ground(in.ground()), reason(in.reason()));
         r.replaceLines("AGENT".equals(r.getDebtorType()) ? agentLines(r.getAgentId(), r.getId()) : enteredLines(in.lines()));
         if (r.getLines().isEmpty()) {
             throw new Errors.RuleViolation("NOTHING_TO_WRITE_OFF", "There is nothing left to write off");
         }
+        requireFunds(r);
         return view(r, true);
     }
 
     /** The policy check of a request now: everything that stops it, the documents still missing, and its band. */
     @Transactional(readOnly = true)
     public EvaluationView check(UUID id) {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         var r = requests.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+        requireRequest(AgentService.READ, r);
         return evaluate(r);
     }
 
@@ -275,9 +284,10 @@ class WriteOffRequestService {
      * routed with the levels of its band (the route must have at least the levels the band names).
      */
     public RequestView submit(UUID id) {
-        access.require(WriteOffService.REQUEST);
+        access.requireAny(WriteOffService.REQUEST);
         var refusal = tx.execute(s -> {
             var r = requests.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+            requireRequest(WriteOffService.REQUEST, r);
             r.requireDraft();
             var policy = settings.writeOffPolicy(clock.today()).orElseThrow(() -> new Errors.RuleViolation("NO_WRITE_OFF_POLICY",
                     "No write-off policy is approved yet (ar.writeoff-policy); propose one on Accounts receivable › Write-off policy"));
@@ -293,8 +303,8 @@ class WriteOffRequestService {
             var band = e.band();
             var unitId = r.getOrgUnitId();
             var instanceId = workflow.start(new WorkflowApi.StartRequest(WORKFLOW, r.getPublicId().toString(), "Write off " + money(r.getAmount()) + " of "
-                    + r.getPartyName() + " (" + r.getRequestNo() + ", " + WriteOffPolicy.groundName(r.getGround()) + ")", r.getAmount(), "PHP", null, unitId,
-                    Set.of()));
+                    + r.getPartyName() + " (" + r.getRequestNo() + ", " + WriteOffPolicy.groundName(r.getGround()) + ")", r.getAmount(), "PHP", singleFund(r),
+                    unitId, Set.of()));
             var planned = workflow.instanceInfo(instanceId).map(i -> i.plannedSteps().size()).orElse(0);
             if (planned < band.steps().size()) {
                 throw new Errors.Conflict("WRITE_OFF_ROUTE_SHORT", "The approval route for write-offs has " + planned + " level" + (planned == 1 ? "" : "s")
@@ -317,9 +327,10 @@ class WriteOffRequestService {
     /** Withdraws a draft, or a request waiting for approval (its approval ends). */
     @Transactional
     public RequestView withdraw(UUID id, String reason) {
-        access.require(WriteOffService.REQUEST);
+        access.requireAny(WriteOffService.REQUEST);
         var why = reason(reason);
         var r = requests.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+        requireRequest(WriteOffService.REQUEST, r);
         switch (r.getStatus()) {
             case "DRAFT" -> r.decided("WITHDRAWN", currentUser.requireId(), clock.now(), why);
             case "PENDING" -> workflow.withdraw(WORKFLOW, r.getPublicId().toString(), why);
@@ -352,12 +363,13 @@ class WriteOffRequestService {
     /** The COA decision on a request approved inside PCSO whose band's authority is COA: approved posts it, denied ends it. */
     @Transactional
     public RequestView externalDecision(UUID id, boolean approved, String reference, LocalDate decidedOn, String note) {
-        access.require(CERTIFY);
+        access.requireAny(CERTIFY);
         var ref = required(reference, "Give the reference of the COA decision (letter or indorsement number)");
         if (decidedOn == null || decidedOn.isAfter(clock.today())) {
             throw new Errors.RuleViolation("DECISION_DATE", "Give the date of the COA decision (not in the future)");
         }
         var r = requests.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+        requireRequest(CERTIFY, r);
         if (!"AWAITING_COA".equals(r.getStatus())) {
             throw new Errors.Conflict("NOT_AWAITING_COA", "Request " + r.getRequestNo() + " is not waiting for the COA decision");
         }
@@ -425,8 +437,9 @@ class WriteOffRequestService {
 
     @Transactional
     public RecoveryView requestRecovery(UUID requestId, BigDecimal amount, LocalDate recoveredOn, String receiptRef, String note) {
-        access.require(WriteOffService.REQUEST);
+        access.requireAny(WriteOffService.REQUEST);
         var r = requests.lockByPublicId(requestId).orElseThrow(() -> new Errors.NotFound("Write-off request"));
+        requireRequest(WriteOffService.REQUEST, r);
         if (!"POSTED".equals(r.getStatus())) {
             throw new Errors.Conflict("NOT_WRITTEN_OFF", "Only a posted write-off can be recovered");
         }
@@ -444,7 +457,7 @@ class WriteOffRequestService {
         var c = recoveries.save(new WriteOffRecovery(r.getId(), amount, recoveredOn, ref.length() > 60 ? ref.substring(0, 60) : ref,
                 note == null || note.isBlank() ? null : note.trim(), currentUser.requireId(), clock.now()));
         workflow.start(new WorkflowApi.StartRequest(RECOVERY_WORKFLOW, c.getPublicId().toString(), "Recovery of " + money(amount) + " written off on "
-                + r.getRequestNo() + " (" + r.getPartyName() + ")", amount, "PHP", null, r.getOrgUnitId(), Set.of()));
+                + r.getRequestNo() + " (" + r.getPartyName() + ")", amount, "PHP", singleFund(r), r.getOrgUnitId(), Set.of()));
         audit.record(AuditEntry.of(AgentService.MODULE, "writeoff-requests", "WRITE_OFF_RECOVERY_REQUESTED").object("WriteOffRecovery", c.getPublicId())
                 .transactionRef(r.getRequestNo()).after(Map.of("amount", amount.toPlainString(), "receipt", ref)).build());
         return recoveryView(c);
@@ -517,24 +530,49 @@ class WriteOffRequestService {
 
     @Transactional(readOnly = true)
     public Report report(LocalDate from, LocalDate to) {
-        access.require(AgentService.READ);
+        var visible = access.requireAny(AgentService.READ);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfYear(1) : from;
         if (f.isAfter(t)) {
             throw new Errors.RuleViolation("PERIOD_INVALID", "The period starts after it ends");
         }
-        var rows = requests.postedBetween(f, t).stream().map(r -> new ReportRow(r.getPublicId(), r.getRequestNo(), r.getDebtorType(), r.getPartyRef(),
+        var rows = requests.postedBetween(f, t).stream().filter(r -> inScope(visible, r)).map(r -> new ReportRow(r.getPublicId(), r.getRequestNo(), r.getDebtorType(), r.getPartyRef(),
                 r.getPartyName(), WriteOffPolicy.groundName(r.getGround()), r.getPostedOn(), r.getBandAuthority(), r.getExternalRef(), r.getAmount(),
                 r.getRecoveredAmount(), r.getAmount().subtract(r.getRecoveredAmount()))).toList();
-        var recs = recoveries.postedBetween(f, t).stream().map(c -> {
-            var r = requests.findById(c.getRequestId()).orElseThrow();
-            return new RecoveryRow(c.getPublicId(), r.getRequestNo(), r.getPartyName(), c.getRecoveredOn(), c.getReceiptRef(), c.getAmount(), c.getJournalId());
-        }).toList();
+        var recs = recoveries.postedBetween(f, t).stream().map(c -> java.util.Map.entry(c, requests.findById(c.getRequestId()).orElseThrow()))
+                .filter(x -> inScope(visible, x.getValue())).map(x -> {
+                    var c = x.getKey();
+                    var r = x.getValue();
+                    return new RecoveryRow(c.getPublicId(), r.getRequestNo(), r.getPartyName(), c.getRecoveredOn(), c.getReceiptRef(), c.getAmount(), c.getJournalId());
+                }).toList();
         return new Report(f, t, rows, recs, rows.stream().map(ReportRow::amount).reduce(BigDecimal.ZERO, BigDecimal::add),
                 recs.stream().map(RecoveryRow::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     // --- helpers ---
+
+    /** A request is placed by its office (org_unit_id) and its lines' funds (Inc 165). */
+    static boolean inScope(ph.gov.pcso.fas.shared.security.DataScope scope, WriteOffRequest r) {
+        return ArScopes.allowsAll(scope, r.getOrgUnitId(), r.getLines().stream().map(WriteOffRequestLine::getFundCode).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    private void requireRequest(String permission, WriteOffRequest r) {
+        if (!inScope(access.requireAny(permission), r)) {
+            throw access.outOfScope(permission, "Write-off request");
+        }
+    }
+
+    /** Every fund on the request must be the user's at its office (403 otherwise). */
+    private void requireFunds(WriteOffRequest r) {
+        r.getLines().stream().map(WriteOffRequestLine::getFundCode).distinct()
+                .forEach(f -> access.require(WriteOffService.REQUEST, AccessGuard.Scope.of(r.getOrgUnitId(), f)));
+    }
+
+    /** The fund of a request whose lines are all of one fund, for its approval; null for several (Inc 165). */
+    private static String singleFund(WriteOffRequest r) {
+        var funds = r.getLines().stream().map(WriteOffRequestLine::getFundCode).distinct().toList();
+        return funds.size() == 1 ? funds.get(0) : null;
+    }
 
     WriteOffRequest entity(UUID id) {
         return requests.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Write-off request"));

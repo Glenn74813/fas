@@ -69,10 +69,18 @@ class PettyCashProcessing {
     /** {@code fundCode}: a petty cash fund's code, or null for all. Replenishments whose voucher is dated in the period. */
     @Transactional(readOnly = true)
     public Schedule schedule(LocalDate from, LocalDate to, String fundCode) {
-        if (!access.can(PettyCashService.MANAGE, AccessGuard.Scope.ANY) && !access.can(CollectionService.REPORT, AccessGuard.Scope.ANY)
-                && !access.can("ap:dv:read", AccessGuard.Scope.ANY)) {
+        var scopes = List.of(access.scopeOf(PettyCashService.MANAGE), access.scopeOf(CollectionService.REPORT), access.scopeOf("ap:dv:read"));
+        if (scopes.stream().allMatch(ph.gov.pcso.fas.shared.security.DataScope::isEmpty)) {
             throw new Errors.Forbidden("You may not see the petty cash schedules");
         }
+        // the funds of the offices any of the three permissions reaches (Inc 164)
+        var filters = new ArrayList<ph.gov.pcso.fas.shared.security.OfficeFilter>();
+        for (int i = 0; i < scopes.size(); i++) {
+            filters.add(ph.gov.pcso.fas.shared.security.OfficeFilter.of(scopes.get(i), "pf.org_unit_id", "pf.fund_code", "pcs" + i));
+        }
+        var office = "(" + String.join(" OR ", filters.stream().map(ph.gov.pcso.fas.shared.security.OfficeFilter::sql).toList()) + ")";
+        var params = new java.util.HashMap<String, Object>();
+        filters.forEach(x -> params.putAll(x.params()));
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         if (f.isAfter(t)) {
@@ -84,9 +92,9 @@ class PettyCashProcessing {
                        dv.public_id, dv.dv_no, dv.dv_date, dv.status, CAST(DATEADD(HOUR, 8, dv.paid_at) AS DATE)
                 FROM cash.petty_cash_voucher v JOIN cash.petty_cash_fund pf ON pf.id = v.fund_id
                 LEFT JOIN ap.disbursement_voucher dv ON dv.public_id = v.replenishment_dv
-                WHERE v.status <> 'CANCELLED' AND (:fund IS NULL OR pf.code = :fund)
+                WHERE v.status <> 'CANCELLED' AND (:fund IS NULL OR pf.code = :fund) AND\s""" + office + """
                   AND ((v.replenishment_dv IS NOT NULL AND dv.dv_date BETWEEN :f AND :t) OR (v.status = 'ISSUED' AND v.pcv_date <= :t))
-                ORDER BY pf.code, dv.dv_date, dv.dv_no, v.pcv_date, v.pcv_no""").param("fund", fund).param("f", f).param("t", t)
+                ORDER BY pf.code, dv.dv_date, dv.dv_no, v.pcv_date, v.pcv_no""").params(params).param("fund", fund).param("f", f).param("t", t)
                 .query((rs, n) -> new Raw(rs.getString(1), rs.getString(2), UUID.fromString(rs.getString(3)), rs.getString(4), rs.getObject(5, LocalDate.class),
                         rs.getString(6), rs.getString(7), rs.getString(8), money(rs.getBigDecimal(9)), rs.getString(10),
                         rs.getString(11) == null ? null : UUID.fromString(rs.getString(11)), rs.getString(12), rs.getObject(13, LocalDate.class),
@@ -163,28 +171,33 @@ class PettyCashVoucherDocuments implements SupportingDocumentPolicy {
         return "Petty cash voucher";
     }
 
-    private String status(String ref) {
+    /** The voucher's status and its fund's office and fund, which the access checks go by (Inc 164). */
+    private record Owner(String status, AccessGuard.Scope scope) {
+    }
+
+    private Owner owner(String ref) {
         UUID id;
         try {
             id = UUID.fromString(ref);
         } catch (IllegalArgumentException e) {
             throw new Errors.NotFound("Petty cash voucher");
         }
-        return jdbc.sql("SELECT status FROM cash.petty_cash_voucher WHERE public_id = :id").param("id", id).query(String.class).optional()
+        return jdbc.sql("SELECT v.status, f.org_unit_id, f.fund_code FROM cash.petty_cash_voucher v JOIN cash.petty_cash_fund f ON f.id = v.fund_id WHERE v.public_id = :id")
+                .param("id", id).query((rs, n) -> new Owner(rs.getString(1), AccessGuard.Scope.of(rs.getLong(2), rs.getString(3)))).optional()
                 .orElseThrow(() -> new Errors.NotFound("Petty cash voucher"));
     }
 
     @Override
     public boolean canRead(String ownerRef) {
-        status(ownerRef);
-        return access.can(PettyCashService.ISSUE, AccessGuard.Scope.ANY) || access.can(PettyCashService.MANAGE, AccessGuard.Scope.ANY)
-                || access.can(CollectionService.REPORT, AccessGuard.Scope.ANY) || access.can("ap:dv:read", AccessGuard.Scope.ANY);
+        var o = owner(ownerRef);
+        return access.can(PettyCashService.ISSUE, o.scope()) || access.can(PettyCashService.MANAGE, o.scope())
+                || access.can(CollectionService.REPORT, o.scope()) || access.can("ap:dv:read", o.scope());
     }
 
     @Override
     public boolean canAttach(String ownerRef) {
-        var s = status(ownerRef);
-        return (s.equals("ISSUED") || s.equals("REPLENISHMENT_PENDING")) && access.can(PettyCashService.ISSUE, AccessGuard.Scope.ANY);
+        var o = owner(ownerRef);
+        return (o.status().equals("ISSUED") || o.status().equals("REPLENISHMENT_PENDING")) && access.can(PettyCashService.ISSUE, o.scope());
     }
 }
 

@@ -1,12 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, type ReactNode } from 'react'
 import { api } from '../api/client'
-import type { Me } from '../api/types'
+import type { Me, MyOffice } from '../api/types'
 
 interface Session {
   me: Me
   /** Presentation only: hides UI the user cannot use. The server re-checks every request (MP §3.2). */
   can: (permission: string) => boolean
+  /** True when a grant covers every office; office pickers then offer every office (Inc 167). */
+  headOffice: boolean
+  /** The offices the user's scoped grants name, by name. */
+  offices: MyOffice[]
+}
+
+/** The session value for a user: permissions, and where they work (Inc 167). */
+export function sessionOf(me: Me): Session {
+  const permissions = new Set(me.permissions)
+  return { me, can: (p) => permissions.has(p), headOffice: me.headOffice ?? true, offices: me.offices ?? [] }
 }
 
 const SessionContext = createContext<Session | null>(null)
@@ -42,9 +52,7 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
   const query = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/v1/me'), staleTime: 60_000 })
   useKeepAlive(!!query.data)
   if (!query.data) return <>{fallback}</>
-  const me = query.data
-  const permissions = new Set(me.permissions)
-  return <SessionContext.Provider value={{ me, can: (p) => permissions.has(p) }}>{children}</SessionContext.Provider>
+  return <SessionContext.Provider value={sessionOf(query.data)}>{children}</SessionContext.Provider>
 }
 
 export function useSession(): Session {
@@ -55,6 +63,5 @@ export function useSession(): Session {
 
 /** For tests and storybook-like previews. */
 export function StaticSession({ me, children }: { me: Me; children: ReactNode }) {
-  const permissions = new Set(me.permissions)
-  return <SessionContext.Provider value={{ me, can: (p) => permissions.has(p) }}>{children}</SessionContext.Provider>
+  return <SessionContext.Provider value={sessionOf(me)}>{children}</SessionContext.Provider>
 }

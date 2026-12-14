@@ -65,13 +65,16 @@ class BillingReports {
 
     @Transactional(readOnly = true)
     public Ledger ledger(UUID customerId) {
-        access.require(Bill.READ);
+        // the customer is shared master data; its bills, payments and e-documents are those of the reader's offices and funds (Inc 165)
+        var visible = access.requireAny(Bill.READ);
         var c = customers.findByPublicId(customerId).orElseThrow(() -> new Errors.NotFound("Customer"));
-        var bs = bills.search(c.getId(), null).stream().map(billing::view).toList();
-        var ps = payments.findByCustomerIdOrderByPaymentDateAsc(c.getId()).stream().map(payment::view).toList();
-        var ds = edocs.search(c.getId()).stream().map(payment::documentView).toList();
-        var balance = bills.search(c.getId(), null).stream().filter(BillingStatement::open).map(BillingStatement::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
-        var advances = payments.findByCustomerIdOrderByPaymentDateAsc(c.getId()).stream().filter(p -> p.getStatus() == Payment.Status.RECORDED)
+        var myBills = bills.search(c.getId(), null).stream().filter(b -> visible.allows(b.getOrgUnitId(), b.getFundCode())).toList();
+        var myPayments = payments.findByCustomerIdOrderByPaymentDateAsc(c.getId()).stream().filter(p -> visible.allows(p.getOrgUnitId(), p.getFundCode())).toList();
+        var bs = myBills.stream().map(billing::view).toList();
+        var ps = myPayments.stream().map(payment::view).toList();
+        var ds = edocs.search(c.getId()).stream().filter(d -> visibleDocument(visible, d)).map(payment::documentView).toList();
+        var balance = myBills.stream().filter(BillingStatement::open).map(BillingStatement::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
+        var advances = myPayments.stream().filter(p -> p.getStatus() == Payment.Status.RECORDED)
                 .map(Payment::getUnapplied).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Ledger(MasterService.view(c), bs, ps, ds, balance, advances);
     }
@@ -82,14 +85,15 @@ class BillingReports {
     /** One box for the cashier: customers by name, number, TIN, phone or address, and bills or e-documents by number. */
     @Transactional(readOnly = true)
     public Lookup lookup(String q) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         if (q == null || q.isBlank()) {
             return new Lookup(List.of(), List.of(), List.of());
         }
         var text = q.trim();
         var cs = customers.search("%" + text.toLowerCase(Locale.ROOT) + "%").stream().limit(50).map(MasterService::view).toList();
-        var bs = bills.findByBillNo(text.toUpperCase(Locale.ROOT)).map(billing::view).map(List::of).orElse(List.of());
-        var ds = edocs.search(null).stream().filter(d -> d.getDocNo().equalsIgnoreCase(text)).map(payment::documentView).toList();
+        var bs = bills.findByBillNo(text.toUpperCase(Locale.ROOT)).filter(b -> visible.allows(b.getOrgUnitId(), b.getFundCode())).map(billing::view)
+                .map(List::of).orElse(List.of());
+        var ds = edocs.search(null).stream().filter(d -> d.getDocNo().equalsIgnoreCase(text) && visibleDocument(visible, d)).map(payment::documentView).toList();
         return new Lookup(cs, bs, ds);
     }
 
@@ -115,7 +119,7 @@ class BillingReports {
     /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
     @Transactional(readOnly = true)
     public Aging aging(LocalDate asOf, List<Integer> limits, java.util.UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         var date = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, date);
         var bounds = limits == null || limits.isEmpty() ? List.of(30, 60, 90) : limits.stream().sorted().toList();
@@ -129,7 +133,7 @@ class BillingReports {
         totals.put("over " + bounds.get(bounds.size() - 1), BigDecimal.ZERO);
         var rows = new ArrayList<AgingRow>();
         for (var b : bills.open()) {
-            if (b.getBillDate().isAfter(date) || !by.includes(b.getOrgUnitId())) {
+            if (b.getBillDate().isAfter(date) || !by.includes(b.getOrgUnitId()) || !visible.allows(b.getOrgUnitId(), b.getFundCode())) {
                 continue;
             }
             var days = Math.max(0, ChronoUnit.DAYS.between(b.getDueDate(), date));
@@ -149,6 +153,10 @@ class BillingReports {
             totals.merge(bucket, b.balance(), BigDecimal::add);
         }
         return new Aging(date, rows, totals);
+    }
+
+    private boolean visibleDocument(ph.gov.pcso.fas.shared.security.DataScope visible, EDocument d) {
+        return visible.everything() || payments.findById(d.getPaymentId()).map(p -> visible.allows(p.getOrgUnitId(), p.getFundCode())).orElse(false);
     }
 
     @Scheduled(cron = "${fas.billing.overdue-cron:0 0 7 * * *}", zone = "Asia/Manila")
@@ -174,10 +182,27 @@ class BillingReports {
         }
         var total = overdue.stream().map(BillingStatement::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
         var list = String.join(", ", overdue.stream().limit(10).map(BillingStatement::getBillNo).toList()) + (overdue.size() > 10 ? ", …" : "");
+        var told = new java.util.HashSet<Long>();
         for (var u : users.holders(Bill.CREATE, AccessGuard.Scope.ANY)) {
+            told.add(u.id());
             notifications.notify(new NotificationApi.Notice(u.id(), "BILLING", overdue.size() + " overdue bill(s), " + total.setScale(2) + " unpaid",
                     "Past due and unpaid: " + list, "/billing?tab=aging"));
         }
+        // branch billing officers hear of their own office's and fund's bills only (Inc 165)
+        var byOffice = new LinkedHashMap<String, List<BillingStatement>>();
+        overdue.forEach(b -> byOffice.computeIfAbsent(b.getOrgUnitId() + "|" + b.getFundCode(), k -> new ArrayList<>()).add(b));
+        byOffice.values().forEach(group -> {
+            var first = group.getFirst();
+            var recipients = users.holders(Bill.CREATE, AccessGuard.Scope.of(first.getOrgUnitId(), first.getFundCode())).stream()
+                    .filter(u -> !told.contains(u.id())).toList();
+            if (recipients.isEmpty()) {
+                return;
+            }
+            var sum = group.stream().map(BillingStatement::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
+            var names = String.join(", ", group.stream().limit(10).map(BillingStatement::getBillNo).toList()) + (group.size() > 10 ? ", …" : "");
+            recipients.forEach(u -> notifications.notify(new NotificationApi.Notice(u.id(), "BILLING", group.size() + " overdue bill(s), " + sum.setScale(2)
+                    + " unpaid", "Past due and unpaid: " + names, "/billing?tab=aging")));
+        });
         overdue.forEach(b -> b.reminded(today));
         return overdue.size();
     }

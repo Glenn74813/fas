@@ -70,7 +70,7 @@ class CheckFundConsolidation {
 
     @Transactional(readOnly = true)
     public Consolidation consolidate(LocalDate from, LocalDate to, String fundCode, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var inScope = BankAccountDirectory.inScope(access.requireAny(CheckService.READ), "c.bank_account_id", "fc"); // Inc 164
         if (from == null || to == null || to.isBefore(from)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
         }
@@ -85,8 +85,8 @@ class CheckFundConsolidation {
         jdbc.sql("""
                 SELECT c.public_id, c.bank_account_id, c.dv_id, c.check_no, c.check_date, c.released_at, c.payee_name, c.amount, c.status, c.cleared_on
                 FROM chk.[check] c
-                WHERE c.check_date BETWEEN :from AND :to OR (c.released_at >= :start AND c.released_at < :end)
-                ORDER BY c.check_date, c.check_no""").param("from", from).param("to", to).param("start", start).param("end", end)
+                WHERE (c.check_date BETWEEN :from AND :to OR (c.released_at >= :start AND c.released_at < :end)) AND\s""" + inScope.sql()
+                + " ORDER BY c.check_date, c.check_no").params(inScope.params()).param("from", from).param("to", to).param("start", start).param("end", end)
                 .query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)), rs.getLong(2), rs.getLong(3), rs.getString(4),
                         rs.getObject(5, LocalDate.class), rs.getObject(6, LocalDateTime.class), rs.getString(7), rs.getBigDecimal(8), rs.getString(9),
                         rs.getObject(10, LocalDate.class)})

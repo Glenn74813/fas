@@ -389,4 +389,24 @@ class InventoryIT extends SqlServerIntegrationTest {
         assertThat(Actors.as(supply, () -> issues.issue(late.id(), Map.of(pen, new BigDecimal("4")))).status()).isEqualTo("ISSUED");
         assertThat(Actors.as(supply, () -> issues.issue(early.id(), null)).status()).isEqualTo("ISSUED");
     }
+
+    /** SEC-XBRANCH-INV-01 (Inc 166, TOR 1.6): a branch supply officer counts and sees its own office's warehouses only; another office's count is not found. */
+    @Test
+    @org.junit.jupiter.api.Tag("TOR-1.6")
+    void aBranchCountsItsOwnWarehousesOnly() {
+        var counts = ctx.getBean(CountService.class);
+        var other = new OrgFixtures(ctx).unit(chief, "IP" + sfx, AccountingFixtures.EPOCH);
+        var otherWarehouse = new InvTestSupport(ctx).warehouse(supply, "WP" + sfx, other);
+        var mine = Actors.as(supply, () -> counts.open(new CountService.OpenInput(warehouse, "OPERATING", today, "Branch scope " + sfx)));
+        var theirs = Actors.as(supply, () -> counts.open(new CountService.OpenInput(otherWarehouse, "OPERATING", today, "Branch scope " + sfx)));
+        var fx = new IdentityFixtures(ctx);
+        var branch = fx.user("Branch Supply Officer");
+        fx.activeGrant(branch, "SUPPLY_OFFICER", ctx.getBean(ph.gov.pcso.fas.identity.OrgScopeResolver.class).idOf(office).orElseThrow(), true);
+        assertThat(Actors.as(branch, () -> counts.list(null))).extracting(CountService.CountView::id).contains(mine.id()).doesNotContain(theirs.id());
+        assertThat(Actors.as(supply, () -> counts.list(null))).extracting(CountService.CountView::id).contains(mine.id(), theirs.id());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Actors.as(branch, () -> counts.get(theirs.id())))
+                .isInstanceOf(ph.gov.pcso.fas.shared.error.Errors.NotFound.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Actors.as(branch, () -> counts.open(new CountService.OpenInput(otherWarehouse, "OPERATING",
+                today, "Not mine " + sfx)))).isInstanceOf(ph.gov.pcso.fas.shared.error.Errors.Forbidden.class);
+    }
 }

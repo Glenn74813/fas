@@ -60,10 +60,13 @@ class JournalService {
     private final JdbcClient jdbc;
     private final ExchangeRateService rates;
     private final DataValidation validation;
+    private final JournalScope scope;
 
     JournalService(JournalRepository journals, PostingService posting, ChartService chart, PeriodService periods,
             OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser, UserDirectory users,
-            BusinessClock clock, AuditTrail audit, JdbcClient jdbc, ExchangeRateService rates, DataValidation validation) {
+            BusinessClock clock, AuditTrail audit, JdbcClient jdbc, ExchangeRateService rates, DataValidation validation,
+            JournalScope scope) {
+        this.scope = scope;
         this.rates = rates;
         this.validation = validation;
         this.journals = journals;
@@ -204,7 +207,7 @@ class JournalService {
 
     @Transactional
     public JournalView create(JournalInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var j = new Journal(Journal.Type.MANUAL, MODULE, null, in.documentDate(), in.postingDate(),
                 Boolean.TRUE.equals(in.adjustment()), "", currentUser.requireId(), clock.now(), null);
         apply(j, in);
@@ -241,8 +244,9 @@ class JournalService {
     /** TOR 4.5: a new draft with the same lines, for recurring entries or re-entry after a reversal. */
     @Transactional
     public JournalView copy(UUID id) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var src = load(id);
+        scope.requireVisible(src, READ);
         var today = clock.today();
         var j = new Journal(Journal.Type.MANUAL, MODULE, null, today, today, false,
                 abbreviate("Copy of " + (src.getJournalNo() == null ? "draft" : src.getJournalNo()) + ": " + src.getDescription()),
@@ -277,7 +281,7 @@ class JournalService {
      */
     @Transactional
     public JournalView copyLines(CopyLinesInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         if (in == null || in.lines() == null || in.lines().isEmpty()) {
             throw new Errors.RuleViolation("LINES_REQUIRED", "Choose at least one line to copy");
         }
@@ -349,7 +353,7 @@ class JournalService {
      */
     @Transactional(readOnly = true)
     public List<DomainException.Violation> check(JournalInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var problems = new ArrayList<DomainException.Violation>();
         if (in == null) {
             return List.of(new DomainException.Violation("", "REQUIRED", "Enter the journal"));
@@ -423,8 +427,9 @@ class JournalService {
 
     @Transactional
     public JournalView requestReversal(UUID id, LocalDate date, String reason) {
-        access.require(REVERSE);
+        access.requireAny(REVERSE);
         var original = journals.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Journal"));
+        scope.requireAllLines(original, REVERSE);
         if (original.getType() == Journal.Type.SYSTEM) {
             throw new Errors.RuleViolation("REVERSE_AT_SOURCE", "This journal was posted by " + original.getSourceModule()
                     + "; reverse it by cancelling its source document there, so the subledger stays in step");
@@ -496,8 +501,9 @@ class JournalService {
 
     @Transactional(readOnly = true)
     public JournalView get(UUID id) {
-        access.require(READ);
+        access.requireAny(READ);
         var j = load(id);
+        scope.requireVisible(j, READ);
         var v = view(j);
         if (j.getStatus() == Journal.Status.DRAFT) {
             return withProblems(v, submissionProblems(j)); // live check while preparing (TOR 4.4)
@@ -507,9 +513,9 @@ class JournalService {
 
     @Transactional(readOnly = true)
     public List<JournalSummary> search(SearchFilter f) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var params = new HashMap<String, Object>();
-        var where = where(f, params);
+        var where = where(f, params) + scope.journals(visible, "j", params);
         return jdbc.sql("SELECT TOP (" + SEARCH_LIMIT + ") " + SUMMARY_COLUMNS + " FROM acct.journal j WHERE 1 = 1" + where + " ORDER BY j.posting_date DESC, j.id DESC").params(params).query(this::summary).list();
     }
 
@@ -521,9 +527,9 @@ class JournalService {
     /** One page of the search, sorted in the database (MP 17-03). */
     @Transactional(readOnly = true)
     public ph.gov.pcso.fas.shared.web.PageView<JournalSummary> searchPage(SearchFilter f, ph.gov.pcso.fas.shared.web.PageView.Request page) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var params = new HashMap<String, Object>();
-        var where = where(f, params);
+        var where = where(f, params) + scope.journals(visible, "j", params);
         var total = jdbc.sql("SELECT COUNT(*) FROM acct.journal j WHERE 1 = 1" + where).params(params).query(Long.class).single();
         params.put("offset", page.offset());
         params.put("size", page.size());
@@ -630,7 +636,7 @@ class JournalService {
     }
 
     private Journal ownDraft(UUID id) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var j = journals.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Journal"));
         if (j.getPreparedBy() == null || j.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("journal preparer");
@@ -686,6 +692,9 @@ class JournalService {
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("JOURNAL_INVALID", "The lines have errors", problems);
         }
+        // a template may only charge the preparer's own offices and funds (Inc 163)
+        lines.stream().map(l -> AccessGuard.Scope.of(l.getOrgUnitId(), l.getFundCode())).distinct()
+                .forEach(sc -> access.require(CREATE, sc));
     }
 
     private List<JournalLine> resolveLines(LocalDate date, List<LineInput> given, List<DomainException.Violation> problems) {
@@ -800,8 +809,9 @@ class JournalService {
 
     /** The preparer must hold the create permission for every org unit the journal touches (F §2 data scope). */
     private void requireUnitScopes(Journal j) {
-        j.getLines().stream().map(JournalLine::getOrgUnitId).distinct()
-                .forEach(u -> access.require(CREATE, AccessGuard.Scope.orgUnit(u)));
+        // each line's office and fund, so a fund-limited grant is checked too (Inc 163)
+        j.getLines().stream().map(l -> AccessGuard.Scope.of(l.getOrgUnitId(), l.getFundCode())).distinct()
+                .forEach(sc -> access.require(CREATE, sc));
     }
 
     static final String MANUAL_CONTROL = "acct:control_account:manual_adjust";

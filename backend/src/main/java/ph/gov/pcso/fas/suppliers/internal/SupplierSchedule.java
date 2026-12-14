@@ -41,6 +41,7 @@ import ph.gov.pcso.fas.shared.time.BusinessClock;
 class SupplierSchedule {
 
     static final String AP_READ = "ap:dv:read";
+    static final String PROC_READ = "proc:read";
     private static final List<String> PO_COUNTED = List.of("APPROVED", "PARTIALLY_SERVED", "SERVED", "CANCEL_PENDING", "CLOSED");
 
     record Month(int month, BigDecimal purchases, BigDecimal invoices, BigDecimal vouchers, BigDecimal withholding, BigDecimal payments) {
@@ -99,22 +100,29 @@ class SupplierSchedule {
         var from = LocalDate.of(y, 1, 1);
         var to = LocalDate.of(y, 12, 31).isAfter(date) ? date : LocalDate.of(y, 12, 31);
         var asOfVersion = suppliers.findAsOf(s.getId(), date).orElseThrow();
-        var payables = access.can(AP_READ, AccessGuard.Scope.ANY);
+        // Inc 165: a supplier is shared reference data, but its purchase orders and payables are counted only for the
+        // offices and funds the user may read them in (head office: all)
+        var apScope = access.scopeOf(AP_READ);
+        var payables = !apScope.isEmpty();
+        var poScope = access.scopeOf(PROC_READ);
         var id = s.getId();
 
         var m = new HashMap<Integer, BigDecimal[]>();
         for (int i = 1; i <= 12; i++) {
             m.put(i, new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
         }
-        monthly("SELECT MONTH(po_date), SUM(total_amount) FROM procurement.purchase_order WHERE supplier_id = :s AND po_date BETWEEN :f AND :t "
-                + "AND status IN (:st) GROUP BY MONTH(po_date)", id, from, to, m, 0);
+        if (!poScope.isEmpty()) {
+            monthly("SELECT MONTH(po_date), SUM(total_amount) FROM procurement.purchase_order WHERE supplier_id = :s AND po_date BETWEEN :f AND :t "
+                    + "AND status IN (:st) AND {office} GROUP BY MONTH(po_date)", id, from, to, m, 0, ph.gov.pcso.fas.shared.security.OfficeFilter.of(poScope, "org_unit_id", "fund_code", "spo"));
+        }
         if (payables) {
+            var ap = ph.gov.pcso.fas.shared.security.OfficeFilter.of(apScope, "org_unit_id", "fund_code", "sap");
             monthly("SELECT MONTH(invoice_date), SUM(total_amount) FROM ap.supplier_invoice WHERE supplier_id = :s AND invoice_date BETWEEN :f AND :t "
-                    + "AND status NOT IN ('DRAFT', 'REJECTED', 'CANCELLED') GROUP BY MONTH(invoice_date)", id, from, to, m, 1);
-            monthly("SELECT MONTH(dv_date), SUM(gross_amount) FROM disb WHERE 1 = 1 GROUP BY MONTH(dv_date)", id, from, to, m, 2);
-            monthly("SELECT MONTH(dv_date), SUM(tax_amount) FROM disb WHERE 1 = 1 GROUP BY MONTH(dv_date)", id, from, to, m, 3);
+                    + "AND status NOT IN ('DRAFT', 'REJECTED', 'CANCELLED') AND {office} GROUP BY MONTH(invoice_date)", id, from, to, m, 1, ap);
+            monthly("SELECT MONTH(dv_date), SUM(gross_amount) FROM disb WHERE 1 = 1 AND {office} GROUP BY MONTH(dv_date)", id, from, to, m, 2, ap);
+            monthly("SELECT MONTH(dv_date), SUM(tax_amount) FROM disb WHERE 1 = 1 AND {office} GROUP BY MONTH(dv_date)", id, from, to, m, 3, ap);
             monthly("SELECT MONTH(paid_at), SUM(net_amount) FROM ap.disbursement_voucher WHERE supplier_id = :s AND status = 'PAID' "
-                    + "AND paid_at >= :f AND paid_at < DATEADD(DAY, 1, CAST(:t AS DATE)) GROUP BY MONTH(paid_at)", id, from, to, m, 4);
+                    + "AND paid_at >= :f AND paid_at < DATEADD(DAY, 1, CAST(:t AS DATE)) AND {office} GROUP BY MONTH(paid_at)", id, from, to, m, 4, ap);
         }
         var months = new ArrayList<Month>();
         var ytd = new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO};
@@ -133,11 +141,15 @@ class SupplierSchedule {
         var payments = new ArrayList<Payment>();
         int terms = s.getPaymentTermsDays() == null ? 0 : s.getPaymentTermsDays();
         if (payables) {
+            var dvf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(apScope, "org_unit_id", "fund_code", "sdv");
+            var inf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(apScope, "i.org_unit_id", "i.fund_code", "sin");
+            var pyf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(apScope, "d.org_unit_id", "d.fund_code", "spy");
             for (var o : jdbc.sql("""
                     SELECT dv_no, dv_date, net_amount, public_id FROM ap.disbursement_voucher
                     WHERE supplier_id = :s AND approved_at < :next
                       AND (status IN ('APPROVED', 'CANCEL_PENDING') AND payment_ref IS NULL OR status = 'PAID' AND (paid_at IS NULL OR paid_at >= :next))
-                    ORDER BY dv_date""").param("s", id).param("next", next)
+                      AND {office}
+                    ORDER BY dv_date""".replace("{office}", dvf.sql())).params(dvf.params()).param("s", id).param("next", next)
                     .query((rs, n) -> item("Voucher", rs.getString(1), rs.getObject(2, LocalDate.class), terms, date, rs.getBigDecimal(3),
                             "/payables?id=" + low(rs.getString(4)))).list()) {
                 open.add(o);
@@ -147,8 +159,8 @@ class SupplierSchedule {
                     SELECT i.invoice_no, i.received_date, i.total_amount, i.public_id FROM ap.supplier_invoice i
                     LEFT JOIN ap.disbursement_voucher d ON d.id = i.dv_id
                     WHERE i.supplier_id = :s AND i.status IN ('APPROVED', 'VOUCHERED', 'PAID') AND i.decided_at < :next
-                      AND (d.id IS NULL OR d.approved_at IS NULL OR d.approved_at >= :next)
-                    ORDER BY i.received_date""").param("s", id).param("next", next)
+                      AND (d.id IS NULL OR d.approved_at IS NULL OR d.approved_at >= :next) AND {office}
+                    ORDER BY i.received_date""".replace("{office}", inf.sql())).params(inf.params()).param("s", id).param("next", next)
                     .query((rs, n) -> item("Invoice", rs.getString(1), rs.getObject(2, LocalDate.class), terms, date, rs.getBigDecimal(3),
                             "/payables?tab=invoices&invoice=" + low(rs.getString(4)))).list()) {
                 open.add(o);
@@ -161,8 +173,8 @@ class SupplierSchedule {
                     OUTER APPLY (SELECT TOP 1 k.check_no, k.check_date FROM chk.[check] k WHERE k.dv_id = d.id AND k.status <> 'CANCELLED'
                                  ORDER BY k.id DESC) c
                     LEFT JOIN cash.cash_payment cp ON cp.dv_id = d.id
-                    WHERE d.supplier_id = :s AND d.status IN ('APPROVED', 'PAID', 'CANCEL_PENDING') AND d.dv_date BETWEEN :f AND :t
-                    ORDER BY d.dv_date DESC, d.dv_no DESC""").param("s", id).param("f", from).param("t", to)
+                    WHERE d.supplier_id = :s AND d.status IN ('APPROVED', 'PAID', 'CANCEL_PENDING') AND d.dv_date BETWEEN :f AND :t AND {office}
+                    ORDER BY d.dv_date DESC, d.dv_no DESC""".replace("{office}", pyf.sql())).params(pyf.params()).param("s", id).param("f", from).param("t", to)
                     .query((rs, n) -> new Payment(rs.getString(1), rs.getObject(2, LocalDate.class), r(rs.getBigDecimal(3)), r(rs.getBigDecimal(4)),
                             r(rs.getBigDecimal(5)), rs.getString(6), rs.getString(7) == null ? null : SupplierService.words(rs.getString(7)), rs.getString(8),
                             rs.getObject(9, LocalDate.class), "/payables?id=" + low(rs.getString(10)))).list());
@@ -175,22 +187,29 @@ class SupplierSchedule {
         open.forEach(o -> aging.merge(o.bucket(), o.amount(), BigDecimal::add));
 
         var purchases = new ArrayList<Doc>();
+        var pof = ph.gov.pcso.fas.shared.security.OfficeFilter.of(poScope, "org_unit_id", "fund_code", "slp");
+        var iaf = ph.gov.pcso.fas.shared.security.OfficeFilter.of(poScope, "ipo.org_unit_id", "ipo.fund_code", "sli");
         purchases.addAll(jdbc.sql("""
                 SELECT po_no, po_date, status, total_amount, CONVERT(NVARCHAR(10), expected_delivery, 23) FROM procurement.purchase_order
-                WHERE supplier_id = :s AND po_date BETWEEN :f AND :t AND po_no IS NOT NULL ORDER BY po_date DESC, po_no DESC""")
+                WHERE supplier_id = :s AND po_date BETWEEN :f AND :t AND po_no IS NOT NULL AND {office} ORDER BY po_date DESC, po_no DESC"""
+                .replace("{office}", pof.sql())).params(pof.params())
                 .param("s", id).param("f", from).param("t", to)
                 .query((rs, n) -> new Doc("Purchase order", rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3), r(rs.getBigDecimal(4)),
                         "delivery due " + rs.getString(5), "/procurement?tab=orders")).list());
         purchases.addAll(jdbc.sql("""
                 SELECT iar_no, delivery_date, status, po_no, dr_no FROM inv.iar
-                WHERE supplier_id = :s AND delivery_date BETWEEN :f AND :t AND iar_no IS NOT NULL ORDER BY delivery_date DESC""")
+                WHERE supplier_id = :s AND delivery_date BETWEEN :f AND :t AND iar_no IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM procurement.purchase_order ipo WHERE ipo.public_id = inv.iar.po_id AND {office})
+                ORDER BY delivery_date DESC""".replace("{office}", iaf.sql())).params(iaf.params())
                 .param("s", id).param("f", from).param("t", to)
                 .query((rs, n) -> new Doc("Inspection and acceptance", rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3), null,
                         "PO " + rs.getString(4) + ", DR " + rs.getString(5), "/inventory?tab=receiving")).list());
         if (payables) {
             purchases.addAll(jdbc.sql("""
                     SELECT invoice_no, invoice_date, status, total_amount, po_no, public_id FROM ap.supplier_invoice
-                    WHERE supplier_id = :s AND invoice_date BETWEEN :f AND :t AND status NOT IN ('DRAFT') ORDER BY invoice_date DESC""")
+                    WHERE supplier_id = :s AND invoice_date BETWEEN :f AND :t AND status NOT IN ('DRAFT') AND {office}
+                    ORDER BY invoice_date DESC""".replace("{office}", ph.gov.pcso.fas.shared.security.OfficeFilter.of(apScope, "org_unit_id", "fund_code", "sli2").sql()))
+                    .params(ph.gov.pcso.fas.shared.security.OfficeFilter.of(apScope, "org_unit_id", "fund_code", "sli2").params())
                     .param("s", id).param("f", from).param("t", to)
                     .query((rs, n) -> new Doc("Supplier invoice", rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3), r(rs.getBigDecimal(4)),
                             "PO " + rs.getString(5), "/payables?tab=invoices&invoice=" + low(rs.getString(6)))).list());
@@ -201,10 +220,11 @@ class SupplierSchedule {
                 r(payable.add(unvouchered)), aging, open, purchases, payments, payables);
     }
 
-    private void monthly(String sql, long supplierId, LocalDate from, LocalDate to, Map<Integer, BigDecimal[]> m, int slot) {
+    private void monthly(String sql, long supplierId, LocalDate from, LocalDate to, Map<Integer, BigDecimal[]> m, int slot,
+            ph.gov.pcso.fas.shared.security.OfficeFilter office) {
         var q = sql.replace("FROM disb WHERE 1 = 1", "FROM ap.disbursement_voucher WHERE supplier_id = :s AND dv_date BETWEEN :f AND :t "
-                + "AND status IN ('APPROVED', 'PAID', 'CANCEL_PENDING')");
-        var spec = jdbc.sql(q).param("s", supplierId).param("f", from).param("t", to);
+                + "AND status IN ('APPROVED', 'PAID', 'CANCEL_PENDING')").replace("{office}", office.sql());
+        var spec = jdbc.sql(q).params(office.params()).param("s", supplierId).param("f", from).param("t", to);
         if (q.contains(":st")) {
             spec = spec.param("st", PO_COUNTED);
         }
@@ -224,8 +244,8 @@ class SupplierSchedule {
     /** Per supplier and control account, the payables records beside the ledger (TOR 12.9). */
     @Transactional(readOnly = true)
     public Reconciliation reconcile(LocalDate asOf, String fundCode) {
-        access.require(SupplierService.READ);
-        access.require(AP_READ);
+        access.requireAny(SupplierService.READ);
+        access.require(AP_READ); // reconciled with the control accounts of the ledger: entity-wide, head office
         var today = clock.today();
         var date = asOf == null ? today : asOf;
         if (date.isAfter(today)) {

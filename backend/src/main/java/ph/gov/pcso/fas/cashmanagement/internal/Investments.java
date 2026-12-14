@@ -124,15 +124,17 @@ class Investments {
 
     @Transactional(readOnly = true)
     public List<InvestmentView> list(String status) {
-        access.require("cash:report:read");
+        var visible = access.requireAny("cash:report:read");
+        var office = ph.gov.pcso.fas.shared.security.OfficeFilter.of(visible, "b.org_unit_id", "b.fund_code", "inv"); // by the bank account (Inc 164)
         var s = status == null || status.isBlank() ? null : status.trim().toUpperCase();
-        return jdbc.sql(SELECT + " WHERE (:s IS NULL OR i.status = :s) ORDER BY i.matures_on, i.id").param("s", new SqlParameterValue(java.sql.Types.NVARCHAR, s))
+        return jdbc.sql(SELECT + " WHERE (:s IS NULL OR i.status = :s) AND " + office.sql() + " ORDER BY i.matures_on, i.id").params(office.params())
+                .param("s", new SqlParameterValue(java.sql.Types.NVARCHAR, s))
                 .query((rs, n) -> view(rs)).list();
     }
 
     @Transactional
     public InvestmentView place(PlaceInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase();
         if (!KINDS.contains(kind)) {
             throw new Errors.RuleViolation("KIND", "The kind is TIME_DEPOSIT, TREASURY_BILL, TREASURY_BOND or OTHER");
@@ -163,6 +165,7 @@ class Investments {
         var bank = jdbc.sql("SELECT id, fund_code, org_unit_id, status FROM cash.bank_account WHERE code = :c").param("c", in.bankAccountCode() == null ? ""
                 : in.bankAccountCode().trim()).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4)}).optional()
                 .orElseThrow(() -> new Errors.RuleViolation("BANK_ACCOUNT", "There is no bank account " + in.bankAccountCode()));
+        access.require(MANAGE, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of((Long) bank[2], (String) bank[1]));
         if (!"ACTIVE".equals(bank[3])) {
             throw new Errors.RuleViolation("BANK_ACCOUNT", "The bank account is closed");
         }
@@ -278,7 +281,8 @@ class Investments {
     /** The effective interest schedule of an investment from placement to maturity. */
     @Transactional(readOnly = true)
     public List<ScheduleRow> schedule(UUID id) {
-        access.require("cash:report:read");
+        access.requireAny("cash:report:read");
+        requireInvestment("cash:report:read", id);
         var i = get(id);
         var eir = i.effectiveRate() != null ? i.effectiveRate() : effectiveRate(i.cost(), i.faceValue(), i.annualRate(), i.placedOn(), i.maturesOn());
         var out = new ArrayList<ScheduleRow>();
@@ -352,7 +356,8 @@ class Investments {
 
     @Transactional
     public InvestmentView mature(UUID id, MatureInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
+        requireInvestment(MANAGE, id);
         var i = get(id);
         if (!"ACTIVE".equals(i.status())) {
             throw new Errors.RuleViolation("INVESTMENT_STATUS", "Only an active investment matures");
@@ -417,6 +422,14 @@ class Investments {
     Map<String, Object> bankOf(UUID id) {
         return jdbc.sql("SELECT b.gl_account_code, b.org_unit_id FROM cash.investment i JOIN cash.bank_account b ON b.id = i.bank_account_id WHERE i.public_id = :id")
                 .param("id", id).query((rs, n) -> Map.<String, Object>of("gl", rs.getString(1), "unit", org.unit(rs.getLong(2)).orElseThrow().publicId())).single();
+    }
+
+    /** 404 unless the investment's bank account is of the user's offices and fund (Inc 164). */
+    void requireInvestment(String permission, UUID id) {
+        var office = jdbc.sql("SELECT b.org_unit_id, b.fund_code FROM cash.investment i JOIN cash.bank_account b ON b.id = i.bank_account_id WHERE i.public_id = :id")
+                .param("id", id).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("Investment " + id));
+        access.requireRecord(permission, (Long) office[0], (String) office[1], "Investment " + id);
     }
 
     InvestmentView get(UUID id) {

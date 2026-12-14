@@ -111,7 +111,7 @@ class BankInterfaces {
 
     @Transactional(readOnly = true)
     public List<ProfileView> list() {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var today = clock.today();
         var current = new java.util.HashSet<Long>();
         for (var b : banks.all()) {
@@ -124,9 +124,14 @@ class BankInterfaces {
                     SELECT reason, proposed_by, proposed_at, decided_by, decided_at, decision_reason FROM chk.bank_interface WHERE id = :id""")
                     .param("id", p.id()).query((rs, n) -> new Object[] {rs.getString(1), rs.getLong(2), rs.getObject(3, LocalDateTime.class),
                             rs.getObject(4, Long.class), rs.getObject(5, LocalDateTime.class), rs.getString(6)}).single();
+            // Inc 164: a branch user sees the profiles of their bank accounts, listing those accounts only
+            var inScope = BankAccountDirectory.inScope(visible, "b.id", "bi");
             var accounts = jdbc.sql("""
                     SELECT b.code FROM chk.bank_interface_account a JOIN cash.bank_account b ON b.id = a.bank_account_id WHERE a.interface_id = :id
-                    ORDER BY b.code""").param("id", p.id()).query(String.class).list();
+                      AND\s""" + inScope.sql() + " ORDER BY b.code").params(inScope.params()).param("id", p.id()).query(String.class).list();
+            if (!visible.everything() && accounts.isEmpty()) {
+                continue;
+            }
             out.add(new ProfileView(p.publicId(), p.code(), p.version(), p.name(), p.bankName(), p.specStatus(), p.specReference(), p.positivePay(),
                     p.positivePayLayout(), p.fileNamePattern(), p.delivery(), p.apiChannel(), p.sftpHost(), p.sftpPath(), p.statementLayout(), p.checkStock(),
                     p.offsetTopMm(), p.offsetLeftMm(), accounts, p.effectiveFrom(), p.status(), current.contains(p.id()), (String) meta[0], name((Long) meta[1]), instant((LocalDateTime) meta[2]), name((Long) meta[3]),
@@ -281,8 +286,9 @@ class BankInterfaces {
     /** The bank's statement file of {@code bankAccountId} in PCSO's statement upload format, with the profile's layout. */
     @Transactional(readOnly = true)
     public String convertStatement(UUID bankAccountId, String text) {
-        access.require("brec:recon:read");
+        access.requireAny("brec:recon:read");
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord("brec:recon:read", bank.orgUnitId(), bank.fundCode(), "Bank account"); // Inc 164
         var p = inForce(bank.id(), clock.today()).orElseThrow(() -> new Errors.RuleViolation("NO_BANK_INTERFACE",
                 "No approved bank interface profile covers bank account " + bank.code()));
         if (p.statementLayout() == null) {

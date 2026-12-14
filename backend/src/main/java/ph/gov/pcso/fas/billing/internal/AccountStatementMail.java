@@ -132,8 +132,8 @@ class AccountStatementMail {
 
     @Transactional
     public MailRun send(AccountStatements.Query q, String address) {
-        if (!access.can(Bill.CREATE, AccessGuard.Scope.ANY)) {
-            access.require(Bill.PAYMENT);
+        if (access.scopeOf(Bill.CREATE).isEmpty()) {
+            access.requireAny(Bill.PAYMENT);
         }
         var to = address == null || address.isBlank() ? null : address.trim();
         if (to != null && q.customerId() == null) {
@@ -183,13 +183,24 @@ class AccountStatementMail {
 
     @Transactional(readOnly = true)
     public List<SentMail> sent(UUID customerId) {
-        access.require(Bill.READ);
+        // a mail has no office: its statement covered the sender's offices, so a branch user sees the mails they sent (Inc 165)
+        var all = access.requireAny(Bill.READ).everything();
+        var params = new java.util.HashMap<String, Object>();
+        var where = new ArrayList<String>();
+        if (customerId != null) {
+            where.add("c.public_id = :c");
+            params.put("c", customerId);
+        }
+        if (!all) {
+            where.add("m.sent_by = :me");
+            params.put("me", currentUser.requireId());
+        }
         return jdbc.sql("""
                 SELECT TOP 200 m.public_id, c.customer_no, c.name, m.email, m.period_from, m.as_of, m.closing_balance, m.overdue, m.status, m.simulated,
                     m.error, u.display_name, m.sent_at
                 FROM bill.statement_mail m JOIN bill.customer c ON c.id = m.customer_id LEFT JOIN iam.fas_user u ON u.id = m.sent_by
-                """ + (customerId == null ? "" : "WHERE c.public_id = :c ") + "ORDER BY m.sent_at DESC, m.id DESC")
-                .params(customerId == null ? Map.of() : Map.of("c", customerId))
+                """ + (where.isEmpty() ? "" : "WHERE " + String.join(" AND ", where) + " ") + "ORDER BY m.sent_at DESC, m.id DESC")
+                .params(params)
                 .query((rs, n) -> new SentMail(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getObject(5, LocalDate.class), rs.getObject(6, LocalDate.class), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getString(9),
                         rs.getBoolean(10), rs.getString(11), rs.getString(12) == null ? "Monthly run" : rs.getString(12),

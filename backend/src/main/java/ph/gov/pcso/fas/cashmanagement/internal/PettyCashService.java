@@ -145,7 +145,7 @@ class PettyCashService {
 
     @Transactional
     public FundView createFund(FundInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var code = in.code() == null ? "" : in.code().trim().toUpperCase();
         if (!CODE.matcher(code).matches() || funds.findByCode(code).isPresent()) {
             throw new Errors.RuleViolation("INVALID_CODE", "A new code of 2-30 characters (A-Z, 0-9, '_', '-') is required");
@@ -156,6 +156,7 @@ class PettyCashService {
         }
         var unit = Optional.ofNullable(in.orgUnitId()).flatMap(id -> org.unitOn(id, clock.today()))
                 .orElseThrow(() -> new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the office"));
+        access.require(MANAGE, AccessGuard.Scope.of(unit.id(), fund));
         var custodian = Optional.ofNullable(in.custodianUserId()).flatMap(users::findByPublicId).filter(UserDirectory.UserRef::active)
                 .orElseThrow(() -> new Errors.RuleViolation("UNKNOWN_CUSTODIAN", "Choose an active user as custodian"));
         var payee = Optional.ofNullable(in.payeeSupplierId()).flatMap(suppliers::find).filter(SupplierDirectory.SupplierRef::active)
@@ -204,20 +205,32 @@ class PettyCashService {
     /** People who may be custodians: active users holding the petty cash voucher permission. */
     @Transactional(readOnly = true)
     public List<Custodian> custodians() {
-        access.require(MANAGE);
-        return users.holders(ISSUE, AccessGuard.Scope.ANY).stream().map(u -> new Custodian(u.publicId(), u.displayName())).toList();
+        var visible = access.requireAny(MANAGE);
+        if (visible.everything()) {
+            return users.holders(ISSUE, AccessGuard.Scope.ANY).stream().map(u -> new Custodian(u.publicId(), u.displayName())).toList();
+        }
+        // a branch fund manager picks among the voucher issuers of their offices (Inc 164)
+        var holders = new java.util.LinkedHashMap<Long, UserDirectory.UserRef>();
+        for (var reach : visible.reaches()) {
+            var units = reach.orgUnitIds() == null ? java.util.Collections.<Long>singleton(null) : reach.orgUnitIds();
+            for (var unit : units) {
+                users.holders(ISSUE, AccessGuard.Scope.of(unit, reach.fundCode())).forEach(u -> holders.put(u.id(), u));
+            }
+        }
+        return holders.values().stream().map(u -> new Custodian(u.publicId(), u.displayName())).toList();
     }
 
     @Transactional(readOnly = true)
     public List<FundView> funds() {
-        access.require(CollectionService.REPORT);
-        return funds.findAllByOrderByCodeAsc().stream().map(this::view).toList();
+        var visible = access.requireAny(CollectionService.REPORT);
+        return funds.findAllByOrderByCodeAsc().stream().filter(f -> visible.allows(f.getOrgUnitId(), f.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public Balance balance(UUID fundId, LocalDate asOf) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
         var f = funds.findByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund"));
+        access.requireRecord(CollectionService.REPORT, f.getOrgUnitId(), f.getFundCode(), "Petty cash fund");
         return balanceOf(f, asOf == null ? clock.today() : asOf);
     }
 
@@ -234,8 +247,10 @@ class PettyCashService {
     /** The replenishments of a fund, latest first, each with its computation (TOR 17.2). */
     @Transactional(readOnly = true)
     public List<PettyCashBalances.ReplenishmentView> replenishments(UUID fundId) {
-        access.require(CollectionService.REPORT);
-        return balances.replenishments(funds.findByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund")));
+        access.requireAny(CollectionService.REPORT);
+        var f = funds.findByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund"));
+        access.requireRecord(CollectionService.REPORT, f.getOrgUnitId(), f.getFundCode(), "Petty cash fund");
+        return balances.replenishments(f);
     }
 
     record PreviewVoucher(String pcvNo, LocalDate pcvDate, String kind, String payee, BigDecimal amount) {
@@ -253,8 +268,9 @@ class PettyCashService {
 
     @Transactional(readOnly = true)
     public ReplenishmentPreview replenishmentPreview(UUID fundId) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
         var f = funds.findByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund"));
+        access.requireRecord(CollectionService.REPORT, f.getOrgUnitId(), f.getFundCode(), "Petty cash fund");
         var today = clock.today();
         var b = balanceOf(f, today);
         var ready = new ArrayList<PreviewVoucher>();
@@ -289,10 +305,10 @@ class PettyCashService {
      */
     @Transactional(readOnly = true)
     public UnreplenishedListing unreplenished(LocalDate asOf) {
-        access.require(MANAGE);
+        var visible = access.requireAny(MANAGE);
         var d = asOf == null ? clock.today() : asOf;
         var rows = new java.util.ArrayList<Unreplenished>();
-        for (var f : funds.findAll()) {
+        for (var f : funds.findAll().stream().filter(x -> visible.allows(x.getOrgUnitId(), x.getFundCode())).toList()) {
             for (var v : vouchers.findByFundIdOrderByPcvDateAscIdAsc(f.getId())) {
                 if (!v.getPcvDate().isAfter(d) && (v.getStatus() == PettyCashVoucher.Status.ISSUED || v.getStatus() == PettyCashVoucher.Status.REPLENISHMENT_PENDING)) {
                     rows.add(new Unreplenished(f.getCode(), v.getPcvNo(), v.getPcvDate(), v.getPayee(), v.getAccountCode(), v.getAmount(), v.getStatus().name()));
@@ -347,7 +363,7 @@ class PettyCashService {
     /** Pays a petty cash voucher (TOR 17.1): an EXPENSE voucher with its receipts, or an ADVANCE to be liquidated. */
     @Transactional
     public VoucherView issue(UUID fundId, IssueInput in) {
-        access.require(ISSUE);
+        access.requireAny(ISSUE);
         var f = custodianFund(fundId);
         var d = in.pcvDate() == null ? clock.today() : in.pcvDate();
         var payee = in.payee();
@@ -420,7 +436,7 @@ class PettyCashService {
      */
     @Transactional
     public VoucherView liquidate(UUID pcvId, LocalDate on, List<ExpenseInput> receipts) {
-        access.require(ISSUE);
+        access.requireAny(ISSUE);
         var v = vouchers.findByPublicId(pcvId).orElseThrow(() -> new Errors.NotFound("Petty cash voucher"));
         var f = custodianFund(funds.findById(v.getFundId()).orElseThrow().getPublicId());
         if (v.getKind() != PettyCashVoucher.Kind.ADVANCE) {
@@ -553,7 +569,7 @@ class PettyCashService {
 
     @Transactional
     public VoucherView cancel(UUID pcvId, String reason) {
-        access.require(ISSUE);
+        access.requireAny(ISSUE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "A reason is required");
         }
@@ -567,8 +583,9 @@ class PettyCashService {
 
     @Transactional(readOnly = true)
     public List<VoucherView> vouchers(UUID fundId) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
         var f = funds.findByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund"));
+        access.requireRecord(CollectionService.REPORT, f.getOrgUnitId(), f.getFundCode(), "Petty cash fund");
         return vouchers.findByFundIdOrderByPcvDateAscIdAsc(f.getId()).stream().map(this::view).toList();
     }
 
@@ -585,7 +602,7 @@ class PettyCashService {
      */
     @Transactional
     public UUID replenish(UUID fundId, String budgetAcknowledgement, BigDecimal cashCounted, String countNote) {
-        access.require(ISSUE);
+        access.requireAny(ISSUE);
         var f = custodianFund(fundId);
         var open = vouchers.findByFundIdAndStatusOrderByPcvDateAscIdAsc(f.getId(), PettyCashVoucher.Status.ISSUED).stream()
                 .filter(PettyCashVoucher::liquidated).toList();
@@ -663,6 +680,7 @@ class PettyCashService {
 
     private PettyCashFund custodianFund(UUID fundId) {
         var f = funds.lockByPublicId(fundId).orElseThrow(() -> new Errors.NotFound("Petty cash fund"));
+        access.requireRecord(ISSUE, f.getOrgUnitId(), f.getFundCode(), "Petty cash fund");
         if (!f.active()) {
             throw new Errors.RuleViolation("FUND_CLOSED", "Petty cash fund " + f.getCode() + " is closed");
         }

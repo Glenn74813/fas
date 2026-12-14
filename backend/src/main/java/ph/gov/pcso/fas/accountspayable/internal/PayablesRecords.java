@@ -9,6 +9,8 @@ import java.util.TreeMap;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import ph.gov.pcso.fas.shared.security.DataScope;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 
 /**
  * The payables subsidiary records as of the end of a day, read from the posted journals by their posting dates (not from
@@ -79,19 +81,27 @@ class PayablesRecords {
      * invoices on their AP clearing account) against the general ledger balance of the account, optionally for one fund.
      */
     List<ControlRow> controls(LocalDate date, SqlParameterValue fund) {
+        return controls(date, fund, DataScope.all());
+    }
+
+    /** As above, for the offices and funds of {@code visible} only (Inc 165). */
+    List<ControlRow> controls(LocalDate date, SqlParameterValue fund, DataScope visible) {
         var f = fund == null ? new SqlParameterValue(Types.NVARCHAR, null) : fund;
+        var df = OfficeFilter.of(visible, "d.org_unit_id", "d.fund_code", "ds");
+        var inf = OfficeFilter.of(visible, "i.org_unit_id", "i.fund_code", "is");
+        var lf = OfficeFilter.of(visible, "l.org_unit_id", "l.fund_code", "ls");
         var sub = new TreeMap<String, BigDecimal>();
         jdbc.sql("SELECT d.payable_account, SUM(d.net_amount) FROM ap.disbursement_voucher d WHERE d.payable_account IS NOT NULL AND (:fund IS NULL OR "
-                + "d.fund_code = :fund) AND " + VOUCHER_OPEN + " GROUP BY d.payable_account").param("d", date).param("fund", f)
+                + "d.fund_code = :fund) AND " + df.sql() + " AND " + VOUCHER_OPEN + " GROUP BY d.payable_account").params(df.params()).param("d", date).param("fund", f)
                 .query((rs, n) -> sub.merge(rs.getString(1), ApLedgerReports.r(rs.getBigDecimal(2)), BigDecimal::add)).list();
         jdbc.sql("SELECT i.clearing_account, SUM(i.total_amount) FROM ap.supplier_invoice i WHERE i.clearing_account IS NOT NULL AND (:fund IS NULL OR "
-                + "i.fund_code = :fund) AND " + INVOICE_OPEN + " GROUP BY i.clearing_account").param("d", date).param("fund", f)
+                + "i.fund_code = :fund) AND " + inf.sql() + " AND " + INVOICE_OPEN + " GROUP BY i.clearing_account").params(inf.params()).param("d", date).param("fund", f)
                 .query((rs, n) -> sub.merge(rs.getString(1), ApLedgerReports.r(rs.getBigDecimal(2)), BigDecimal::add)).list();
         var control = new TreeMap<String, BigDecimal>();
         var names = new TreeMap<String, String>();
         jdbc.sql("SELECT a.code, SUM(l.credit - l.debit) FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id"
-                + " WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :d AND (:fund IS NULL OR l.fund_code = :fund) AND l.account_id IN ("
-                + ApLedgerReports.PAYABLES_ACCOUNTS + ") GROUP BY a.code").param("d", date).param("fund", f)
+                + " WHERE j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :d AND (:fund IS NULL OR l.fund_code = :fund) AND " + lf.sql()
+                + " AND l.account_id IN (" + ApLedgerReports.PAYABLES_ACCOUNTS + ") GROUP BY a.code").params(lf.params()).param("d", date).param("fund", f)
                 .query((rs, n) -> control.put(rs.getString(1), ApLedgerReports.r(rs.getBigDecimal(2)))).list();
         var codes = new java.util.TreeSet<String>(sub.keySet());
         codes.addAll(control.keySet());

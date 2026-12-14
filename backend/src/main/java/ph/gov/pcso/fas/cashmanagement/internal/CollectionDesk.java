@@ -27,6 +27,7 @@ import ph.gov.pcso.fas.organization.ReportingDimensions;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -111,7 +112,7 @@ class CollectionDesk {
 
     @Transactional(readOnly = true)
     public CurrentSession current() {
-        access.require(CollectionService.ISSUE_RECEIPT);
+        access.requireAny(CollectionService.ISSUE_RECEIPT); // the cashier's own session
         var id = jdbc.sql("SELECT id FROM cash.cashier_session WHERE cashier_id = :u AND status = 'OPEN'").param("u", currentUser.requireId())
                 .query(Long.class).optional();
         return new CurrentSession(id.map(this::session).orElse(null), DENOMINATIONS);
@@ -119,7 +120,7 @@ class CollectionDesk {
 
     @Transactional
     public SessionView open(BigDecimal openingFloat) {
-        access.require(CollectionService.ISSUE_RECEIPT);
+        access.requireAny(CollectionService.ISSUE_RECEIPT); // the cashier's own session
         var f = openingFloat == null ? BigDecimal.ZERO : openingFloat;
         if (f.signum() < 0 || f.stripTrailingZeros().scale() > 2) {
             throw new Errors.RuleViolation("INVALID_AMOUNT", "The change fund is zero or a positive amount in centavos");
@@ -141,7 +142,7 @@ class CollectionDesk {
      */
     @Transactional
     public SessionView close(UUID sessionId, List<Pieces> counts, String explanation) {
-        access.require(CollectionService.ISSUE_RECEIPT);
+        access.requireAny(CollectionService.ISSUE_RECEIPT); // only the cashier's own session closes (checked below)
         var s = jdbc.sql("SELECT id, cashier_id, status, session_date, opening_float FROM cash.cashier_session WITH (UPDLOCK, ROWLOCK) WHERE public_id = :p")
                 .param("p", sessionId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getObject(4, LocalDate.class),
                         rs.getBigDecimal(5)}).optional().orElseThrow(() -> new Errors.NotFound("Cashier session"));
@@ -265,18 +266,46 @@ class CollectionDesk {
 
     @Transactional(readOnly = true)
     public List<SessionView> sessions(LocalDate from, LocalDate to) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var params = new HashMap<String, Object>();
+        var inScope = sessionCondition(visible, params);
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
-        return jdbc.sql("SELECT id FROM cash.cashier_session WHERE session_date BETWEEN :f AND :t OR status = 'OPEN' ORDER BY session_date DESC, id DESC")
-                .param("f", f).param("t", t).query(Long.class).list().stream().limit(500).map(this::session).toList();
+        return jdbc.sql("SELECT s.id FROM cash.cashier_session s WHERE (s.session_date BETWEEN :f AND :t OR s.status = 'OPEN')" + inScope
+                + " ORDER BY s.session_date DESC, s.id DESC")
+                .params(params).param("f", f).param("t", t).query(Long.class).list().stream().limit(500).map(this::session).toList();
     }
 
     @Transactional(readOnly = true)
     public SessionView sessionById(UUID id) {
-        access.require(CollectionService.REPORT);
-        return session(jdbc.sql("SELECT id FROM cash.cashier_session WHERE public_id = :p").param("p", id).query(Long.class).optional()
-                .orElseThrow(() -> new Errors.NotFound("Cashier session")));
+        var visible = access.requireAny(CollectionService.REPORT);
+        var sid = jdbc.sql("SELECT id FROM cash.cashier_session WHERE public_id = :p").param("p", id).query(Long.class).optional()
+                .orElseThrow(() -> new Errors.NotFound("Cashier session"));
+        if (!visible.everything()) {
+            var params = new HashMap<String, Object>();
+            params.put("sid", sid);
+            var inScope = sessionCondition(visible, params);
+            if (jdbc.sql("SELECT COUNT(*) FROM cash.cashier_session s WHERE s.id = :sid" + inScope).params(params).query(Long.class).single() == 0) {
+                throw access.outOfScope(CollectionService.REPORT, "Cashier session");
+            }
+        }
+        return session(sid);
+    }
+
+    /**
+     * " AND ..." on sessions aliased s (Inc 164): a branch user sees their own sessions, those whose variance is charged to
+     * their offices and those with a receipt of their offices; "" for head office.
+     */
+    private String sessionCondition(ph.gov.pcso.fas.shared.security.DataScope visible, Map<String, Object> params) {
+        if (visible.everything()) {
+            return "";
+        }
+        var v = OfficeFilter.of(visible, "s.variance_org_unit_id", "s.variance_fund_code", "csv");
+        var r = OfficeFilter.of(visible, "sr.org_unit_id", "sr.fund_code", "csr");
+        params.putAll(v.params());
+        params.putAll(r.params());
+        params.put("csMe", currentUser.requireId());
+        return " AND (s.cashier_id = :csMe OR " + v.sql() + " OR EXISTS (SELECT 1 FROM cash.receipt sr WHERE sr.cashier_session_id = s.id AND " + r.sql() + "))";
     }
 
     /**
@@ -401,7 +430,8 @@ class CollectionDesk {
      */
     @Transactional(readOnly = true)
     public List<ReceiptRow> receipts(LocalDate from, LocalDate to, String fund, String state, UUID bankAccountId) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var office = OfficeFilter.of(visible, "r.org_unit_id", "r.fund_code", "crv");
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         if (t.isBefore(f)) {
@@ -417,8 +447,8 @@ class CollectionDesk {
             default -> throw new Errors.RuleViolation("INVALID_STATE", "Show all, undeposited, unassigned, deposited or cancelled receipts");
         };
         return jdbc.sql(RECEIPT_ROWS + " WHERE r.receipt_date BETWEEN :f AND :t AND (:fund IS NULL OR r.fund_code = :fund)"
-                + " AND (:bank IS NULL OR b.public_id = :bank)" + where + " ORDER BY r.receipt_date DESC, r.id DESC")
-                .param("f", f).param("t", t).param("fund", fund == null || fund.isBlank() ? null : fund.trim().toUpperCase(), Types.NVARCHAR)
+                + " AND (:bank IS NULL OR b.public_id = :bank) AND " + office.sql() + where + " ORDER BY r.receipt_date DESC, r.id DESC")
+                .params(office.params()).param("f", f).param("t", t).param("fund", fund == null || fund.isBlank() ? null : fund.trim().toUpperCase(), Types.NVARCHAR)
                 .param("bank", bankAccountId == null ? null : bankAccountId.toString(), Types.VARCHAR).query(this::receiptRow).list();
     }
 
@@ -449,20 +479,22 @@ class CollectionDesk {
      */
     @Transactional
     public List<ReceiptRow> assign(Collection<UUID> receiptIds, UUID bankAccountId, String reason) {
-        access.require(CollectionService.DEPOSIT);
+        access.requireAny(CollectionService.DEPOSIT);
         if (receiptIds == null || receiptIds.isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the receipts to assign");
         }
         var bank = bank(bankAccountId);
+        access.requireRecord(CollectionService.DEPOSIT, bank.unit(), bank.fund(), "Bank account");
         var why = reason == null || reason.isBlank() ? null : reason.trim();
         var problems = new ArrayList<DomainException.Violation>();
         var changes = new ArrayList<long[]>();
         for (var rid : new java.util.LinkedHashSet<>(receiptIds)) {
             var r = jdbc.sql("SELECT id, receipt_no, fund_code, status, deposit_id, bank_account_id, CASE WHEN EXISTS (SELECT 1 FROM cash.receipt_payment q "
-                    + "WHERE q.receipt_id = r.id AND q.method IN ('CASH', 'CHECK')) THEN 1 ELSE 0 END FROM cash.receipt r WITH (UPDLOCK, ROWLOCK) WHERE public_id = :p")
+                    + "WHERE q.receipt_id = r.id AND q.method IN ('CASH', 'CHECK')) THEN 1 ELSE 0 END, org_unit_id FROM cash.receipt r WITH (UPDLOCK, ROWLOCK) WHERE public_id = :p")
                     .param("p", rid).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                            rs.getObject(5) == null ? null : rs.getLong(5), rs.getObject(6) == null ? null : rs.getLong(6), rs.getInt(7)}).optional()
+                            rs.getObject(5) == null ? null : rs.getLong(5), rs.getObject(6) == null ? null : rs.getLong(6), rs.getInt(7), rs.getLong(8)}).optional()
                     .orElseThrow(() -> new Errors.NotFound("Receipt"));
+            access.requireRecord(CollectionService.DEPOSIT, (Long) r[7], (String) r[2], "Receipt");
             var no = (String) r[1];
             if ((int) r[6] == 0) {
                 problems.add(new DomainException.Violation("receiptIds", "NOTHING_TO_DEPOSIT", "Receipt " + no + " was paid by card or bank transfer: "
@@ -500,7 +532,10 @@ class CollectionDesk {
 
     @Transactional(readOnly = true)
     public List<Assignment> assignments(UUID receiptId) {
-        access.require(CollectionService.REPORT);
+        access.requireAny(CollectionService.REPORT);
+        var office = jdbc.sql("SELECT org_unit_id, fund_code FROM cash.receipt WHERE public_id = :p").param("p", receiptId)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional().orElseThrow(() -> new Errors.NotFound("Receipt"));
+        access.requireRecord(CollectionService.REPORT, (Long) office[0], (String) office[1], "Receipt");
         return jdbc.sql("""
                 SELECT fb.code, tb.code, a.reason, u.display_name, a.assigned_at FROM cash.receipt_bank_assignment a
                   JOIN cash.receipt r ON r.id = a.receipt_id LEFT JOIN cash.bank_account fb ON fb.id = a.from_bank_account_id
@@ -526,15 +561,15 @@ class CollectionDesk {
         audit.record(e.build());
     }
 
-    private record BankRef(long id, String code, String fund) {
+    private record BankRef(long id, String code, String fund, long unit) {
     }
 
     private BankRef bank(UUID id) {
         if (id == null) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the bank account");
         }
-        var b = jdbc.sql("SELECT id, code, fund_code, status, currency_code FROM cash.bank_account WHERE public_id = :p").param("p", id)
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)}).optional()
+        var b = jdbc.sql("SELECT id, code, fund_code, status, currency_code, org_unit_id FROM cash.bank_account WHERE public_id = :p").param("p", id)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getLong(6)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Bank account"));
         if (!"ACTIVE".equals(b[3])) {
             throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Bank account " + b[1] + " is closed");
@@ -542,7 +577,7 @@ class CollectionDesk {
         if (!"PHP".equals(b[4])) {
             throw new Errors.RuleViolation("FOREIGN_CURRENCY_ACCOUNT", "Collections are in pesos; choose a peso account, not " + b[1]);
         }
-        return new BankRef((Long) b[0], (String) b[1], (String) b[2]);
+        return new BankRef((Long) b[0], (String) b[1], (String) b[2], (Long) b[5]);
     }
 
     // --- deposits (TOR 10.2.6, 10.2.7) ---
@@ -598,7 +633,8 @@ class CollectionDesk {
      */
     @Transactional(readOnly = true)
     public List<DepositRow> deposits(LocalDate from, LocalDate to, String state, UUID bankAccountId) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var office = OfficeFilter.of(visible, "b.org_unit_id", "b.fund_code", "cdr"); // a deposit is placed by its bank account
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         var s = state == null || state.isBlank() ? "" : state.trim().toUpperCase();
@@ -609,8 +645,8 @@ class CollectionDesk {
             case "CLEARED" -> " AND d.cleared_on IS NOT NULL";
             default -> throw new Errors.RuleViolation("INVALID_STATE", "Show all, in-transit, unvalidated or cleared deposits");
         };
-        return jdbc.sql(DEPOSIT_ROWS + " WHERE d.deposit_date BETWEEN :f AND :t AND (:bank IS NULL OR b.public_id = :bank)" + where
-                + " ORDER BY d.deposit_date DESC, d.id DESC").param("f", f).param("t", t)
+        return jdbc.sql(DEPOSIT_ROWS + " WHERE d.deposit_date BETWEEN :f AND :t AND (:bank IS NULL OR b.public_id = :bank) AND " + office.sql() + where
+                + " ORDER BY d.deposit_date DESC, d.id DESC").params(office.params()).param("f", f).param("t", t)
                 .param("bank", bankAccountId == null ? null : bankAccountId.toString(), Types.VARCHAR).query(this::depositRow).list();
     }
 
@@ -630,14 +666,18 @@ class CollectionDesk {
     /** Records the bank's validation of a deposit slip: its machine validation or transaction reference and the date stamped. */
     @Transactional
     public DepositRow validate(UUID depositId, String reference, LocalDate validatedOn) {
-        access.require(CollectionService.DEPOSIT);
+        access.requireAny(CollectionService.DEPOSIT);
         var ref = reference == null ? null : reference.trim();
         if (ref == null || ref.isEmpty() || ref.length() > 60) {
             throw new Errors.RuleViolation("REFERENCE_REQUIRED", "Give the bank's validation reference (up to 60 characters)");
         }
-        var d = jdbc.sql("SELECT id, deposit_no, deposit_date, validation_ref FROM cash.deposit WITH (UPDLOCK, ROWLOCK) WHERE public_id = :p").param("p", depositId)
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4)}).optional()
+        var d = jdbc.sql("""
+                SELECT d.id, d.deposit_no, d.deposit_date, d.validation_ref, b.org_unit_id, b.fund_code
+                FROM cash.deposit d WITH (UPDLOCK, ROWLOCK) JOIN cash.bank_account b ON b.id = d.bank_account_id WHERE d.public_id = :p""").param("p", depositId)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4), rs.getLong(5),
+                        rs.getString(6)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Deposit"));
+        access.requireRecord(CollectionService.DEPOSIT, (Long) d[4], (String) d[5], "Deposit");
         if (d[3] != null) {
             throw new Errors.Conflict("DEPOSIT_VALIDATED", "Deposit " + d[1] + " was already validated by the bank (" + d[3] + ")");
         }
@@ -670,10 +710,16 @@ class CollectionDesk {
      */
     @Transactional(readOnly = true)
     public DepositSlip slip(UUID depositId) {
-        access.require(CollectionService.REPORT);
-        var id = jdbc.sql("SELECT id FROM cash.deposit WHERE public_id = :p").param("p", depositId).query(Long.class).optional()
+        access.requireAny(CollectionService.REPORT);
+        var dep = jdbc.sql("""
+                SELECT d.id, b.org_unit_id, b.fund_code FROM cash.deposit d JOIN cash.bank_account b ON b.id = d.bank_account_id WHERE d.public_id = :p""")
+                .param("p", depositId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getString(3)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Deposit"));
-        var full = access.can(CollectionService.DEPOSIT, AccessGuard.Scope.ANY) || access.can(PcsoBankAccountReveal.UNMASK, AccessGuard.Scope.ANY);
+        access.requireRecord(CollectionService.REPORT, (Long) dep[1], (String) dep[2], "Deposit");
+        var id = (Long) dep[0];
+        // the account's own office may deposit to it or unmask it (Inc 164)
+        var account = AccessGuard.Scope.of((Long) dep[1], (String) dep[2]);
+        var full = access.can(CollectionService.DEPOSIT, account) || access.can(PcsoBankAccountReveal.UNMASK, account);
         var cash = jdbc.sql("SELECT denomination, pieces FROM cash.deposit_denomination WHERE deposit_id = :d ORDER BY denomination DESC").param("d", id)
                 .query((rs, n) -> new CountLine(rs.getBigDecimal(1).stripTrailingZeros(), rs.getInt(2), rs.getBigDecimal(1).multiply(BigDecimal.valueOf(rs.getInt(2)))
                         .setScale(2, RoundingMode.HALF_UP))).list();
@@ -734,32 +780,34 @@ class CollectionDesk {
      */
     @Transactional(readOnly = true)
     public Summary summary(LocalDate from, LocalDate to, ReportingDimensions.By by) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        var rf = OfficeFilter.of(visible, "r.org_unit_id", "r.fund_code", "csr");
+        var bf = OfficeFilter.of(visible, "b.org_unit_id", "b.fund_code", "csb");
         if (from == null || to == null || to.isBefore(from)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
         }
         var filter = dimensions.filter(by, to);
         var natures = jdbc.sql("""
                 SELECT r.fund_code, l.nature, COUNT(DISTINCT r.id), SUM(l.amount) FROM cash.receipt r JOIN cash.order_of_payment_line l ON l.op_id = r.op_id
-                WHERE r.receipt_date BETWEEN :f AND :t AND r.status <> 'CANCELLED' AND (:all = 1 OR r.org_unit_id IN (:units))
-                GROUP BY r.fund_code, l.nature ORDER BY r.fund_code, l.nature""").param("f", from).param("t", to).param("all", filter.sqlAll())
+                WHERE r.receipt_date BETWEEN :f AND :t AND r.status <> 'CANCELLED' AND (:all = 1 OR r.org_unit_id IN (:units)) AND\s""" + rf.sql() + """
+                GROUP BY r.fund_code, l.nature ORDER BY r.fund_code, l.nature""").params(rf.params()).param("f", from).param("t", to).param("all", filter.sqlAll())
                 .param("units", filter.sqlUnits()).query((rs, n) -> new NatureSummary(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4))).list();
         var types = jdbc.sql("""
                 SELECT r.fund_code, p.method, COUNT(*), SUM(p.amount) FROM cash.receipt r JOIN cash.receipt_payment p ON p.receipt_id = r.id
-                WHERE r.receipt_date BETWEEN :f AND :t AND r.status <> 'CANCELLED' AND (:all = 1 OR r.org_unit_id IN (:units))
-                GROUP BY r.fund_code, p.method ORDER BY r.fund_code, p.method""").param("f", from).param("t", to).param("all", filter.sqlAll())
+                WHERE r.receipt_date BETWEEN :f AND :t AND r.status <> 'CANCELLED' AND (:all = 1 OR r.org_unit_id IN (:units)) AND\s""" + rf.sql() + """
+                GROUP BY r.fund_code, p.method ORDER BY r.fund_code, p.method""").params(rf.params()).param("f", from).param("t", to).param("all", filter.sqlAll())
                 .param("units", filter.sqlUnits()).query((rs, n) -> new TypeSummary(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4))).list();
         var counts = new HashMap<String, Integer>();
         jdbc.sql("""
                 SELECT r.fund_code, COUNT(*) FROM cash.receipt r WHERE r.receipt_date BETWEEN :f AND :t AND r.status <> 'CANCELLED'
-                  AND (:all = 1 OR r.org_unit_id IN (:units)) GROUP BY r.fund_code""").param("f", from).param("t", to).param("all", filter.sqlAll())
+                  AND (:all = 1 OR r.org_unit_id IN (:units)) AND\s""" + rf.sql() + " GROUP BY r.fund_code").params(rf.params()).param("f", from).param("t", to).param("all", filter.sqlAll())
                 .param("units", filter.sqlUnits()).query((rs, n) -> counts.put(rs.getString(1), rs.getInt(2))).list();
         var banks = jdbc.sql("""
                 SELECT d.fund_code, b.code, b.bank_name, COUNT(*), SUM(d.total_amount), SUM(d.total_cash), SUM(d.total_check),
                   SUM(CASE WHEN d.cleared_on IS NULL OR d.cleared_on > :t THEN d.total_amount ELSE 0 END)
                 FROM cash.deposit d JOIN cash.bank_account b ON b.id = d.bank_account_id
-                WHERE d.deposit_date BETWEEN :f AND :t AND (:all = 1 OR b.org_unit_id IN (:units))
-                GROUP BY d.fund_code, b.code, b.bank_name ORDER BY d.fund_code, b.code""").param("f", from).param("t", to).param("all", filter.sqlAll())
+                WHERE d.deposit_date BETWEEN :f AND :t AND (:all = 1 OR b.org_unit_id IN (:units)) AND\s""" + bf.sql() + """
+                GROUP BY d.fund_code, b.code, b.bank_name ORDER BY d.fund_code, b.code""").params(bf.params()).param("f", from).param("t", to).param("all", filter.sqlAll())
                 .param("units", filter.sqlUnits()).query((rs, n) -> new Object[] {new BankSummary(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4),
                         rs.getBigDecimal(5), rs.getBigDecimal(8)), rs.getBigDecimal(6), rs.getBigDecimal(7)}).list();
         var undeposited = new HashMap<String, BigDecimal>();
@@ -767,14 +815,16 @@ class CollectionDesk {
                 SELECT r.fund_code, SUM(p.amount) FROM cash.receipt r JOIN cash.receipt_payment p ON p.receipt_id = r.id AND p.method IN ('CASH', 'CHECK')
                   LEFT JOIN cash.deposit d ON d.id = r.deposit_id
                 WHERE r.receipt_date <= :t AND r.status <> 'CANCELLED' AND (d.id IS NULL OR d.deposit_date > :t) AND (:all = 1 OR r.org_unit_id IN (:units))
-                GROUP BY r.fund_code""").param("t", to).param("all", filter.sqlAll()).param("units", filter.sqlUnits())
+                  AND\s""" + rf.sql() + """
+                GROUP BY r.fund_code""").params(rf.params()).param("t", to).param("all", filter.sqlAll()).param("units", filter.sqlUnits())
                 .query((rs, n) -> undeposited.put(rs.getString(1), rs.getBigDecimal(2))).list();
         var unsettled = new HashMap<String, BigDecimal>();
         jdbc.sql("""
                 SELECT r.fund_code, SUM(p.amount) FROM cash.receipt r JOIN cash.receipt_payment p ON p.receipt_id = r.id AND p.method = 'CARD'
                   LEFT JOIN cash.card_settlement s ON s.id = p.card_settlement_id
                 WHERE r.receipt_date <= :t AND r.status <> 'CANCELLED' AND (s.id IS NULL OR s.settlement_date > :t) AND (:all = 1 OR r.org_unit_id IN (:units))
-                GROUP BY r.fund_code""").param("t", to).param("all", filter.sqlAll()).param("units", filter.sqlUnits())
+                  AND\s""" + rf.sql() + """
+                GROUP BY r.fund_code""").params(rf.params()).param("t", to).param("all", filter.sqlAll()).param("units", filter.sqlUnits())
                 .query((rs, n) -> unsettled.put(rs.getString(1), rs.getBigDecimal(2))).list();
         var funds = new TreeMap<String, BigDecimal[]>();
         for (var t : types) {

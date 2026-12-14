@@ -41,11 +41,16 @@ public final class IdentityFixtures {
     }
 
     public void activeGrant(long userId, String roleCode, Long orgUnitId, boolean includeDescendants) {
+        activeGrant(userId, roleCode, orgUnitId, includeDescendants, null);
+    }
+
+    /** A grant limited to an office (with or without the units below it) and/or a fund, active from today. */
+    public void activeGrant(long userId, String roleCode, Long orgUnitId, boolean includeDescendants, String fundCode) {
         tx.executeWithoutResult(s -> {
             var role = roles.findByCode(roleCode).orElseThrow();
             var g = RoleGrant.bootstrap(userId, role.getId(), LocalDate.now().minusDays(1), Instant.now());
-            if (orgUnitId != null) {
-                g = new RoleGrant(userId, role.getId(), orgUnitId, includeDescendants, null,
+            if (orgUnitId != null || fundCode != null) {
+                g = new RoleGrant(userId, role.getId(), orgUnitId, includeDescendants, fundCode,
                         ph.gov.pcso.fas.shared.time.EffectivePeriod.openFrom(LocalDate.now().minusDays(1)), null,
                         Instant.now(), "test fixture");
                 g.approve(user("Fixture Approver " + UUID.randomUUID()), Instant.now(), "test fixture");

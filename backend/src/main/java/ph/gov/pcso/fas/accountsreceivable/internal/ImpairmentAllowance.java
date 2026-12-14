@@ -124,6 +124,7 @@ class ImpairmentAllowanceService {
 
     @Transactional(readOnly = true)
     public Preview preview(LocalDate asOf, String fundCode) {
+        // entity-wide: the matrix covers every office's receivables of the fund and the fund's ledger balance (Inc 165)
         access.require(AgentService.READ);
         return compute(asOf == null ? clock.today() : asOf, fund(fundCode));
     }
@@ -170,7 +171,7 @@ class ImpairmentAllowanceService {
 
     @Transactional
     public RunView propose(RunInput in) {
-        access.require(PREPARE);
+        access.require(PREPARE); // entity-wide per fund, as the preview (Inc 165)
         var asOf = in.asOf() == null ? clock.today() : in.asOf();
         if (asOf.isAfter(clock.today())) {
             throw new Errors.RuleViolation("FUTURE_DATE", "The allowance is computed as of today or an earlier date");
@@ -246,8 +247,9 @@ class ImpairmentAllowanceService {
 
     @Transactional(readOnly = true)
     public List<RunView> list() {
-        access.require(AgentService.READ);
-        return jdbc.sql("SELECT public_id FROM ar.impairment_allowance ORDER BY as_of DESC, id DESC").query(UUID.class).list().stream().map(this::get).toList();
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(AgentService.READ), "org_unit_id", "fund_code", "sc");
+        return jdbc.sql("SELECT public_id FROM ar.impairment_allowance WHERE " + f.sql() + " ORDER BY as_of DESC, id DESC").params(f.params())
+                .query(UUID.class).list().stream().map(this::get).toList();
     }
 
     private RunView get(UUID id) {

@@ -47,7 +47,7 @@ class RatioHistory {
 
     @Transactional(readOnly = true)
     public History history(UUID gameId) {
-        access.require(GameService.READ);
+        access.requireAny(GameService.READ); // reference for every office
         var game = games.findByPublicId(gameId).orElseThrow(() -> new Errors.NotFound("Game"));
         var spans = new ArrayList<Span>();
         AllocationRules.Rule last = null;

@@ -65,8 +65,9 @@ class AssetImageService {
 
     @Transactional(readOnly = true)
     public Gallery gallery(UUID assetId, boolean withRemoved) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
         var a = assets.findByPublicId(assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.READ, a.getOrgUnitId(), a.getFundCode(), "Asset");
         var images = jdbc.sql("""
                 SELECT public_id, attachment_id, caption, taken_on, uploaded_by, uploaded_at, status, removed_by, removed_at, remove_reason, retain_until
                 FROM fa.asset_image WHERE asset_id = :a AND (:all = 1 OR status = 'ACTIVE') ORDER BY uploaded_at""").param("a", a.getId())
@@ -88,8 +89,9 @@ class AssetImageService {
 
     @Transactional
     public ImageView upload(UUID assetId, String fileName, long size, InputStream content, String caption, LocalDate takenOn) throws IOException {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = assets.findByPublicId(assetId).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         var s = settings.images(clock.today());
         var name = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
         if (!(name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg"))) {
@@ -124,13 +126,16 @@ class AssetImageService {
 
     @Transactional
     public ImageView remove(UUID imageId, String reason) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Give the reason for removing the photo");
         }
-        var row = jdbc.sql("SELECT a.public_id, a.property_no, i.status FROM fa.asset_image i JOIN fa.asset a ON a.id = i.asset_id WHERE i.public_id = :id")
-                .param("id", imageId).query((rs, n) -> new Object[] {rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)}).optional()
-                .orElseThrow(() -> new Errors.NotFound("Photo"));
+        var row = jdbc.sql("""
+                SELECT a.public_id, a.property_no, i.status, a.org_unit_id, a.fund_code FROM fa.asset_image i JOIN fa.asset a ON a.id = i.asset_id
+                WHERE i.public_id = :id""")
+                .param("id", imageId).query((rs, n) -> new Object[] {rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5)})
+                .optional().orElseThrow(() -> new Errors.NotFound("Photo"));
+        access.requireRecord(Fa.MANAGE, (Long) row[3], (String) row[4], "Photo");
         if ("REMOVED".equals(row[2])) {
             throw new Errors.Conflict("ALREADY_REMOVED", "The photo is already removed");
         }
@@ -156,9 +161,11 @@ class AssetImageService {
 class AssetImagePolicy implements AttachmentAccessPolicy {
 
     private final AccessGuard access;
+    private final JdbcClient jdbc;
 
-    AssetImagePolicy(AccessGuard access) {
+    AssetImagePolicy(AccessGuard access, JdbcClient jdbc) {
         this.access = access;
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -168,6 +175,14 @@ class AssetImagePolicy implements AttachmentAccessPolicy {
 
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can(Fa.READ, AccessGuard.Scope.ANY);
+        // the photo's asset must be in the user's offices (Inc 166)
+        UUID id;
+        try {
+            id = UUID.fromString(ownerRef);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return jdbc.sql("SELECT a.org_unit_id, a.fund_code FROM fa.asset_image i JOIN fa.asset a ON a.id = i.asset_id WHERE i.public_id = :id")
+                .param("id", id).query((rs, n) -> access.can(Fa.READ, AccessGuard.Scope.of(rs.getLong(1), rs.getString(2)))).optional().orElse(false);
     }
 }

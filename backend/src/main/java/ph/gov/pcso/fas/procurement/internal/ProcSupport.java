@@ -98,9 +98,13 @@ class ProcConfigValidator implements ConfigValueValidator {
 class ProcAttachmentPolicy implements AttachmentAccessPolicy {
 
     private final AccessGuard access;
+    private final PurchaseRequestRepository prs;
+    private final PurchaseOrderRepository pos;
 
-    ProcAttachmentPolicy(AccessGuard access) {
+    ProcAttachmentPolicy(AccessGuard access, PurchaseRequestRepository prs, PurchaseOrderRepository pos) {
         this.access = access;
+        this.prs = prs;
+        this.pos = pos;
     }
 
     @Override
@@ -108,9 +112,26 @@ class ProcAttachmentPolicy implements AttachmentAccessPolicy {
         return Proc.OWNER;
     }
 
+    /** Only for the PR's or PO's office and fund (Inc 166); owner refs are "PR:<id>" or "PO:<id>". */
     @Override
     public boolean canRead(String ownerRef) {
-        return access.can(Proc.READ, AccessGuard.Scope.ANY);
+        if (ownerRef == null || ownerRef.indexOf(':') < 0) {
+            return false;
+        }
+        UUID id;
+        try {
+            id = UUID.fromString(ownerRef.substring(ownerRef.indexOf(':') + 1));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        var kind = ownerRef.substring(0, ownerRef.indexOf(':'));
+        if (kind.equals("PR")) {
+            return prs.findByPublicId(id).map(p -> access.can(Proc.READ, AccessGuard.Scope.of(p.getOrgUnitId(), p.getFundCode()))).orElse(false);
+        }
+        if (kind.equals("PO")) {
+            return pos.findByPublicId(id).map(p -> access.can(Proc.READ, AccessGuard.Scope.of(p.getOrgUnitId(), p.getFundCode()))).orElse(false);
+        }
+        return false;
     }
 }
 

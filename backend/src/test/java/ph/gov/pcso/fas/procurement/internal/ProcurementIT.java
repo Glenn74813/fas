@@ -342,4 +342,26 @@ class ProcurementIT extends SqlServerIntegrationTest {
         });
         assertThat(Actors.as(requisitioner, () -> requests.get(pr.id())).attachments()).extracting(ProcAttachments.FileView::id).containsExactly(file.id());
     }
+
+    /** SEC-XBRANCH-PROC-01 (Inc 166, TOR 1.6): a branch requisitioner lists and opens its own office's requests only, and cannot raise one for another office. */
+    @Test
+    @org.junit.jupiter.api.Tag("TOR-1.6")
+    void aBranchSeesAndRaisesItsOwnPurchaseRequestsOnly() {
+        catalogued("PEN" + sfx, "box");
+        java.util.function.Function<UUID, PurchaseRequestService.PrInput> input = office -> new PurchaseRequestService.PrInput("CHARITY", office, null,
+                "Branch scope " + sfx, today.plusDays(30),
+                List.of(new PurchaseRequestService.LineInput(office, expense, "PEN" + sfx, "Ballpen", "box", BigDecimal.ONE, BigDecimal.TEN)));
+        var mine = Actors.as(requisitioner, () -> requests.save(null, input.apply(officeA)));
+        var theirs = Actors.as(requisitioner, () -> requests.save(null, input.apply(officeB)));
+        var fx = new IdentityFixtures(ctx);
+        var branch = fx.user("Office A Requisitioner");
+        fx.activeGrant(branch, "REQUISITIONER", ctx.getBean(ph.gov.pcso.fas.identity.OrgScopeResolver.class).idOf(officeA).orElseThrow(), true);
+        assertThat(Actors.as(branch, () -> requests.list(null, today.minusDays(1), today.plusDays(1)))).extracting(PurchaseRequestService.PrView::id)
+                .contains(mine.id()).doesNotContain(theirs.id());
+        assertThat(Actors.as(requisitioner, () -> requests.list(null, today.minusDays(1), today.plusDays(1)))).extracting(PurchaseRequestService.PrView::id)
+                .contains(mine.id(), theirs.id());
+        assertThatThrownBy(() -> Actors.as(branch, () -> requests.get(theirs.id()))).isInstanceOf(Errors.NotFound.class);
+        assertThatThrownBy(() -> Actors.as(branch, () -> requests.save(null, input.apply(officeB)))).isInstanceOf(Errors.Forbidden.class);
+        assertThat(Actors.as(branch, () -> requests.save(null, input.apply(officeA))).id()).isNotNull();
+    }
 }

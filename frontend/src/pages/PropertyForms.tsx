@@ -1,8 +1,9 @@
+import { useOfficeUnits } from '../app/offices'
 import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableFooter, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { AssetClass, Ref, UnitNode } from '../api/types'
+import type { AssetClass, Ref } from '../api/types'
 import { ErrorAlert, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { CoaReports, PrintButton } from '../app/PrintDocument'
 import { useSession } from '../app/session'
@@ -182,8 +183,8 @@ function Leases({ asOf }: { asOf: string }) {
 
 function LeaseDialog({ onClose }: { onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
-  const [f, setF] = useState({ role: 'LESSOR', property: '', location: '', areaSqm: '', party: '', contractNo: '', startDate: today(), endDate: today(), monthlyRental: '', deposit: '', escalation: '', fundCode: '', orgUnitId: '', remarks: '' })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
+  const [f, setF] = useState({ role: 'LESSOR', property: '', location: '', areaSqm: '', party: '', contractNo: '', startDate: today(), endDate: today(), monthlyRental: '', deposit: '', escalation: '', fundCode: '', orgUnitId: units.defaultId, remarks: '' })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const save = useAction(() => api('/api/v1/property/forms/leases', { method: 'POST', body: { ...f, areaSqm: f.areaSqm || null, deposit: f.deposit || null, escalation: f.escalation || null, remarks: f.remarks || null, assetId: null } }), [['fa-leases']])
   return (

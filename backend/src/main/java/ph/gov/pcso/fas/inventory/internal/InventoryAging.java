@@ -117,7 +117,8 @@ class InventoryAging {
     /** As above for the warehouses of the offices under a unit of a reporting dimension (TOR 1.2). */
     @Transactional(readOnly = true)
     public Report aging(LocalDate asOf, String fundCode, String categoryCode, List<Integer> bucketDays, Integer nonMovingDays, ReportingDimensions.By dimension) {
-        access.require(MasterDataService.READ);
+        // the stock of the user's warehouses and funds (Inc 166)
+        var sc = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(MasterDataService.READ), "w.org_unit_id", "m.fund_code", "sc");
         var date = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimension, date);
         var limits = limits(bucketDays);
@@ -138,9 +139,9 @@ class InventoryAging {
                       GROUP BY item_id, warehouse_id, fund_code) last ON last.last_id = m.id
                 JOIN inv.item i ON i.id = m.item_id JOIN inv.item_category c ON c.id = i.category_id JOIN inv.warehouse w ON w.id = m.warehouse_id
                 WHERE m.balance_qty > 0 AND (:fund IS NULL OR m.fund_code = :fund) AND (:cat IS NULL OR c.code = :cat)
-                  AND (:allUnits = 1 OR w.org_unit_id IN (:units))
-                ORDER BY c.code, i.item_code, w.code, m.fund_code""").param("d", date).param("fund", fund).param("cat", category)
-                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
+                  AND (:allUnits = 1 OR w.org_unit_id IN (:units)) AND\s""" + sc.sql()
+                + " ORDER BY c.code, i.item_code, w.code, m.fund_code").param("d", date).param("fund", fund).param("cat", category)
+                .param("allUnits", by.sqlAll()).param("units", by.sqlUnits()).params(sc.params())
                 .query((rs, n) -> new Card(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6),
                         rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getBigDecimal(10))).list();
 

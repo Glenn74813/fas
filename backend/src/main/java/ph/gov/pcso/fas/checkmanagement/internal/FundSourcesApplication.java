@@ -70,15 +70,17 @@ class FundSourcesApplication {
 
     @Transactional(readOnly = true)
     public Statement statement(LocalDate from, LocalDate to, String fundCode, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var end = to == null ? clock.today() : to;
         var start = from == null ? end.withDayOfMonth(1) : from;
         if (end.isBefore(start)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
         }
         var by = dimensions.filter(dimension == null ? ReportingDimensions.By.ALL : dimension, end);
-        var units = by.all() ? null : by.sqlUnits();
-        var fund = fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT);
+        // Inc 164: narrowed to the user's offices and fund
+        var narrowed = visible.narrow(by.all() ? null : by.unitIds(), fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT));
+        var units = narrowed.orgUnitIds() == null ? null : narrowed.orgUnitIds().isEmpty() ? List.of(-1L) : List.copyOf(narrowed.orgUnitIds());
+        var fund = narrowed.fundCode();
         var accounts = chart.chartOn(end);
         var names = new HashMap<Long, ChartApi.AccountRef>();
         accounts.forEach(a -> names.put(a.id(), a));

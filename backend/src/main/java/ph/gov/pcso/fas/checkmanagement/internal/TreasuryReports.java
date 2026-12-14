@@ -78,6 +78,14 @@ class TreasuryReports {
             LocalDate clearedOn, String reason, Long signed1By, Long signed2By, Long signed3By) {
     }
 
+    /** The checks of {@code where} on bank accounts in {@code visible} only (Inc 164). */
+    private List<Row> rows(ph.gov.pcso.fas.shared.security.DataScope visible, String where, Map<String, Object> params) {
+        var inScope = BankAccountDirectory.inScope(visible, "c.bank_account_id", "tr");
+        var all = new HashMap<String, Object>(params);
+        all.putAll(inScope.params());
+        return rows("(" + where + ") AND " + inScope.sql(), all);
+    }
+
     private List<Row> rows(String where, Map<String, Object> params) {
         return jdbc.sql("""
                 SELECT c.id, c.public_id, c.check_no, c.bank_account_id, c.dv_id, c.payee_name, c.amount, c.check_date, c.status, c.prepared_by,
@@ -85,7 +93,7 @@ class TreasuryReports {
                        c.signed1_by, c.signed2_by, c.signed3_by
                 FROM chk.[check] c WHERE %s
                 ORDER BY c.check_date, c.bank_account_id, c.check_no
-                """.formatted(where)).params(params).query((rs, n) -> new Row(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3),
+\s""".formatted(where)).params(params).query((rs, n) -> new Row(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3),
                         rs.getLong(4), rs.getLong(5), rs.getString(6), rs.getBigDecimal(7), rs.getObject(8, LocalDate.class), rs.getString(9),
                         rs.getLong(10), instant(rs.getObject(11, LocalDateTime.class)), instant(rs.getObject(12, LocalDateTime.class)),
                         instant(rs.getObject(13, LocalDateTime.class)), instant(rs.getObject(14, LocalDateTime.class)), rs.getString(15),
@@ -151,18 +159,19 @@ class TreasuryReports {
     /** As above for the checks of vouchers of the offices under a unit of a reporting dimension (TOR 1.2). */
     @Transactional(readOnly = true)
     public CheckDisbursementRecord checkDisbursementRecord(UUID bankAccountId, LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
         var by = dimensions.filter(dimension, to);
         if (bankAccountId == null) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the bank account");
         }
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(CheckService.READ, bank.orgUnitId(), bank.fundCode(), "Bank account"); // Inc 164
         var l = new Lookups();
         var out = new ArrayList<RecordRow>();
         var running = BigDecimal.ZERO;
         long cancelled = 0;
-        for (var r : rows("c.bank_account_id = :bank AND c.check_date BETWEEN :from AND :to", Map.of("bank", bank.id(), "from", from, "to", to))) {
+        for (var r : rows(visible, "c.bank_account_id = :bank AND c.check_date BETWEEN :from AND :to", Map.of("bank", bank.id(), "from", from, "to", to))) {
             var dv = l.dv(r.dvId());
             if (!by.includes(dv.orgUnitId())) {
                 continue;
@@ -196,7 +205,7 @@ class TreasuryReports {
 
     @Transactional(readOnly = true)
     public ChecksDisbursed checksDisbursed(UUID bankAccountId, String fundCode, LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
         var by = dimensions.filter(dimension, to);
         var fund = upper(fundCode);
@@ -206,7 +215,7 @@ class TreasuryReports {
         params.put("bank", new SqlParameterValue(Types.BIGINT, bankId(bankAccountId)));
         var l = new Lookups();
         var out = new ArrayList<DisbursedRow>();
-        for (var r : rows("c.released_at >= :start AND c.released_at < :end AND (:bank IS NULL OR c.bank_account_id = :bank)", params)) {
+        for (var r : rows(visible, "c.released_at >= :start AND c.released_at < :end AND (:bank IS NULL OR c.bank_account_id = :bank)", params)) {
             var dv = l.dv(r.dvId());
             if (fund != null && !fund.equals(dv.fundCode()) || !by.includes(dv.orgUnitId())) {
                 continue;
@@ -232,13 +241,13 @@ class TreasuryReports {
 
     @Transactional(readOnly = true)
     public List<PendingRow> notYetAvailable(UUID bankAccountId, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var by = dimensions.filter(dimension, clock.today());
         var params = new HashMap<String, Object>();
         params.put("bank", new SqlParameterValue(Types.BIGINT, bankId(bankAccountId)));
         var l = new Lookups();
         var today = clock.today();
-        return rows("c.status IN ('PREPARED', 'PARTLY_SIGNED') AND (:bank IS NULL OR c.bank_account_id = :bank)", params).stream()
+        return rows(visible, "c.status IN ('PREPARED', 'PARTLY_SIGNED') AND (:bank IS NULL OR c.bank_account_id = :bank)", params).stream()
                 .filter(r -> by.includes(l.dv(r.dvId()).orgUnitId()))
                 .map(r -> new PendingRow(r.publicId(), l.bank(r.bankId()).code(), r.checkNo(), r.checkDate(), l.dv(r.dvId()).dvNo(), r.payee(), r.amount(),
                         r.signed1At() == null && r.signed2At() == null ? "Both signatures" : r.signed1At() == null ? "Countersignature" : "Principal signature",
@@ -260,11 +269,11 @@ class TreasuryReports {
      */
     @Transactional(readOnly = true)
     public PreparationTimes preparationTimes(LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
         var l = new Lookups();
         var byUser = new TreeMap<String, List<Row>>();
-        for (var r : rows("c.prepared_at >= :start AND c.prepared_at < :end AND c.status <> 'CANCELLED'",
+        for (var r : rows(visible, "c.prepared_at >= :start AND c.prepared_at < :end AND c.status <> 'CANCELLED'",
                 Map.of("start", utcStart(from), "end", utcStart(to.plusDays(1))))) {
             byUser.computeIfAbsent(l.user(r.preparedBy()), k -> new ArrayList<>()).add(r);
         }
@@ -339,7 +348,7 @@ class TreasuryReports {
 
     @Transactional(readOnly = true)
     public StaleMonitor stale(LocalDate asOf, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var date = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimension, date);
         var rule = stalePeriod.on(date).orElse(null);
@@ -347,7 +356,7 @@ class TreasuryReports {
         var l = new Lookups();
         var due = new ArrayList<StaleRow>();
         var tagged = new ArrayList<StaleRow>();
-        for (var r : rows("c.status IN ('RELEASED', 'STALE_PENDING', 'STALE') AND c.cleared_on IS NULL AND c.check_date <= :d", Map.of("d", date))) {
+        for (var r : rows(visible, "c.status IN ('RELEASED', 'STALE_PENDING', 'STALE') AND c.cleared_on IS NULL AND c.check_date <= :d", Map.of("d", date))) {
             if (!by.includes(l.dv(r.dvId()).orgUnitId())) {
                 continue;
             }
@@ -380,7 +389,7 @@ class TreasuryReports {
     /** As above for the checks of vouchers of the offices under a unit of a reporting dimension (TOR 1.2). */
     @Transactional(readOnly = true)
     public List<FundRow> byFund(LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
         var by = dimensions.filter(dimension, to);
         var l = new Lookups();
@@ -389,7 +398,7 @@ class TreasuryReports {
                 BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO});
         var endUtc = utcStart(to.plusDays(1)).toInstant(ZoneOffset.UTC);
         var startUtc = utcStart(from).toInstant(ZoneOffset.UTC);
-        for (var r : rows("c.check_date <= :to", Map.of("to", to))) {
+        for (var r : rows(visible, "c.check_date <= :to", Map.of("to", to))) {
             if (!by.includes(l.dv(r.dvId()).orgUnitId())) {
                 continue;
             }
@@ -438,16 +447,19 @@ class TreasuryReports {
      */
     @Transactional(readOnly = true)
     public List<FundRequirement> cashRequirement(String fundCode) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var today = clock.today();
         var byFund = new TreeMap<String, List<RequirementRow>>();
         for (var dv : vouchers.approvedUnpaid(fundCode)) {
+            if (!visible.allows(dv.orgUnitId(), dv.fundCode())) {
+                continue; // Inc 164: the user's offices' vouchers and bank accounts only
+            }
             byFund.computeIfAbsent(dv.fundCode(), k -> new ArrayList<>()).add(new RequirementRow(dv.publicId(), dv.dvNo(), dv.dvDate(), dv.payeeName(),
                     dv.particulars(), dv.netAmount(), ChronoUnit.DAYS.between(dv.dvDate(), today), dv.paymentMethod() != null));
         }
         var balances = new LinkedHashMap<String, BigDecimal>();
         for (var b : banks.all()) {
-            if (b.active() && (fundCode == null || fundCode.isBlank() || b.fundCode().equalsIgnoreCase(fundCode.trim()))) {
+            if (b.active() && (fundCode == null || fundCode.isBlank() || b.fundCode().equalsIgnoreCase(fundCode.trim())) && visible.allows(b.orgUnitId(), b.fundCode())) {
                 balances.merge(b.fundCode(), ledger.bookBalance(b.glAccountCode(), b.fundCode()), BigDecimal::add);
                 byFund.computeIfAbsent(b.fundCode(), k -> new ArrayList<>());
             }

@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import ph.gov.pcso.fas.documents.ReportDocuments;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.systemconfiguration.ConfigLookup;
 
@@ -51,13 +52,13 @@ class TaxesWithheldDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> schedule(Request r) {
-        access.require("ap:dv:read");
+        var f = OfficeFilter.of(access.requireAny("ap:dv:read"), "d.org_unit_id", "d.fund_code", "sc"); // the user's offices' vouchers (Inc 165)
         var p = r.period();
         var rows = jdbc.sql("""
                 SELECT YEAR(d.paid_at), MONTH(d.paid_at), t.tax_code, MAX(t.description), COUNT(DISTINCT d.id), SUM(t.base_amount), SUM(t.amount)
                 FROM ap.dv_tax t JOIN ap.disbursement_voucher d ON d.id = t.dv_id
-                WHERE d.status = 'PAID' AND CAST(d.paid_at AS DATE) BETWEEN :from AND :to AND t.amount > 0
-                GROUP BY YEAR(d.paid_at), MONTH(d.paid_at), t.tax_code ORDER BY 1, 2, 3""").param("from", p[0]).param("to", p[1])
+                WHERE d.status = 'PAID' AND CAST(d.paid_at AS DATE) BETWEEN :from AND :to AND t.amount > 0 AND {office}
+                GROUP BY YEAR(d.paid_at), MONTH(d.paid_at), t.tax_code ORDER BY 1, 2, 3""".replace("{office}", f.sql())).params(f.params()).param("from", p[0]).param("to", p[1])
                 .query((rs, n) -> new Object[] {YearMonth.of(rs.getInt(1), rs.getInt(2)), rs.getString(3), rs.getString(4), rs.getInt(5), rs.getBigDecimal(6),
                     rs.getBigDecimal(7)}).list();
         var out = new ArrayList<Map<String, Object>>();

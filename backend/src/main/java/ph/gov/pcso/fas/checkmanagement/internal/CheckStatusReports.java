@@ -109,6 +109,11 @@ class CheckStatusReports {
             Instant releasedAt, Long releasedBy, String releasedTo, LocalDate clearedOn, String reason, String cancelKind) {
     }
 
+    /** The checks of {@code where} on the run's bank accounts in scope (Inc 164); {@code params} from {@link Run#params()}. */
+    private List<Row> rows(Run run, String where, Map<String, Object> params) {
+        return rows("(" + where + ") AND " + run.inScope.sql(), params);
+    }
+
     private List<Row> rows(String where, Map<String, Object> params) {
         return jdbc.sql("""
                 SELECT c.id, c.public_id, c.check_no, c.bank_account_id, c.dv_id, c.payee_name, c.amount, c.check_date, c.status, c.prepared_by, c.prepared_at,
@@ -166,12 +171,17 @@ class CheckStatusReports {
         final ReportingDimensions.Filter by;
         final Filters filters;
         final Long bankId;
+        final ph.gov.pcso.fas.shared.security.OfficeFilter inScope;
 
-        Run(Filters f, LocalDate asOf) {
+        Run(Filters f, LocalDate asOf, ph.gov.pcso.fas.shared.security.DataScope visible) {
             this.filters = f;
             this.by = dimensions.filter(f.dimension(), asOf);
-            this.bankId = f.bankAccountId() == null ? null : banks.find(f.bankAccountId()).map(BankAccountDirectory.BankAccountRef::id)
-                    .orElseThrow(() -> new Errors.NotFound("Bank account"));
+            var chosen = f.bankAccountId() == null ? null : banks.find(f.bankAccountId()).orElseThrow(() -> new Errors.NotFound("Bank account"));
+            if (chosen != null && !visible.allows(chosen.orgUnitId(), chosen.fundCode())) {
+                throw access.outOfScope(CheckService.READ, "Bank account"); // Inc 164
+            }
+            this.bankId = chosen == null ? null : chosen.id();
+            this.inScope = BankAccountDirectory.inScope(visible, "c.bank_account_id", "sr");
         }
 
         DisbursementApi.Payable dv(long id) {
@@ -199,6 +209,7 @@ class CheckStatusReports {
         Map<String, Object> params() {
             var p = new HashMap<String, Object>();
             p.put("bank", new SqlParameterValue(Types.BIGINT, bankId));
+            p.putAll(inScope.params());
             return p;
         }
     }
@@ -261,13 +272,13 @@ class CheckStatusReports {
      */
     @Transactional(readOnly = true)
     public StatusReport status(LocalDate from, LocalDate to, Filters filters) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
-        var run = new Run(filters, to);
+        var run = new Run(filters, to, visible);
         var p = run.params();
         p.put("from", from);
         p.put("to", to);
-        var list = rows("c.check_date BETWEEN :from AND :to AND (:bank IS NULL OR c.bank_account_id = :bank)", p).stream().filter(run::wanted).toList();
+        var list = rows(run, "c.check_date BETWEEN :from AND :to AND (:bank IS NULL OR c.bank_account_id = :bank)", p).stream().filter(run::wanted).toList();
         var history = history(list);
         var end = utcStart(to.plusDays(1)).toInstant(ZoneOffset.UTC);
         var out = new ArrayList<StatusRow>();
@@ -326,13 +337,13 @@ class CheckStatusReports {
      */
     @Transactional(readOnly = true)
     public CancelReport cancelled(LocalDate from, LocalDate to, Filters filters) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
-        var run = new Run(filters, to);
+        var run = new Run(filters, to, visible);
         var p = run.params();
         p.put("start", utcStart(from));
         p.put("end", utcStart(to.plusDays(1)));
-        var list = rows("""
+        var list = rows(run, """
                 c.status IN ('CANCEL_PENDING', 'CANCELLED') AND (:bank IS NULL OR c.bank_account_id = :bank)
                 AND EXISTS (SELECT 1 FROM chk.check_status_history h WHERE h.check_id = c.id AND h.to_status = 'CANCEL_PENDING'
                             AND h.changed_at >= :start AND h.changed_at < :end)""", p).stream().filter(run::wanted).toList();
@@ -381,10 +392,10 @@ class CheckStatusReports {
     /** Checks signed by every signatory their amount needs and not yet released: on hand, available for release. */
     @Transactional(readOnly = true)
     public ReleaseReport availableForRelease(Filters filters) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var today = clock.today();
-        var run = new Run(filters, today);
-        var list = rows("c.status = 'AVAILABLE' AND (:bank IS NULL OR c.bank_account_id = :bank)", run.params()).stream().filter(run::wanted).toList();
+        var run = new Run(filters, today, visible);
+        var list = rows(run, "c.status = 'AVAILABLE' AND (:bank IS NULL OR c.bank_account_id = :bank)", run.params()).stream().filter(run::wanted).toList();
         var history = history(list);
         var out = new ArrayList<ReleaseRow>();
         for (var r : list) {
@@ -401,10 +412,10 @@ class CheckStatusReports {
      */
     @Transactional(readOnly = true)
     public ReleaseReport notYetAvailable(Filters filters) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         var today = clock.today();
-        var run = new Run(filters, today);
-        var list = rows("c.status IN ('PREPARED', 'PARTLY_SIGNED', 'CANCEL_PENDING') AND (:bank IS NULL OR c.bank_account_id = :bank)", run.params())
+        var run = new Run(filters, today, visible);
+        var list = rows(run, "c.status IN ('PREPARED', 'PARTLY_SIGNED', 'CANCEL_PENDING') AND (:bank IS NULL OR c.bank_account_id = :bank)", run.params())
                 .stream().filter(run::wanted).toList();
         var history = history(list);
         var out = new ArrayList<ReleaseRow>();
@@ -469,16 +480,16 @@ class CheckStatusReports {
      */
     @Transactional(readOnly = true)
     public TimeMonitor timeMonitor(LocalDate from, LocalDate to, Filters filters) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
-        var run = new Run(filters, to);
+        var run = new Run(filters, to, visible);
         Integer target = config.effective(SLA_KEY, to).map(v -> Integer.parseInt(v.value().trim())).orElse(null);
         var basis = config.effective(SLA_BASIS_KEY, to).map(v -> v.value().trim().toUpperCase()).filter("WORKING_HOURS"::equals).orElse("ELAPSED_HOURS");
         var working = "WORKING_HOURS".equals(basis) && workingHours != null ? workingHours.workingMinutes() : null;
         var p = run.params();
         p.put("start", utcStart(from));
         p.put("end", utcStart(to.plusDays(1)));
-        var list = rows("c.prepared_at >= :start AND c.prepared_at < :end AND c.status NOT IN ('CANCELLED', 'CANCEL_PENDING') "
+        var list = rows(run, "c.prepared_at >= :start AND c.prepared_at < :end AND c.status NOT IN ('CANCELLED', 'CANCEL_PENDING') "
                 + "AND (:bank IS NULL OR c.bank_account_id = :bank)", p).stream().filter(run::wanted).toList();
         var history = history(list);
         var now = clock.now();
@@ -544,13 +555,13 @@ class CheckStatusReports {
      */
     @Transactional(readOnly = true)
     public CheckAdaRecord checkAdaRecord(UUID bankAccountId, LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
         range(from, to);
         if (bankAccountId == null) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the bank account");
         }
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
-        var run = new Run(Filters.of(bankAccountId, null, null), to);
+        var run = new Run(Filters.of(bankAccountId, null, null), to, visible);
         var opening = ledger.bookBalanceAsOf(bank.glAccountCode(), bank.fundCode(), from.minusDays(1));
         var closingBooks = ledger.bookBalanceAsOf(bank.glAccountCode(), bank.fundCode(), to);
         var lines = new ArrayList<CheckAdaRow>();
@@ -562,7 +573,7 @@ class CheckStatusReports {
         var p = run.params();
         p.put("from", from);
         p.put("to", to);
-        for (var r : rows("c.bank_account_id = :bank AND c.check_date BETWEEN :from AND :to", p)) {
+        for (var r : rows(run, "c.bank_account_id = :bank AND c.check_date BETWEEN :from AND :to", p)) {
             var dv = run.dv(r.dvId());
             var cancelled = "CANCELLED".equals(r.status());
             lines.add(new CheckAdaRow(r.checkDate(), dv.dvNo(), dv.dvDate(), r.checkNo(), r.checkDate(), manila(r.releasedAt()), r.payee(), dv.particulars(),

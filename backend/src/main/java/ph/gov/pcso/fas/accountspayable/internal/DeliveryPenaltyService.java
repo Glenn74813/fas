@@ -124,8 +124,9 @@ class DeliveryPenaltyService {
 
     @Transactional(readOnly = true)
     public Assessment assess(UUID invoiceId) {
-        access.require(VoucherService.READ);
+        access.requireAny(VoucherService.READ);
         var inv = invoices.findByPublicId(invoiceId).orElseThrow(() -> new Errors.NotFound("Supplier invoice"));
+        access.requireRecord(VoucherService.READ, inv.getOrgUnitId(), inv.getFundCode(), "Supplier invoice");
         return new Assessment(compute(inv), current(inv.getId()));
     }
 
@@ -187,8 +188,9 @@ class DeliveryPenaltyService {
     /** The AP clerk submits the final penalty (TOR 13.13: "subject to final computation") for approval (TOR 13.14). */
     @Transactional
     public Assessment propose(UUID invoiceId, BigDecimal finalAmount, String reason) {
-        access.require(InvoiceMatchService.CREATE);
+        access.requireAny(InvoiceMatchService.CREATE);
         var inv = invoices.lockByPublicId(invoiceId).orElseThrow(() -> new Errors.NotFound("Supplier invoice"));
+        access.requireRecord(InvoiceMatchService.CREATE, inv.getOrgUnitId(), inv.getFundCode(), "Supplier invoice");
         if (inv.getStatus() != SupplierInvoice.Status.APPROVED) {
             throw new Errors.Conflict("INVOICE_STATUS", "Invoice " + inv.getInvoiceNo() + " is " + inv.getStatus()
                     + "; a penalty is set on an approved invoice before its voucher is prepared");

@@ -183,13 +183,13 @@ class CollectionService {
     /** Natures of collection = subtypes with an approved COLLECTION/REVENUE posting rule. */
     @Transactional(readOnly = true)
     public List<String> natures() {
-        access.require(REPORT);
+        access.requireAny(REPORT);
         return rules.subtypes(EVENT, REVENUE, clock.today());
     }
 
     @Transactional
     public OpView issueOrder(OpInput in) {
-        access.require(ISSUE_OP);
+        access.requireAny(ISSUE_OP);
         var today = clock.today();
         var problems = new ArrayList<DomainException.Violation>();
         var fund = in.fundCode() == null ? null : in.fundCode().trim().toUpperCase();
@@ -239,6 +239,7 @@ class CollectionService {
         if (!problems.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_ORDER_OF_PAYMENT", "The order of payment has errors", problems);
         }
+        access.require(ISSUE_OP, AccessGuard.Scope.of(unit.get().id(), fund));
         var opId = UUID.randomUUID();
         var number = numbering.allocate(OP_SERIES, scope(fund, unit.get().code()), today, "ORDER_OF_PAYMENT", opId.toString());
         var op = ops.save(new OrderOfPayment(number.number(), fund, unit.get().id(), in.payorName().trim(), blank(in.payorAddress()),
@@ -250,11 +251,12 @@ class CollectionService {
 
     @Transactional
     public OpView cancelOrder(UUID id, String reason) {
-        access.require(ISSUE_OP);
+        access.requireAny(ISSUE_OP);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "A reason is required");
         }
         var op = ops.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Order of payment"));
+        access.requireRecord(ISSUE_OP, op.getOrgUnitId(), op.getFundCode(), "Order of payment");
         op = ops.lockById(op.getId()).orElseThrow();
         op.cancel(reason.trim());
         audit.record(AuditEntry.of(MODULE, "collections", "OP_CANCELLED").object("OrderOfPayment", op.getOpNo()).reason(reason).build());
@@ -263,17 +265,31 @@ class CollectionService {
 
     @Transactional(readOnly = true)
     public List<OpView> orders(String status, LocalDate from, LocalDate to) {
-        access.require(REPORT);
+        var visible = access.requireAny(REPORT);
         OrderOfPayment.Status s = status == null || status.isBlank() ? null : OrderOfPayment.Status.valueOf(status);
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
-        return ops.search(s, f, t, PageRequest.of(0, 500)).stream().map(this::view).toList();
+        if (visible.everything()) {
+            return ops.search(s, f, t, PageRequest.of(0, 500)).stream().map(this::view).toList();
+        }
+        // a branch user: the latest 500 of their offices' orders (Inc 164)
+        var out = new ArrayList<OpView>();
+        for (int page = 0; out.size() < 500; page++) {
+            var batch = ops.search(s, f, t, PageRequest.of(page, 500));
+            batch.stream().filter(o -> visible.allows(o.getOrgUnitId(), o.getFundCode())).limit(500 - out.size()).map(this::view).forEach(out::add);
+            if (batch.size() < 500) {
+                break;
+            }
+        }
+        return out;
     }
 
     @Transactional(readOnly = true)
     public OpView order(String opNo) {
-        access.require(REPORT);
-        return view(ops.findByOpNo(opNo).orElseThrow(() -> new Errors.NotFound("Order of payment " + opNo)));
+        access.requireAny(REPORT);
+        var op = ops.findByOpNo(opNo).orElseThrow(() -> new Errors.NotFound("Order of payment " + opNo));
+        access.requireRecord(REPORT, op.getOrgUnitId(), op.getFundCode(), "Order of payment " + opNo);
+        return view(op);
     }
 
     // --- receipts ---
@@ -289,8 +305,9 @@ class CollectionService {
      */
     @Transactional
     public ReceiptView issueReceipt(String opNo, List<PaymentInput> payments, BigDecimal cashTendered) {
-        access.require(ISSUE_RECEIPT);
+        access.requireAny(ISSUE_RECEIPT);
         var found = ops.findByOpNo(opNo).orElseThrow(() -> new Errors.NotFound("Order of payment " + opNo));
+        access.requireRecord(ISSUE_RECEIPT, found.getOrgUnitId(), found.getFundCode(), "Order of payment " + opNo);
         var op = ops.lockById(found.getId()).orElseThrow();
         if (op.getStatus() != OrderOfPayment.Status.OPEN) {
             throw new Errors.Conflict("OP_STATUS", "Order of payment " + opNo + " is " + op.getStatus());
@@ -459,21 +476,25 @@ class CollectionService {
 
     @Transactional(readOnly = true)
     public ReceiptView receipt(UUID id) {
-        access.require(REPORT);
-        return view(receipts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Receipt")));
+        access.requireAny(REPORT);
+        var r = receipts.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Receipt"));
+        access.requireRecord(REPORT, r.getOrgUnitId(), r.getFundCode(), "Receipt");
+        return view(r);
     }
 
     @Transactional(readOnly = true)
     public List<ReceiptView> undeposited(String fund) {
-        access.require(REPORT);
-        return receipts.undeposited(fund == null || fund.isBlank() ? null : fund.trim().toUpperCase()).stream().map(this::view).toList();
+        var visible = access.requireAny(REPORT);
+        return receipts.undeposited(fund == null || fund.isBlank() ? null : fund.trim().toUpperCase()).stream()
+                .filter(r -> visible.allows(r.getOrgUnitId(), r.getFundCode())).map(this::view).toList();
     }
 
     /** E-mails the payor the receipt's private link again, to {@code email} or the address given with the order of payment. */
     @Transactional
     public ReceiptView send(UUID receiptId, String email) {
-        access.require(ISSUE_RECEIPT);
+        access.requireAny(ISSUE_RECEIPT);
         var r = receipts.findByPublicId(receiptId).orElseThrow(() -> new Errors.NotFound("Receipt"));
+        access.requireRecord(ISSUE_RECEIPT, r.getOrgUnitId(), r.getFundCode(), "Receipt");
         einvoicing.send(r.getPublicId(), email);
         audit.record(AuditEntry.of(MODULE, "collections", "RECEIPT_SENT").object("Receipt", r.getReceiptNo()).build());
         return view(r);
@@ -481,11 +502,12 @@ class CollectionService {
 
     @Transactional
     public ReceiptView requestCancel(UUID receiptId, String reason) {
-        access.require(ISSUE_RECEIPT);
+        access.requireAny(ISSUE_RECEIPT);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the receipt must be cancelled");
         }
         var r = receipts.lockByPublicId(receiptId).orElseThrow(() -> new Errors.NotFound("Receipt"));
+        access.requireRecord(ISSUE_RECEIPT, r.getOrgUnitId(), r.getFundCode(), "Receipt");
         if (r.getPayments().stream().anyMatch(p -> p.getCardSettlementId() != null)) {
             throw new Errors.RuleViolation("CARD_SETTLED", "Receipt " + r.getReceiptNo() + " has a card payment the bank already settled; "
                     + "refund the payor through the acquiring bank instead");
@@ -528,8 +550,9 @@ class CollectionService {
     /** {@code denominations}: the cash deposited by bill and coin, as written on the slip (TOR 10.2.7; optional, must add up to the cash). */
     @Transactional
     public DepositView deposit(UUID bankAccountId, LocalDate date, List<UUID> receiptIds, List<CollectionDesk.Pieces> denominations) {
-        access.require(DEPOSIT);
+        access.requireAny(DEPOSIT);
         var bank = banks.findByPublicId(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(DEPOSIT, bank.getOrgUnitId(), bank.getFundCode(), "Bank account");
         if (!bank.active()) {
             throw new Errors.RuleViolation("BANK_ACCOUNT_CLOSED", "Bank account " + bank.getCode() + " is closed");
         }
@@ -551,6 +574,7 @@ class CollectionService {
         var cash = BigDecimal.ZERO;
         var check = BigDecimal.ZERO;
         for (var r : locked) {
+            access.requireRecord(DEPOSIT, r.getOrgUnitId(), r.getFundCode(), "Receipt");
             if (!r.getFundCode().equals(bank.getFundCode())) {
                 throw new Errors.RuleViolation("FUND_MISMATCH", "Receipt " + r.getReceiptNo() + " is " + r.getFundCode()
                         + " money; bank account " + bank.getCode() + " is for " + bank.getFundCode());
@@ -600,15 +624,20 @@ class CollectionService {
      */
     @Transactional(readOnly = true)
     public Register register(LocalDate from, LocalDate to, ReportingDimensions.By dimension) {
-        access.require(REPORT);
+        var visible = access.requireAny(REPORT);
         if (from == null || to == null || to.isBefore(from)) {
             throw new Errors.RuleViolation("INVALID_RANGE", "Give a from and to date, from not after to");
         }
         var by = dimensions.filter(dimension, to);
-        var bankUnits = new java.util.HashMap<Long, Long>();
-        var rs = receipts.between(from, to).stream().filter(r -> by.includes(r.getOrgUnitId())).map(this::view).toList();
+        var bankAccounts = new java.util.HashMap<Long, BankAccount>();
+        var rs = receipts.between(from, to).stream().filter(r -> by.includes(r.getOrgUnitId()) && visible.allows(r.getOrgUnitId(), r.getFundCode()))
+                .map(this::view).toList();
+        // deposits by the bank account's office and fund (Inc 164)
         var ds = deposits.between(from, to).stream()
-                .filter(d -> by.includes(bankUnits.computeIfAbsent(d.getBankAccountId(), b -> banks.findById(b).map(BankAccount::getOrgUnitId).orElse(null))))
+                .filter(d -> {
+                    var b = bankAccounts.computeIfAbsent(d.getBankAccountId(), id -> banks.findById(id).orElse(null));
+                    return b != null && by.includes(b.getOrgUnitId()) && visible.allows(b.getOrgUnitId(), b.getFundCode());
+                })
                 .map(this::view).toList();
         var totals = new TreeMap<String, BigDecimal[]>();
         for (var r : rs) {

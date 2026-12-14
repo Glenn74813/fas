@@ -106,12 +106,13 @@ class PurchaseOrderService {
     /** Draft POs for every awarded, unordered line of the PRs, one per supplier and fund (TOR 24.2.1). */
     @Transactional
     public List<PoView> generate(List<UUID> prIds, Terms terms) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         terms(terms);
         var groups = new LinkedHashMap<String, List<LineInput>>();
         var units = new HashMap<String, Long>();
         for (var id : prIds == null ? List.<UUID>of() : prIds) {
             var pr = prs.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase request"));
+            access.requireRecord(CREATE, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
             if (pr.getStatus() != PurchaseRequest.Status.APPROVED) {
                 throw new Errors.RuleViolation("PR_NOT_APPROVED", "PR " + pr.getPrNo() + " is " + pr.getStatus());
             }
@@ -139,7 +140,7 @@ class PurchaseOrderService {
     /** A draft PO from chosen awarded lines, possibly of several PRs (consolidation, TOR 24.2.14). */
     @Transactional
     public PoView create(PoInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         return draft(in);
     }
 
@@ -166,6 +167,7 @@ class PurchaseOrderService {
                 problems.add(v("lines[" + i + "]", "UNKNOWN_LINE", "Line " + (i + 1) + ": no such PR line"));
                 continue;
             }
+            access.requireRecord(CREATE, pr.getOrgUnitId(), pr.getFundCode(), "Purchase request");
             var l = pr.getLines().stream().filter(x -> x.getPublicId().equals(li.prLineId())).findFirst().orElseThrow();
             var at = "Line " + (i + 1) + " (PR " + pr.getPrNo() + " line " + l.getLineNo() + ")";
             if (pr.getStatus() != PurchaseRequest.Status.APPROVED) {
@@ -196,6 +198,7 @@ class PurchaseOrderService {
             unitId = org.unitOn(in.orgUnitId(), clock.today()).map(OrgDirectory.UnitRef::id)
                     .orElseThrow(() -> new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the procuring office"));
         }
+        access.require(CREATE, AccessGuard.Scope.of(unitId, fund)); // the procuring office (Inc 166)
         var po = pos.save(new PurchaseOrder(supplier.id(), fund, unitId, clock.today(), t.expectedDelivery(), blank(t.deliveryPlace()),
                 blank(t.paymentTerms()), lines, currentUser.requireId(), clock.now()));
         audit.record(AuditEntry.of(Proc.MODULE, "orders", "PO_DRAFTED").object("PurchaseOrder", po.getPublicId())
@@ -205,7 +208,7 @@ class PurchaseOrderService {
 
     @Transactional
     public PoView editTerms(UUID id, Terms terms) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var po = ownDraft(id);
         var t = terms(terms);
         po.editTerms(t.expectedDelivery(), blank(t.deliveryPlace()), blank(t.paymentTerms()));
@@ -214,7 +217,7 @@ class PurchaseOrderService {
 
     @Transactional
     public PoView discard(UUID id, String reason) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var po = ownDraft(id);
         po.discarded(reason == null || reason.isBlank() ? "discarded draft" : reason.trim());
         return view(po);
@@ -223,8 +226,7 @@ class PurchaseOrderService {
     /** What approval would do to the budget: release of each line's pre-commitment and any additional amount needed. */
     @Transactional(readOnly = true)
     public List<BudgetCheck> budgetCheck(UUID id) {
-        access.require(Proc.READ);
-        return checks(pos.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase order")));
+        return checks(readable(id));
     }
 
     private List<BudgetCheck> checks(PurchaseOrder po) {
@@ -248,7 +250,7 @@ class PurchaseOrderService {
 
     @Transactional
     public PoView submit(UUID id, String budgetAcknowledgement) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var po = ownDraft(id);
         var supplier = suppliers.findById(po.getSupplierId()).orElseThrow();
         if (!supplier.canTransact()) {
@@ -332,11 +334,12 @@ class PurchaseOrderService {
 
     @Transactional
     public PoView requestCancel(UUID id, String reason) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the purchase order is cancelled");
         }
         var po = pos.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(CREATE, po.getOrgUnitId(), po.getFundCode(), "Purchase order");
         po.cancelRequested(reason.trim());
         workflow.start(new WorkflowApi.StartRequest(CANCEL_WORKFLOW, po.getPublicId().toString(), "Cancel PO " + po.getPoNo(), po.getTotalAmount(), "PHP",
                 po.getFundCode(), po.getOrgUnitId(), Set.of()));
@@ -373,8 +376,9 @@ class PurchaseOrderService {
 
     @Transactional
     public ProcAttachments.FileView attach(UUID id, String fileName, InputStream content) throws IOException {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var po = pos.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(CREATE, po.getOrgUnitId(), po.getFundCode(), "Purchase order");
         return attachments.attach("PO", po.getId(), po.getPublicId(), fileName, content, currentUser.requireId(), clock.now());
     }
 
@@ -382,15 +386,22 @@ class PurchaseOrderService {
 
     @Transactional(readOnly = true)
     public List<PoView> list(String status) {
-        access.require(Proc.READ);
+        var visible = access.requireAny(Proc.READ);
         var s = status == null || status.isBlank() ? null : PurchaseOrder.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return pos.search(s).stream().map(this::view).toList();
+        return pos.search(s).stream().filter(po -> visible.allows(po.getOrgUnitId(), po.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public PoView get(UUID id) {
-        access.require(Proc.READ);
-        return view(pos.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase order")));
+        return view(readable(id));
+    }
+
+    /** A PO the user may read: 404 when it is another office's (Inc 166). */
+    PurchaseOrder readable(UUID id) {
+        access.requireAny(Proc.READ);
+        var po = pos.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(Proc.READ, po.getOrgUnitId(), po.getFundCode(), "Purchase order");
+        return po;
     }
 
     PoView view(PurchaseOrder po) {
@@ -436,6 +447,7 @@ class PurchaseOrderService {
 
     private PurchaseOrder ownDraft(UUID id) {
         var po = pos.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(CREATE, po.getOrgUnitId(), po.getFundCode(), "Purchase order");
         if (po.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this purchase order");
         }

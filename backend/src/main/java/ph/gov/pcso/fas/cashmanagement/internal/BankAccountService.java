@@ -83,16 +83,27 @@ class BankAccountService implements BankAccountDirectory {
 
     @Transactional(readOnly = true)
     public List<View> list() {
-        access.require(READ);
-        return accounts.findAllByOrderByCodeAsc().stream().map(this::view).toList();
+        var visible = access.requireAny(READ);
+        return accounts.findAllByOrderByCodeAsc().stream().filter(a -> visible.allows(a.getOrgUnitId(), a.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public List<RequestView> pending() {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         return requests.findByStatusOrderByRequestedAtAsc(BankAccountRequest.Status.PENDING_APPROVAL).stream()
+                .filter(r -> visible.everything() || requestVisible(r, visible))
                 .map(r -> new RequestView(r.getPublicId(), r.getBankAccountCode(), r.getKind().name(), r.getStatus().name(),
                         r.getReason(), r.getRequestedAt())).toList();
+    }
+
+    /** A request's office: the account's for a closing, the requested account's for an opening (Inc 164). */
+    private boolean requestVisible(BankAccountRequest r, ph.gov.pcso.fas.shared.security.DataScope visible) {
+        if (r.getKind() == BankAccountRequest.Kind.CLOSE) {
+            return accounts.findByCode(r.getBankAccountCode()).map(a -> visible.allows(a.getOrgUnitId(), a.getFundCode())).orElse(false);
+        }
+        var s = fromJson(r.getPayloadJson());
+        var unit = s.orgUnitId() == null ? null : org.unitOn(s.orgUnitId(), clock.today()).map(OrgDirectory.UnitRef::id).orElse(null);
+        return visible.allows(unit, s.fundCode());
     }
 
     @Override
@@ -126,9 +137,10 @@ class BankAccountService implements BankAccountDirectory {
 
     @Transactional
     public RequestView requestOpen(Spec in, String reason) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var s = normalize(in);
         validate(s);
+        access.require(MANAGE, AccessGuard.Scope.of(org.unitOn(s.orgUnitId(), clock.today()).orElseThrow().id(), s.fundCode()));
         if (accounts.findByCode(s.code()).isPresent() || requests.existsByBankAccountCodeAndStatus(s.code(),
                 BankAccountRequest.Status.PENDING_APPROVAL)) {
             throw new Errors.Conflict("BANK_ACCOUNT_EXISTS", "Bank account " + s.code() + " exists or has a pending request");
@@ -139,8 +151,9 @@ class BankAccountService implements BankAccountDirectory {
 
     @Transactional
     public RequestView requestClose(String code, String reason) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var a = accounts.findByCode(code).orElseThrow(() -> new Errors.NotFound("Bank account " + code));
+        access.requireRecord(MANAGE, a.getOrgUnitId(), a.getFundCode(), "Bank account " + code);
         if (!a.active()) {
             throw new Errors.Conflict("BANK_ACCOUNT_CLOSED", "Bank account " + code + " is already closed");
         }

@@ -86,11 +86,12 @@ class StatementSchedules {
 
     @Transactional
     public ScheduleView propose(ScheduleInput in) {
-        access.require(ReconService.MATCH);
+        access.requireAny(ReconService.MATCH);
         if (in == null) {
             throw new Errors.RuleViolation("SCHEDULE_REQUIRED", "Give the schedule");
         }
         var bank = banks.find(in.bankAccountId()).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(ReconService.MATCH, bank.orgUnitId(), bank.fundCode(), "Bank account"); // the branch's own accounts (Inc 164)
         var kind = upper(in.fileKind());
         if (!KINDS.contains(kind)) {
             throw new Errors.RuleViolation("FILE_KIND", "Choose the bank statement or the investment statement");
@@ -148,8 +149,10 @@ class StatementSchedules {
     /** Approves or rejects a proposed schedule; never by the person who proposed it. */
     @Transactional
     public ScheduleView decide(UUID id, boolean approve, String reason) {
-        access.require(REVIEW);
+        access.requireAny(REVIEW);
         var s = find(id).orElseThrow(() -> new Errors.NotFound("Statement schedule"));
+        var owner = banks.findById(s.bankAccountId()).orElseThrow();
+        access.requireRecord(REVIEW, owner.orgUnitId(), owner.fundCode(), "Statement schedule");
         if (!"PENDING".equals(s.status())) {
             throw new Errors.Conflict("SCHEDULE_DECIDED", "The schedule is already " + s.status().toLowerCase(Locale.ROOT));
         }
@@ -173,10 +176,17 @@ class StatementSchedules {
     /** Every account's schedules in force and waiting, then the history (newest first). */
     @Transactional(readOnly = true)
     public List<ScheduleView> list(UUID bankAccountId) {
-        access.require(ReconService.READ);
-        var bank = bankAccountId == null ? null : banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account")).id();
-        return jdbc.sql(SELECT + " WHERE (:b IS NULL OR bank_account_id = :b) ORDER BY bank_account_id, file_kind, effective_from DESC, id DESC")
-                .param("b", bank, Types.BIGINT).query(this::row).list().stream().map(this::view).toList();
+        var visible = access.requireAny(ReconService.READ);
+        Long bank = null;
+        if (bankAccountId != null) {
+            var b = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+            access.requireRecord(ReconService.READ, b.orgUnitId(), b.fundCode(), "Bank account");
+            bank = b.id();
+        }
+        var f = BankAccountDirectory.inScope(visible, "bank_account_id", "ssc");
+        return jdbc.sql(SELECT + " WHERE (:b IS NULL OR bank_account_id = :b) AND " + f.sql()
+                + " ORDER BY bank_account_id, file_kind, effective_from DESC, id DESC")
+                .params(f.params()).param("b", bank, Types.BIGINT).query(this::row).list().stream().map(this::view).toList();
     }
 
     // --- what is expected ---
@@ -273,8 +283,9 @@ class StatementSchedules {
     /** {@link #lateFiles} for a user (the screen). */
     @Transactional(readOnly = true)
     public List<LateFile> lateFilesForUser() {
-        access.require(ReconService.READ);
-        return lateFiles(clock.today());
+        var visible = access.requireAny(ReconService.READ);
+        return lateFiles(clock.today()).stream().filter(l -> visible.everything() || banks.find(l.bankAccountId())
+                .map(b -> visible.allows(b.orgUnitId(), b.fundCode())).orElse(false)).toList();
     }
 
     // --- reading ---

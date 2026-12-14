@@ -156,15 +156,17 @@ class FidelityBondService {
 
     @Transactional(readOnly = true)
     public List<BondView> list(UUID employeeId) {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         var emp = employees.findByPublicId(employeeId).orElseThrow(() -> new Errors.NotFound("Employee"));
+        ArScopes.requireUnit(access, AgentService.READ, emp.getOrgUnitId(), "Employee");
         return bonds.findByEmployeeIdOrderByValidFromDesc(emp.getId()).stream().map(b -> view(b, emp)).toList();
     }
 
     @Transactional
     public BondView add(UUID employeeId, BondInput in) {
-        access.require(EmployeeAdvanceService.MANAGE);
+        access.requireAny(EmployeeAdvanceService.MANAGE);
         var emp = employees.findByPublicId(employeeId).orElseThrow(() -> new Errors.NotFound("Employee"));
+        ArScopes.requireUnit(access, EmployeeAdvanceService.MANAGE, emp.getOrgUnitId(), "Employee");
         if (in.bondNo() == null || in.bondNo().isBlank() || in.issuer() == null || in.issuer().isBlank()) {
             throw new Errors.RuleViolation("REQUIRED", "Give the bond number and who issued it");
         }
@@ -183,13 +185,14 @@ class FidelityBondService {
 
     @Transactional
     public BondView cancel(UUID id, String reason) {
-        access.require(EmployeeAdvanceService.MANAGE);
+        access.requireAny(EmployeeAdvanceService.MANAGE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the bond is cancelled");
         }
         var b = bonds.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Bond"));
-        b.cancel(reason.trim());
         var emp = employees.findById(b.getEmployeeId()).orElseThrow();
+        ArScopes.requireUnit(access, EmployeeAdvanceService.MANAGE, emp.getOrgUnitId(), "Bond");
+        b.cancel(reason.trim());
         audit.record(AuditEntry.of(AgentService.MODULE, "employees", "FIDELITY_BOND_CANCELLED").object("Employee", emp.getEmployeeNo())
                 .severity(AuditEntry.Severity.MEDIUM).reason(reason).after(Map.of("bondNo", b.getBondNo())).build());
         return view(b, emp);

@@ -24,6 +24,7 @@ import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -101,7 +102,7 @@ class PropertyForms {
 
     @Transactional(readOnly = true)
     public Report<LossRow> losses(String kind, LocalDate from, LocalDate to) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var k = kind(kind);
         var range = range(from, to);
         var rows = jdbc.sql("""
@@ -109,8 +110,8 @@ class PropertyForms {
                     a.acquisition_cost - a.accumulated_depreciation - a.accumulated_impairment, e.remarks
                 FROM fa.asset_event e JOIN fa.asset a ON a.id = e.asset_id JOIN fa.asset_class c ON c.id = a.class_id
                 WHERE e.event_type = 'STATUS' AND e.status_after IN ('LOST', 'STOLEN', 'DAMAGED', 'DESTROYED') AND e.event_date BETWEEN :from AND :to
-                  AND (:kind IS NULL OR c.kind = :kind)
-                ORDER BY e.event_date, a.property_no""").param("from", range[0]).param("to", range[1]).param("kind", k)
+                  AND (:kind IS NULL OR c.kind = :kind) AND\s""" + f.sql()
+                + " ORDER BY e.event_date, a.property_no").param("from", range[0]).param("to", range[1]).param("kind", k).params(f.params())
                 .query((rs, n) -> new LossRow(rs.getObject(1, LocalDate.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         rs.getString(6), employee(rs.getObject(7, Long.class)), unit(rs.getObject(8, Long.class)), s(rs.getBigDecimal(9)), s(rs.getBigDecimal(10)),
                         rs.getString(11))).list();
@@ -122,7 +123,7 @@ class PropertyForms {
 
     @Transactional(readOnly = true)
     public Report<UnserviceableRow> unserviceable(String kind, LocalDate asOf) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var k = kind(kind);
         var date = asOf == null ? clock.today() : asOf;
         // unserviceable now, or disposed in the year after being reported unserviceable
@@ -139,8 +140,8 @@ class PropertyForms {
                 WHERE (:kind IS NULL OR c.kind = :kind)
                   AND (a.status = 'UNSERVICEABLE'
                        OR (a.status = 'DISPOSED' AND YEAR(d.disposal_date) = YEAR(:asOf) AND EXISTS (SELECT 1 FROM fa.asset_event e WHERE e.asset_id = a.id
-                           AND e.event_type = 'STATUS' AND e.status_after = 'UNSERVICEABLE')))
-                ORDER BY a.property_no""").param("kind", k).param("asOf", date)
+                           AND e.event_type = 'STATUS' AND e.status_after = 'UNSERVICEABLE'))) AND\s""" + f.sql()
+                + " ORDER BY a.property_no").param("kind", k).param("asOf", date).params(f.params())
                 .query((rs, n) -> {
                     var cost = s(rs.getBigDecimal(6));
                     var accum = s(rs.getBigDecimal(7));
@@ -158,14 +159,14 @@ class PropertyForms {
 
     @Transactional(readOnly = true)
     public Report<WasteRow> wasteMaterials(LocalDate from, LocalDate to) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var range = range(from, to);
         var rows = jdbc.sql("""
                 SELECT d.doc_no, d.disposal_date, d.mode, a.property_no, a.description, a.unit, COALESCE(dl.cost, a.acquisition_cost),
                     COALESCE(dl.cost - dl.accumulated, a.acquisition_cost - a.accumulated_depreciation - a.accumulated_impairment), dl.proceeds, d.reason
                 FROM fa.disposal d JOIN fa.disposal_line dl ON dl.disposal_id = d.id JOIN fa.asset a ON a.id = dl.asset_id
-                WHERE d.status = 'APPROVED' AND d.disposal_date BETWEEN :from AND :to
-                ORDER BY d.disposal_date, d.doc_no, a.property_no""").param("from", range[0]).param("to", range[1])
+                WHERE d.status = 'APPROVED' AND d.disposal_date BETWEEN :from AND :to AND\s""" + f.sql()
+                + " ORDER BY d.disposal_date, d.doc_no, a.property_no").param("from", range[0]).param("to", range[1]).params(f.params())
                 .query((rs, n) -> new WasteRow(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3), rs.getString(4), rs.getString(5), 1,
                         rs.getString(6), s(rs.getBigDecimal(7)), s(rs.getBigDecimal(8)), s(rs.getBigDecimal(9)), rs.getString(10))).list();
         return new Report<>(title("WMR"), range[0], range[1], null, rows,
@@ -176,13 +177,13 @@ class PropertyForms {
 
     @Transactional(readOnly = true)
     public Report<IssuedRow> semiExpendableIssued(LocalDate from, LocalDate to) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "acc.org_unit_id", "acc.fund_code", "sc");
         var range = range(from, to);
         var rows = jdbc.sql("""
                 SELECT acc.doc_no, acc.issue_date, acc.org_unit_id, acc.employee_id, a.property_no, a.description, a.unit, a.acquisition_cost
                 FROM fa.accountability acc JOIN fa.accountability_line l ON l.accountability_id = acc.id JOIN fa.asset a ON a.id = l.asset_id
-                WHERE acc.doc_type = 'ICS' AND acc.status IN ('ISSUED', 'ACKNOWLEDGED', 'CLOSED') AND acc.issue_date BETWEEN :from AND :to
-                ORDER BY acc.issue_date, acc.doc_no, a.property_no""").param("from", range[0]).param("to", range[1])
+                WHERE acc.doc_type = 'ICS' AND acc.status IN ('ISSUED', 'ACKNOWLEDGED', 'CLOSED') AND acc.issue_date BETWEEN :from AND :to AND\s""" + f.sql()
+                + " ORDER BY acc.issue_date, acc.doc_no, a.property_no").param("from", range[0]).param("to", range[1]).params(f.params())
                 .query((rs, n) -> new IssuedRow(rs.getString(1), rs.getObject(2, LocalDate.class), unit(rs.getLong(3)), employee(rs.getLong(4)),
                         rs.getString(5), rs.getString(6), 1, rs.getString(7), s(rs.getBigDecimal(8)), s(rs.getBigDecimal(8)))).list();
         return new Report<>(title("RSPI"), range[0], range[1], "SEMI_EXPENDABLE", rows, new Totals(sum(rows, IssuedRow::amount), null, null));
@@ -192,7 +193,7 @@ class PropertyForms {
 
     @Transactional(readOnly = true)
     public Report<ReturnedRow> returned(String kind, LocalDate from, LocalDate to) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var k = kind(kind);
         var range = range(from, to);
         var rows = jdbc.sql("""
@@ -200,8 +201,8 @@ class PropertyForms {
                     e.remarks
                 FROM fa.asset_event e JOIN fa.asset a ON a.id = e.asset_id JOIN fa.asset_class c ON c.id = a.class_id
                 LEFT JOIN fa.property_transfer t ON t.doc_no = e.doc_no
-                WHERE e.event_type = 'RETURNED' AND e.event_date BETWEEN :from AND :to AND (:kind IS NULL OR c.kind = :kind)
-                ORDER BY e.event_date, e.doc_no, a.property_no""").param("from", range[0]).param("to", range[1]).param("kind", k)
+                WHERE e.event_type = 'RETURNED' AND e.event_date BETWEEN :from AND :to AND (:kind IS NULL OR c.kind = :kind) AND\s""" + f.sql()
+                + " ORDER BY e.event_date, e.doc_no, a.property_no").param("from", range[0]).param("to", range[1]).param("kind", k).params(f.params())
                 .query((rs, n) -> new ReturnedRow(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3), rs.getString(4), rs.getString(5),
                         employee(rs.getObject(6, Long.class)), unit(rs.getObject(7, Long.class)), s(rs.getBigDecimal(8)), rs.getString(9), rs.getString(10)))
                 .list();
@@ -214,7 +215,7 @@ class PropertyForms {
     /** Receipts (acquired, returned) and issues (ICS, disposals) of one semi-expendable class, with the balance in store. */
     @Transactional(readOnly = true)
     public LedgerCard ledgerCard(String classCode, LocalDate from, LocalDate to) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var range = range(from, to);
         var cls = jdbc.sql("SELECT id, code, name, kind FROM fa.asset_class WHERE code = :c").param("c", classCode == null ? "" : classCode.trim())
                 .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)}).optional()
@@ -226,8 +227,8 @@ class PropertyForms {
         var moves = jdbc.sql("""
                 SELECT e.event_date, e.event_type, e.doc_type, e.doc_no, a.property_no, a.description, a.acquisition_cost, e.custodian_id, e.id
                 FROM fa.asset_event e JOIN fa.asset a ON a.id = e.asset_id
-                WHERE a.class_id = :cls AND e.event_type IN ('ACQUIRED', 'ISSUED', 'RETURNED', 'DISPOSED', 'VOIDED') AND e.event_date <= :to
-                ORDER BY e.event_date, e.id""").param("cls", cls[0]).param("to", range[1])
+                WHERE a.class_id = :cls AND e.event_type IN ('ACQUIRED', 'ISSUED', 'RETURNED', 'DISPOSED', 'VOIDED') AND e.event_date <= :to AND\s""" + f.sql()
+                + " ORDER BY e.event_date, e.id").param("cls", cls[0]).param("to", range[1]).params(f.params())
                 .query((rs, n) -> new Object[] {rs.getObject(1, LocalDate.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         rs.getString(6), rs.getBigDecimal(7), rs.getObject(8, Long.class)}).list();
         int qty = 0;
@@ -277,7 +278,7 @@ class PropertyForms {
 
     @Transactional
     public LeaseRow createLease(LeaseInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var p = new ArrayList<DomainException.Violation>();
         var role = in.role() == null ? "" : in.role().trim().toUpperCase(Locale.ROOT);
         if (!role.equals("LESSOR") && !role.equals("LESSEE")) {
@@ -313,6 +314,7 @@ class PropertyForms {
         if (!p.isEmpty()) {
             throw new Errors.RuleViolation("INVALID_LEASE", "The lease has errors", p);
         }
+        access.require(Fa.MANAGE, AccessGuard.Scope.of(unit.get().id(), fund));
         var id = UUID.randomUUID();
         try {
             jdbc.sql("""
@@ -334,7 +336,10 @@ class PropertyForms {
 
     @Transactional
     public LeaseRow terminateLease(UUID id, LocalDate on, String reason) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
+        var owner = jdbc.sql("SELECT org_unit_id, fund_code FROM fa.lease WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional().orElseThrow(() -> new Errors.NotFound("Lease"));
+        access.requireRecord(Fa.MANAGE, (Long) owner[0], (String) owner[1], "Lease");
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Say why the lease ends early");
         }
@@ -353,11 +358,11 @@ class PropertyForms {
     /** Leases in force on {@code asOf}, as lessor and as lessee; leases ending within 90 days are flagged. */
     @Transactional(readOnly = true)
     public LeaseReport leases(LocalDate asOf) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "l.org_unit_id", "l.fund_code", "sc");
         var date = asOf == null ? clock.today() : asOf;
         var rows = jdbc.sql("""
-                SELECT public_id FROM fa.lease WHERE start_date <= :d AND end_date >= :d AND (terminated_on IS NULL OR terminated_on > :d)
-                ORDER BY role, end_date""").param("d", date).query(UUID.class).list().stream().map(id -> lease(id, date)).toList();
+                SELECT l.public_id FROM fa.lease l WHERE l.start_date <= :d AND l.end_date >= :d AND (l.terminated_on IS NULL OR l.terminated_on > :d)
+                  AND\s""" + f.sql() + " ORDER BY l.role, l.end_date").param("d", date).params(f.params()).query(UUID.class).list().stream().map(id -> lease(id, date)).toList();
         var lessor = rows.stream().filter(r -> r.role().equals("LESSOR")).toList();
         var lessee = rows.stream().filter(r -> r.role().equals("LESSEE")).toList();
         return new LeaseReport(date, lessor, lessee, lessor.stream().map(LeaseRow::monthlyRental).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2),

@@ -297,10 +297,14 @@ class CheckControls {
     /** Funds of every open bank account (or one), for the screen. */
     @Transactional(readOnly = true)
     public List<Funds> fundsView(UUID bankAccountId) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        if (bankAccountId != null) {
+            banks.find(bankAccountId).filter(b -> visible.allows(b.orgUnitId(), b.fundCode()))
+                    .orElseThrow(() -> new Errors.NotFound("Bank account")); // Inc 164
+        }
         var out = new ArrayList<Funds>();
         for (var b : banks.all()) {
-            if (!b.active() || (bankAccountId != null && !bankAccountId.equals(b.publicId()))) {
+            if (!b.active() || (bankAccountId != null && !bankAccountId.equals(b.publicId())) || !visible.allows(b.orgUnitId(), b.fundCode())) {
                 continue;
             }
             out.add(funds(b, null));
@@ -315,7 +319,7 @@ class CheckControls {
     /** Refusals for insufficient funds in a period, newest first (TOR 15.13). */
     @Transactional(readOnly = true)
     public List<Refusal> refusals(LocalDate from, LocalDate to, UUID bankAccountId) {
-        access.require(CheckService.READ);
+        var inScope = BankAccountDirectory.inScope(access.requireAny(CheckService.READ), "r.bank_account_id", "fr"); // Inc 164
         var f = from == null ? clock.today().minusDays(30) : from;
         var t = to == null ? clock.today() : to;
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
@@ -323,8 +327,8 @@ class CheckControls {
                 SELECT r.public_id, r.occurred_at, r.stage, b.code, r.fund_code, r.document_ref, r.currency_code, r.amount, r.book_balance, r.earmarked,
                        r.available, r.user_id, r.message
                 FROM chk.funds_refusal r JOIN cash.bank_account b ON b.id = r.bank_account_id
-                WHERE r.occurred_at >= :f AND r.occurred_at < :t AND (:b IS NULL OR r.bank_account_id = :b)
-                ORDER BY r.occurred_at DESC, r.id DESC""").param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay())
+                WHERE r.occurred_at >= :f AND r.occurred_at < :t AND (:b IS NULL OR r.bank_account_id = :b) AND\s""" + inScope.sql()
+                + " ORDER BY r.occurred_at DESC, r.id DESC").params(inScope.params()).param("f", f.atStartOfDay()).param("t", t.plusDays(1).atStartOfDay())
                 .param("b", bank, Types.BIGINT)
                 .query((rs, n) -> new Refusal(rs.getObject(1, UUID.class), rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getString(3),
                         rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), two(rs.getBigDecimal(8)), two(rs.getBigDecimal(9)),

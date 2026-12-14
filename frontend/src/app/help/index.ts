@@ -10,6 +10,7 @@ import { CASH_GENERAL_HELP, CASH_GENERAL_TASKS } from './cash-general'
 import { CASH_POSITION_HELP } from './cash-position'
 import { AP_LEDGER_HELP } from './ap-ledger'
 import { CHECK_PREPARATION_HELP } from './check-preparation'
+import { BRANCH_ACCESS_TASKS } from './branch-access'
 import type { PageHelp } from './types'
 
 /** How to use each screen, by its menu path. */
@@ -43,6 +44,11 @@ for (const [path, tasks] of Object.entries(COLLECTIONS_TASKS)) {
 }
 // TOR 10.1 (increment 85): spoiled and returned checks, the printed check
 for (const [path, tasks] of Object.entries(CASH_GENERAL_TASKS)) {
+  const page = HELP[path]
+  if (page) HELP[path] = { ...page, tasks: [...page.tasks, ...tasks] }
+}
+// branch access (increment 167): what a branch user sees, head office's consolidated view, the demo users to try
+for (const [path, tasks] of Object.entries(BRANCH_ACCESS_TASKS)) {
   const page = HELP[path]
   if (page) HELP[path] = { ...page, tasks: [...page.tasks, ...tasks] }
 }

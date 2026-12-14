@@ -74,8 +74,25 @@ class OrgScopeAdapter implements OrgScopeResolver, OrgDirectory, ph.gov.pcso.fas
 
     @Override
     @Transactional(readOnly = true)
+    public java.util.Set<Long> reach(long scopeOrgUnitId, boolean includeDescendants, LocalDate asOf) {
+        if (!includeDescendants) {
+            return java.util.Set.of(scopeOrgUnitId);
+        }
+        var parents = new HashMap<Long, Long>();
+        versions.findEffective(asOf).forEach(v -> parents.put(v.getOrgUnitId(), v.getParentUnitId()));
+        return new OrgHierarchy(parents).selfAndDescendants(scopeOrgUnitId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<Long> idOf(UUID publicId) {
         return units.findByPublicId(publicId).map(OrgUnit::getId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UnitSummary> summaryOf(long orgUnitId) {
+        return unit(orgUnitId).map(u -> new UnitSummary(u.publicId(), u.code(), u.name()));
     }
 
     @Override

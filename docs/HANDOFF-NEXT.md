@@ -154,6 +154,13 @@ claim checklists, transmittal slip, DST/LGU/withholding tables). In the inventor
    (By fund, Tax compliance, BIR returns, Processing of payments), Suppliers and claimants, Integrations › PCSO system
    feeds, SMS budget, Revenue allocation, AR › Write-off policy / Write-off requests, Settings grouped by module,
    and the header search.
+6a. **Branch-scoped access (Inc 162 core done and recorded 2026-12-14; Inc 163 accounting/reporting/budget and Inc 164 cash/checks/bank reconciliation done 2026-12-14; next Inc 165 AP, AR, billing, revenue, suppliers;
+   then 164–168).** Windows note: `~/.wslconfig` was lowered from 8 GB to 4 GB on 2026-12-14 so Maven tests have room
+   (backup `.wslconfig.bak-before-fas-4gb`). Head office sees everything and consolidates; each
+   branch user sees and records only their own branch (TOR 1.6, 11.9, 27.2.10 least privilege, 29.6 branch rollout;
+   promised in `F-security-model.md` but not built: ~1,060 permission checks use the system-wide scope and lists are
+   not filtered by office). Plan, increments 162–168 and migration V17_2: `docs/phase1/branch-scoped-access-plan.md`.
+   Open question for the user there: branch month-end submission step, or live view only (default).
 7. **ON HOLD (user, 2026-12-12: "20 to 27, leave it for now") — don't start until the user asks. Audit TOR 20–27 clause by clause** like sections 1–19 (none has been audited with the no-gaps standard yet):
    20 Journal entries (fund charges), 21 Budget, 22 PPE, 23 Inventory, 24 Procurement, 25 Accounts receivable,
    26 E-billing and e-invoice, 27 Technical requirements. One builder per section, own increment/migration/profile.

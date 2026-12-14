@@ -101,7 +101,7 @@ class TransactionDownload {
 
     @Transactional(readOnly = true)
     public FormatInUse format() {
-        access.require(ReconService.READ);
+        access.requireAny(ReconService.READ);
         return inUse();
     }
 
@@ -113,7 +113,7 @@ class TransactionDownload {
     /** A file of the accounts' statement lines dated in the period, account by account in date order. */
     @Transactional
     public byte[] download(DownloadInput in) {
-        access.require(ReconService.READ);
+        access.requireAny(ReconService.READ);
         if (in == null || in.bankAccountIds() == null || in.bankAccountIds().isEmpty()) {
             throw new Errors.RuleViolation("ACCOUNTS_REQUIRED", "Choose the bank accounts");
         }
@@ -137,6 +137,7 @@ class TransactionDownload {
         var codes = new ArrayList<String>();
         for (var id : in.bankAccountIds()) {
             var bank = banks.find(id).orElseThrow(() -> new Errors.NotFound("Bank account"));
+            access.requireRecord(ReconService.READ, bank.orgUnitId(), bank.fundCode(), "Bank account"); // every account named must be the user's (Inc 164)
             codes.add(bank.code());
             var rows = jdbc.sql("""
                     SELECT txn_date, bank_ref, description, reference, debit, credit, balance, status, match_kind, match_note

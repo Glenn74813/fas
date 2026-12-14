@@ -102,7 +102,7 @@ class BillingStatements {
 
     @Transactional
     public MasterService.CustomerView internalCustomer(InternalInput in) {
-        access.require(Bill.CUSTOMER_MANAGE);
+        access.requireAny(Bill.CUSTOMER_MANAGE); // customers are shared master data (Inc 165)
         var unit = in.orgUnitId() == null ? java.util.Optional.<OrgDirectory.UnitRef>empty() : org.unitOn(in.orgUnitId(), clock.today());
         if (unit.isEmpty()) {
             throw new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the PCSO office billed");
@@ -126,7 +126,7 @@ class BillingStatements {
     /** Puts an account under a parent customer for consolidated statements (TOR 16.3); a null parent detaches it. */
     @Transactional
     public void groupAccount(UUID customerId, UUID parentId) {
-        access.require(Bill.CUSTOMER_MANAGE);
+        access.requireAny(Bill.CUSTOMER_MANAGE);
         var c = customers.findByPublicId(customerId).orElseThrow(() -> new Errors.NotFound("Customer"));
         Long parent = null;
         if (parentId != null) {
@@ -171,8 +171,11 @@ class BillingStatements {
 
     @Transactional
     public RecurringView createRecurring(RecurringInput given) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var template = given.contentTemplateId() == null ? null : templates.active(given.contentTemplateId());
+        if (template != null) {
+            templates.requireUsable(Bill.CREATE, template.orgUnitId(), template.fundCode());
+        }
         var in = template == null ? given : fromTemplate(given, template);
         var freq = in.frequency() == null ? "" : in.frequency().trim().toUpperCase(Locale.ROOT);
         if (!Set.of("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL").contains(freq)) {
@@ -191,6 +194,7 @@ class BillingStatements {
                 in.firstBillDate().plusDays(in.dueDays()), in.particulars(), in.lines()));
         var customer = customers.findByPublicId(in.customerId()).orElseThrow();
         var unit = org.unitOn(in.orgUnitId(), in.firstBillDate()).orElseThrow();
+        access.require(Bill.CREATE, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of(unit.id(), in.fundCode().trim().toUpperCase(Locale.ROOT)));
         var id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO bill.recurring_bill (public_id, customer_id, fund_code, org_unit_id, particulars, narrative, lines_json, frequency, next_bill_date,
@@ -225,13 +229,15 @@ class BillingStatements {
     /** Pauses, resumes or ends a schedule; the change is kept with its reason in the schedule's history (TOR 16.1). */
     @Transactional
     public RecurringView setRecurringStatus(UUID id, String status, String reason) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var s = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
         if (!Set.of("ACTIVE", "PAUSED", "ENDED").contains(s)) {
             throw new Errors.RuleViolation("INVALID_STATUS", "ACTIVE, PAUSED or ENDED");
         }
-        var before = jdbc.sql("SELECT id, status FROM bill.recurring_bill WITH (UPDLOCK, ROWLOCK) WHERE public_id = :id").param("id", id)
-                .query((rs, k) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional().orElseThrow(() -> new Errors.NotFound("Recurring bill"));
+        var before = jdbc.sql("SELECT id, status, org_unit_id, fund_code FROM bill.recurring_bill WITH (UPDLOCK, ROWLOCK) WHERE public_id = :id").param("id", id)
+                .query((rs, k) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("Recurring bill"));
+        access.requireRecord(Bill.CREATE, (Long) before[2], (String) before[3], "Recurring bill");
         var n = jdbc.sql("""
                 UPDATE bill.recurring_bill SET status = :s, updated_by = :by, updated_at = :at, row_version = row_version + 1
                 WHERE public_id = :id AND status <> 'ENDED'""").param("s", s).param("by", currentUser.requireId())
@@ -257,14 +263,14 @@ class BillingStatements {
 
     @Transactional(readOnly = true)
     public List<RecurringView> recurringList() {
-        access.require(Bill.READ);
-        return jdbc.sql("SELECT public_id FROM bill.recurring_bill ORDER BY status, next_bill_date").query(UUID.class).list().stream().map(this::recurring)
-                .toList();
+        var f = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(Bill.READ), "org_unit_id", "fund_code", "sc");
+        return jdbc.sql("SELECT public_id FROM bill.recurring_bill WHERE " + f.sql() + " ORDER BY status, next_bill_date").params(f.params())
+                .query(UUID.class).list().stream().map(this::recurring).toList();
     }
 
     /** Raises the bills of the caller's active schedules that are due on or before {@code asOf} (catching up at most 24 periods each). */
     public Generated generateDue(LocalDate asOf) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE); // each bill is checked against the schedule's office and fund when drafted
         return generateFor(currentUser.requireId(), asOf == null ? clock.today() : asOf);
     }
 
@@ -402,15 +408,16 @@ class BillingStatements {
     /** The penalty to resubmit a penalty bill with (CL-114): as assessed today, without the draft it replaces. */
     @Transactional(readOnly = true)
     public PenaltyProposal resubmitProposal(UUID draftBillId) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
         var adj = adjustments.forBill(draftBillId);
         var draft = bills.entity(draftBillId).orElseThrow();
+        bills.requireBill(Bill.READ, draft);
         return assess(null, draft.getId()).stream().filter(p -> p.billId().equals(adj.ofBillId())).findFirst()
                 .orElseThrow(() -> new Errors.RuleViolation("NOT_OVERDUE", "The bill is no longer overdue beyond the grace period, or has no unpaid principal"));
     }
 
     private List<PenaltyProposal> assess(LocalDate asOf, long excludedBillId) {
-        access.require(Bill.READ);
+        var office = ph.gov.pcso.fas.shared.security.OfficeFilter.of(access.requireAny(Bill.READ), "b.org_unit_id", "b.fund_code", "sc");
         var date = asOf == null ? clock.today() : asOf;
         var rule = rule(date);
         var grace = rule.graceDays() == null ? 0 : rule.graceDays();
@@ -422,7 +429,8 @@ class BillingStatements {
                     c.customer_type
                 FROM bill.billing_statement b JOIN bill.customer c ON c.id = b.customer_id
                 WHERE b.status IN ('FINALIZED', 'SENT', 'PARTIALLY_PAID') AND b.penalty_of_bill_id IS NULL AND DATEADD(DAY, :grace, b.due_date) < :d
-                ORDER BY b.due_date, b.bill_no""").param("grace", grace).param("d", date).param("excluded", excludedBillId).query((rs, n) -> {
+                  AND %s
+                ORDER BY b.due_date, b.bill_no""".formatted(office.sql())).params(office.params()).param("grace", grace).param("d", date).param("excluded", excludedBillId).query((rs, n) -> {
                     var due = rs.getObject(5, LocalDate.class);
                     var days = ChronoUnit.DAYS.between(due, date);
                     var months = (days + 29) / 30;
@@ -454,8 +462,9 @@ class BillingStatements {
      */
     @Transactional
     public BillService.BillView penaltyBill(UUID billId, PenaltyBillInput in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var date = clock.today();
+        bills.requireBill(Bill.CREATE, bills.entity(billId).orElseThrow(() -> new Errors.NotFound("Bill")));
         var proposal = assessPenalties(date).stream().filter(p -> p.billId().equals(billId)).findFirst()
                 .orElseThrow(() -> new Errors.RuleViolation("NOT_OVERDUE", "The bill is not overdue beyond the grace period, or has no unpaid principal"));
         var rule = rule(date);
@@ -524,7 +533,8 @@ class BillingStatements {
      */
     @Transactional
     public BillService.BillView resubmitPenalty(UUID draftBillId, PenaltyBillInput in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
+        bills.requireBill(Bill.CREATE, bills.entity(draftBillId).orElseThrow(() -> new Errors.NotFound("Bill")));
         var adj = adjustments.forResubmit(draftBillId);
         bills.cancelDraft(draftBillId, "Replaced by a resubmitted penalty bill");
         var view = penaltyBill(adj.ofBillId(), in);
@@ -609,11 +619,12 @@ class BillingStatements {
     /** Corrects a finalized, unpaid bill: requests its cancellation and drafts the replacement with the same lines (TOR 16.4). */
     @Transactional
     public BillService.BillView correct(UUID billId, String reason) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         if (blank(reason) == null) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Say what is being corrected");
         }
         var original = bills.entity(billId).orElseThrow(() -> new Errors.NotFound("Bill"));
+        bills.requireBill(Bill.CREATE, original);
         if (!OPEN.contains(original.getStatus().name()) || original.getPaid().signum() > 0) {
             throw new Errors.Conflict("NOT_CORRECTABLE", "Only a finalized bill with no payment is corrected this way; this one is " + original.getStatus()
                     + (original.getPaid().signum() > 0 ? " with payments" : ""));
@@ -633,8 +644,9 @@ class BillingStatements {
     /** The bills this one replaced and those that replaced it, oldest first. */
     @Transactional(readOnly = true)
     public List<HistoryEntry> history(UUID billId) {
-        access.require(Bill.READ);
+        var visible = access.requireAny(Bill.READ);
         var start = bills.entity(billId).orElseThrow(() -> new Errors.NotFound("Bill"));
+        bills.requireBill(Bill.READ, start);
         var chain = new ArrayList<BillingStatement>();
         var b = start;
         while (b.getReplacesBillId() != null) {
@@ -653,7 +665,7 @@ class BillingStatements {
             current = bills.entity(next.get()).orElseThrow();
             chain.add(current);
         }
-        return chain.stream().map(x -> new HistoryEntry(x.getPublicId(), x.getBillNo(), x.getStatus().name(), x.getBillDate(), x.getTotal(),
+        return chain.stream().filter(x -> visible.allows(x.getOrgUnitId(), x.getFundCode())).map(x -> new HistoryEntry(x.getPublicId(), x.getBillNo(), x.getStatus().name(), x.getBillDate(), x.getTotal(),
                 x.getPublicId().equals(billId) ? "THIS" : x.getId() < start.getId() ? "REPLACED" : "REPLACEMENT", x.getCancelReason())).toList();
     }
 

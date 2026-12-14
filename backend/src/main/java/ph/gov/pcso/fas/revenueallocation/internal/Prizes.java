@@ -196,13 +196,17 @@ class ForfeitureService {
 
     @Transactional(readOnly = true)
     public Report report(LocalDate asOf) {
-        access.require(GameService.READ);
+        var visible = access.requireAny(GameService.READ);
         var d = asOf == null ? clock.today() : asOf;
         var rows = new ArrayList<ForfeitedPrize>();
         var byGame = new TreeMap<String, BigDecimal>();
         var claimable = BigDecimal.ZERO;
         int claimableCount = 0;
         for (var p : prizes.unclaimedDrawnBy(d)) {
+            // a branch sees the prizes won at its offices (Inc 165); a prize with no branch is head office's
+            if (!visible.everything() && (p.getBranchUnitId() == null || !visible.allowsUnit(p.getBranchUnitId()))) {
+                continue;
+            }
             var deadline = period.deadline(p.getDrawDate());
             if (deadline.isBefore(d)) {
                 rows.add(new ForfeitedPrize(p.getPrizeRef(), p.getGameCode(), p.getDrawDate(), p.getTier(), p.getAmount(), deadline.plusDays(1),

@@ -23,6 +23,7 @@ import ph.gov.pcso.fas.audit.AuditTrail;
 import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -70,20 +71,21 @@ class PaymentProcessing {
     record FundingInput(String obligationNo, String allotmentClass, String fundingSource) {
     }
 
-    private record Dv(long id, UUID publicId, String dvNo, String status, String fundCode, LocalDate dvDate) {
+    private record Dv(long id, UUID publicId, String dvNo, String status, String fundCode, LocalDate dvDate, long orgUnitId) {
     }
 
     private Dv dv(UUID id) {
-        return jdbc.sql("SELECT id, public_id, dv_no, status, fund_code, dv_date FROM ap.disbursement_voucher WHERE public_id = :id").param("id", id)
+        return jdbc.sql("SELECT id, public_id, dv_no, status, fund_code, dv_date, org_unit_id FROM ap.disbursement_voucher WHERE public_id = :id").param("id", id)
                 .query((rs, n) -> new Dv(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getString(4), rs.getString(5),
-                        rs.getObject(6, LocalDate.class)))
+                        rs.getObject(6, LocalDate.class), rs.getLong(7)))
                 .optional().orElseThrow(() -> new Errors.NotFound("Voucher"));
     }
 
     @Transactional(readOnly = true)
     public Funding funding(UUID dvId) {
-        access.require(VoucherService.READ);
+        access.requireAny(VoucherService.READ);
         var d = dv(dvId);
+        access.requireRecord(VoucherService.READ, d.orgUnitId, d.fundCode, "Voucher");
         var lines = jdbc.sql("""
                 SELECT l.line_no, l.account_code, l.amount, bl.year_no, u.code, u.name, a.code, l.pre_charged
                 FROM ap.dv_line l
@@ -100,7 +102,7 @@ class PaymentProcessing {
                 .query((rs, n) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getObject(5, LocalDateTime.class)})
                 .optional();
-        var editable = editable(d.status) && access.can(VoucherService.CREATE, AccessGuard.Scope.ANY);
+        var editable = editable(d.status) && access.can(VoucherService.CREATE, AccessGuard.Scope.of(d.orgUnitId, d.fundCode));
         return f.map(x -> new Funding(d.publicId, d.dvNo, d.status, d.fundCode, (String) x[0], (String) x[1], (String) x[2], (String) x[3],
                         x[4] == null ? null : ((LocalDateTime) x[4]).toInstant(ZoneOffset.UTC), editable, lines))
                 .orElse(new Funding(d.publicId, d.dvNo, d.status, d.fundCode, null, null, null, null, null, editable, lines));
@@ -113,8 +115,9 @@ class PaymentProcessing {
     /** The AP clerk states (or corrects) the voucher's source of funds until it is approved. */
     @Transactional
     public Funding setFunding(UUID dvId, FundingInput in) {
-        access.require(VoucherService.CREATE);
+        access.requireAny(VoucherService.CREATE);
         var d = dv(dvId);
+        access.requireRecord(VoucherService.CREATE, d.orgUnitId, d.fundCode, "Voucher");
         if (!editable(d.status)) {
             throw new Errors.Conflict("DV_STATUS", "The source of funds is stated before the voucher is approved; voucher " + (d.dvNo == null ? "" : d.dvNo + " ")
                     + "is " + d.status.toLowerCase(Locale.ROOT).replace('_', ' '));
@@ -185,14 +188,16 @@ class PaymentProcessing {
     /** Vouchers approved (or paid) with dates in the period: where each peso came from and what it was applied to. */
     @Transactional(readOnly = true)
     public SourcesAndUses sourcesAndUses(LocalDate from, LocalDate to, String fundCode) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         if (f.isAfter(t) || ChronoUnit.DAYS.between(f, t) > 366 * 5) {
             throw new Errors.RuleViolation("PERIOD_INVALID", "Choose a period of up to five years that starts before it ends");
         }
         var fund = fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT);
-        var where = " d.status IN ('APPROVED', 'PAID', 'CANCEL_PENDING') AND d.dv_date BETWEEN :f AND :t AND (:fund IS NULL OR d.fund_code = :fund)";
+        var of = OfficeFilter.of(visible, "d.org_unit_id", "d.fund_code", "sc");
+        var where = " d.status IN ('APPROVED', 'PAID', 'CANCEL_PENDING') AND d.dv_date BETWEEN :f AND :t AND (:fund IS NULL OR d.fund_code = :fund) AND "
+                + of.sql();
         var sources = jdbc.sql("""
                 SELECT d.fund_code, COALESCE(fd.funding_source, ''), fd.allotment_class, bl.year_no, u.code, u.name, a.code,
                        COUNT(DISTINCT d.id), SUM(l.amount)
@@ -205,7 +210,7 @@ class PaymentProcessing {
                 """ + where + """
 
                 GROUP BY d.fund_code, COALESCE(fd.funding_source, ''), fd.allotment_class, bl.year_no, u.code, u.name, a.code
-                ORDER BY d.fund_code, 2, 3, 4, 5, 7""").param("f", f).param("t", t).param("fund", fund)
+                ORDER BY d.fund_code, 2, 3, 4, 5, 7""").param("f", f).param("t", t).param("fund", fund).params(of.params())
                 .query((rs, n) -> new SourceRow(rs.getString(1), rs.getString(2).isEmpty() ? "Not stated" : rs.getString(2), rs.getString(3),
                         (Integer) rs.getObject(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(7) == null ? null
                                 : accountName(rs.getString(7), t), rs.getLong(8), money(rs.getBigDecimal(9))))
@@ -216,7 +221,7 @@ class PaymentProcessing {
                 FROM ap.disbursement_voucher d JOIN ap.dv_line l ON l.dv_id = d.id WHERE
                 """ + where + """
 
-                GROUP BY d.fund_code, l.account_code ORDER BY d.fund_code, l.account_code""").param("f", f).param("t", t).param("fund", fund)
+                GROUP BY d.fund_code, l.account_code ORDER BY d.fund_code, l.account_code""").param("f", f).param("t", t).param("fund", fund).params(of.params())
                 .query((rs, n) -> new ApplicationRow(rs.getString(1), "CHARGE", rs.getString(2), accountName(rs.getString(2), t), rs.getLong(3),
                         money(rs.getBigDecimal(4))))
                 .list());
@@ -226,7 +231,7 @@ class PaymentProcessing {
                 FROM ap.disbursement_voucher d LEFT JOIN ap.dv_funding fd ON fd.dv_id = d.id WHERE
                 """ + where + """
 
-                ORDER BY d.fund_code, d.dv_date, d.dv_no""").param("f", f).param("t", t).param("fund", fund)
+                ORDER BY d.fund_code, d.dv_date, d.dv_no""").param("f", f).param("t", t).param("fund", fund).params(of.params())
                 .query((rs, n) -> new VoucherRow(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), money(rs.getBigDecimal(9)), money(rs.getBigDecimal(10)),
                         money(rs.getBigDecimal(11)), money(rs.getBigDecimal(12))))
@@ -273,7 +278,10 @@ class PaymentProcessing {
      */
     @Transactional(readOnly = true)
     public BillingTracking billings(LocalDate asOf, String fundCode, List<Integer> bucketDays) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
+        var rf = OfficeFilter.of(visible, "r.org_unit_id", "r.fund_code", "rs");
+        var inf = OfficeFilter.of(visible, "i.org_unit_id", "i.fund_code", "is");
+        var df = OfficeFilter.of(visible, "d.org_unit_id", "d.fund_code", "ds");
         var date = asOf == null ? clock.today() : asOf;
         var fund = fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT);
         var limits = bucketDays == null || bucketDays.isEmpty() ? List.of(30, 60, 90) : bucketDays.stream().sorted().distinct().toList();
@@ -285,7 +293,8 @@ class PaymentProcessing {
         jdbc.sql("""
                 SELECT r.public_id, r.rfp_no, b.invoice_no, b.invoice_date, COALESCE(b.received_date, r.request_date), s.code, s.name, r.fund_code, b.amount, r.status
                 FROM ap.payment_request_billing b JOIN ap.payment_request r ON r.id = b.request_id JOIN sup.v_supplier s ON s.id = r.supplier_id
-                WHERE r.status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED') AND (:fund IS NULL OR r.fund_code = :fund)""").param("fund", fund)
+                WHERE r.status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED') AND (:fund IS NULL OR r.fund_code = :fund) AND\s""" + rf.sql())
+                .param("fund", fund).params(rf.params())
                 .query((rs, n) -> row("Request for Payment", rs, date, limits, switch (rs.getString(10)) {
                     case "DRAFT" -> "Request being prepared";
                     case "PENDING_APPROVAL" -> "Request awaiting department approval";
@@ -295,7 +304,8 @@ class PaymentProcessing {
         jdbc.sql("""
                 SELECT i.public_id, i.po_no, i.invoice_no, i.invoice_date, i.received_date, s.code, s.name, i.fund_code, i.stated_total, i.status, i.match_status
                 FROM ap.supplier_invoice i JOIN sup.v_supplier s ON s.id = i.supplier_id
-                WHERE i.status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'VOUCHERED') AND (:fund IS NULL OR i.fund_code = :fund)""").param("fund", fund)
+                WHERE i.status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'VOUCHERED') AND (:fund IS NULL OR i.fund_code = :fund) AND\s""" + inf.sql())
+                .param("fund", fund).params(inf.params())
                 .query((rs, n) -> row("Supplier invoice", rs, date, limits, switch (rs.getString(10)) {
                     case "DRAFT" -> "EXCEPTION".equals(rs.getString(11)) ? "Invoice with match exceptions" : "Invoice being matched";
                     case "PENDING_APPROVAL" -> "Matched, awaiting the Department Manager";
@@ -308,7 +318,7 @@ class PaymentProcessing {
                        s.code, s.name, d.fund_code, b.amount, d.status
                 FROM ap.dv_billing b JOIN ap.disbursement_voucher d ON d.id = b.dv_id JOIN sup.v_supplier s ON s.id = d.supplier_id
                 WHERE d.status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CANCEL_PENDING') AND d.invoice_id IS NULL
-                  AND (:fund IS NULL OR d.fund_code = :fund)""").param("fund", fund)
+                  AND (:fund IS NULL OR d.fund_code = :fund) AND\s""" + df.sql()).param("fund", fund).params(df.params())
                 .query((rs, n) -> row("Disbursement voucher", rs, date, limits, switch (rs.getString(10)) {
                     case "DRAFT" -> "Voucher being prepared";
                     case "PENDING_APPROVAL" -> "Voucher awaiting approval";
@@ -369,7 +379,8 @@ class PaymentProcessing {
     /** Vouchers paid in the period (check released or cash paid), filtered by fund, method, payee or bank account. */
     @Transactional(readOnly = true)
     public PaymentRegister register(LocalDate from, LocalDate to, String fundCode, String method, UUID supplierId, String bankAccountCode) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
+        var of = OfficeFilter.of(visible, "d.org_unit_id", "d.fund_code", "sc");
         var t = to == null ? clock.today() : to;
         var f = from == null ? t.withDayOfMonth(1) : from;
         if (f.isAfter(t) || ChronoUnit.DAYS.between(f, t) > 366 * 5) {
@@ -387,8 +398,9 @@ class PaymentProcessing {
                 LEFT JOIN ap.dv_funding fd ON fd.dv_id = d.id
                 WHERE d.status = 'PAID' AND CAST(DATEADD(HOUR, 8, d.paid_at) AS DATE) BETWEEN :f AND :t AND (:fund IS NULL OR d.fund_code = :fund)
                   AND (:m IS NULL OR d.payment_method = :m) AND (:sup IS NULL OR s.public_id = :sup)
-                  AND (:bank IS NULL OR d.payment_ref LIKE CONCAT(:bank, ':%'))
-                ORDER BY d.paid_at, d.dv_no""").param("f", f).param("t", t)
+                  AND (:bank IS NULL OR d.payment_ref LIKE CONCAT(:bank, ':%')) AND\s""" + of.sql() + """
+
+                ORDER BY d.paid_at, d.dv_no""").params(of.params()).param("f", f).param("t", t)
                 .param("fund", fund).param("m", m).param("sup", supplierId).param("bank", bank)
                 .query((rs, n) -> {
                     var ref = rs.getString(11) == null ? "" : rs.getString(11);

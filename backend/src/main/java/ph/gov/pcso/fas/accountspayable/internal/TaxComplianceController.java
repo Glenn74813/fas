@@ -212,7 +212,7 @@ class TaxComplianceController {
 
     @GetMapping("/barcode")
     public Barcode barcode(@RequestParam String text) {
-        access.require(VoucherService.READ);
+        access.requireAny(VoucherService.READ); // a picture of the text given: no office data
         return new Barcode(text, ApScanService.barcode(text));
     }
 
@@ -224,7 +224,7 @@ class TaxComplianceController {
 
     @GetMapping("/tax-settings")
     public List<SettingView> settings() {
-        access.require(VoucherService.READ);
+        access.requireAny(VoucherService.READ); // entity-wide settings every office applies to its vouchers
         var today = clock.today();
         var wt = TaxDefaults.withholding(config, json, today);
         var dst = TaxDefaults.dst(config, json, today);

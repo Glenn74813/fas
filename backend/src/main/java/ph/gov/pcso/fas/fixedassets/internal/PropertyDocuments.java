@@ -20,6 +20,7 @@ import ph.gov.pcso.fas.documents.ReportDocuments;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -221,7 +222,7 @@ class PropertyDocuments extends ReportDocuments {
         }
         var lines = new ArrayList<Map<String, Object>>();
         for (var l : a.lines()) {
-            var asset = register.get(l.assetId());
+            var asset = register.line(l.assetId());
             lines.add(row("quantity", "1", "unit", l.unit(), "description", l.description() + (l.serialNo() == null ? "" : " (S/N: " + l.serialNo() + ")"),
                     "propertyNo", l.propertyNo(), "itemNo", l.propertyNo(), "dateAcquired", date(asset.acquisitionDate()), "amount", amount(l.cost()),
                     "unitCost", amount(l.cost()), "totalCost", amount(l.cost()), "usefulLife", life(asset.usefulLifeMonths())));
@@ -244,7 +245,7 @@ class PropertyDocuments extends ReportDocuments {
         var t = transfers.get(r.id("Transfer"));
         var lines = new ArrayList<Map<String, Object>>();
         for (var l : t.lines()) {
-            var asset = register.get(l.assetId());
+            var asset = register.line(l.assetId());
             lines.add(row("dateAcquired", date(asset.acquisitionDate()), "propertyNo", l.propertyNo(), "icsNo", icsOf(l.assetId()), "description", l.description(),
                     "amount", amount(l.cost()), "condition", words(l.condition())));
         }
@@ -290,6 +291,7 @@ class PropertyDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> rollForward(Request r) {
+        access.require(Fa.READ); // read from the entity's ledger: head office only (Inc 166)
         var keys = new String[] {"account", "costOpening", "additions", "deductions", "costClosing", "accumulatedOpening", "accumulatedAdditions",
             "accumulatedDeductions", "accumulatedClosing", "carrying"};
         var rows = new ArrayList<Map<String, Object>>();
@@ -399,7 +401,7 @@ class PropertyDocuments extends ReportDocuments {
         }
         var rows = new ArrayList<Map<String, Object>>();
         for (var x : c.rows()) {
-            var article = x.assetId() == null ? "" : className(register.get(x.assetId()).classCode());
+            var article = x.assetId() == null ? "" : className(register.line(x.assetId()).classCode());
             var remarks = String.join(" / ", java.util.stream.Stream.of(x.condition(), x.result(), x.remarks()).filter(s -> s != null && !s.isBlank())
                     .map(s -> s.toLowerCase(Locale.ROOT).replace('_', ' ')).toList());
             rows.add(row("article", article, "description", x.description(), "propertyNo", x.propertyNo(), "unit", x.unit(), "unitValue", amount(x.unitValue()),
@@ -683,14 +685,14 @@ class PropertyDocuments extends ReportDocuments {
     }
 
     private Map<String, Object> transactions(Request r) {
-        access.require(Fa.READ);
+        var f = OfficeFilter.of(access.requireAny(Fa.READ), "a.org_unit_id", "a.fund_code", "sc");
         var p = r.period();
         var names = new HashMap<Long, String>();
         var rows = jdbc.sql("""
                 SELECT e.event_date, a.property_no, a.description, e.event_type, e.doc_type, e.doc_no, e.custodian_id, u.code, COALESCE(e.amount, a.acquisition_cost)
                 FROM fa.asset_event e JOIN fa.asset a ON a.id = e.asset_id LEFT JOIN org.v_unit u ON u.id = e.org_unit_id
-                WHERE e.event_date BETWEEN :from AND :to AND e.event_type <> 'DEPRECIATED'
-                ORDER BY e.event_date, a.property_no, e.id""").param("from", p[0]).param("to", p[1]).query((rs, n) -> row("date",
+                WHERE e.event_date BETWEEN :from AND :to AND e.event_type <> 'DEPRECIATED' AND\s""" + f.sql()
+                + " ORDER BY e.event_date, a.property_no, e.id").param("from", p[0]).param("to", p[1]).params(f.params()).query((rs, n) -> row("date",
                         date(rs.getObject(1, LocalDate.class)), "propertyNo", rs.getString(2), "description", rs.getString(3), "transaction",
                         PropertyFeed.event(rs.getString(4)), "reference", rs.getString(6) == null ? text(rs.getString(5)) : rs.getString(6), "custodian",
                         custodian(names, rs.getObject(7, Long.class)), "office", rs.getString(8), "amount", amount(rs.getBigDecimal(9)))).list();

@@ -229,10 +229,11 @@ class WorkflowEngine implements WorkflowApi {
     /** Assigns an open task to one eligible person (MP §15 reassignment); null returns it to the pool. */
     @Transactional
     public void reassign(UUID taskId, UUID userPublicId, String reason) {
-        access.require(REASSIGN);
+        access.requireAny(REASSIGN);
         requireReason(reason);
         var task = tasks.lockByPublicId(taskId).orElseThrow(() -> new Errors.NotFound("Task"));
         var instance = instances.findById(task.getInstanceId()).orElseThrow();
+        access.requireRecord(REASSIGN, instance.getOrgUnitId(), instance.getFundCode(), "Task");
         Long target = null;
         if (userPublicId != null) {
             var user = users.findByPublicId(userPublicId).filter(UserDirectory.UserRef::active)
@@ -360,10 +361,13 @@ class WorkflowEngine implements WorkflowApi {
      */
     @Transactional(readOnly = true)
     public List<TaskView> openTasks() {
-        access.require(REASSIGN);
+        var visible = access.requireAny(REASSIGN);
         var result = new ArrayList<TaskView>();
         for (var task : tasks.findByStatusOrderByOpenedAtAsc(ApprovalTask.Status.OPEN)) {
-            result.add(taskView(task, instances.findById(task.getInstanceId()).orElseThrow(), null));
+            var instance = instances.findById(task.getInstanceId()).orElseThrow();
+            if (visible.allows(instance.getOrgUnitId(), instance.getFundCode())) {
+                result.add(taskView(task, instance, null));
+            }
         }
         return result;
     }
@@ -381,16 +385,16 @@ class WorkflowEngine implements WorkflowApi {
         var involved = actor == instance.getInitiatorUserId() || tasks.findByInstanceIdOrderByStepNoAsc(instance.getId())
                 .stream().anyMatch(t -> Long.valueOf(actor).equals(t.getActedBy()) || decide(t, instance, actor) instanceof ActionPolicy.Allowed);
         if (!involved) {
-            access.require(READ_ALL, scope(instance));
+            access.requireRecord(READ_ALL, instance.getOrgUnitId(), instance.getFundCode(), "Approval");
         }
         return view(instance);
     }
 
     @Transactional(readOnly = true)
     public List<InstanceView> forDocument(String documentType, String documentRef) {
-        access.require(READ_ALL);
+        var visible = access.requireAny(READ_ALL);
         return instances.findByDocumentTypeAndDocumentRefOrderByStartedAtDesc(documentType, documentRef).stream()
-                .map(this::view).toList();
+                .filter(i -> visible.allows(i.getOrgUnitId(), i.getFundCode())).map(this::view).toList();
     }
 
     // --- internals ---

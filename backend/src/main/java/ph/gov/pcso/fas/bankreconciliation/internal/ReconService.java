@@ -113,8 +113,7 @@ class ReconService {
 
     @Transactional(readOnly = true)
     public List<LineView> lines(UUID bankAccountId, LocalDate from, LocalDate to, String status) {
-        access.require(READ);
-        var bank = bank(bankAccountId);
+        var bank = bank(bankAccountId, READ);
         return lines.search(bank.id(), from == null ? LocalDate.of(2000, 1, 1) : from, to == null ? clock.today() : to,
                 status == null || status.isBlank() ? null : status).stream().map(this::view).toList();
     }
@@ -125,8 +124,9 @@ class ReconService {
      */
     @Transactional
     public LineView match(UUID lineId, String kind, UUID targetId, String note) {
-        access.require(MATCH);
+        access.requireAny(MATCH);
         var l = lines.lockByPublicId(lineId).orElseThrow(() -> new Errors.NotFound("Statement line"));
+        bank(l.getBankAccountId(), MATCH);
         switch (kind == null ? "" : kind) {
             case "CHECK" -> {
                 if (!l.isDebit() || targetId == null) {
@@ -161,11 +161,12 @@ class ReconService {
      */
     @Transactional
     public LineView unmatch(UUID lineId, String reason) {
-        access.require(MATCH);
+        access.requireAny(MATCH);
         if (blank(reason) == null || reason.length() > 500) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Say why the match is undone (up to 500 characters)");
         }
         var l = lines.lockByPublicId(lineId).orElseThrow(() -> new Errors.NotFound("Statement line"));
+        bank(l.getBankAccountId(), MATCH);
         var completed = records.lastApproved(l.getBankAccountId());
         if (completed.isPresent() && !l.getTxnDate().isAfter(completed.get())) {
             throw new Errors.Conflict("RECONCILIATION_COMPLETED", "The reconciliation as of " + completed.get()
@@ -187,8 +188,7 @@ class ReconService {
     /** Bank reconciliation statement as of a date (TOR 18.1, 18.4), with the outstanding checks list. */
     @Transactional(readOnly = true)
     public Reconciliation reconcile(UUID bankAccountId, LocalDate asOf) {
-        access.require(READ);
-        return compute(bank(bankAccountId), asOf == null ? clock.today() : asOf);
+        return compute(bank(bankAccountId, READ), asOf == null ? clock.today() : asOf);
     }
 
     /** The reconciliation of an account as of a date, without the permission check (the daily run, TOR 18.4). */
@@ -220,9 +220,8 @@ class ReconService {
      */
     @Transactional
     public ReconRecords.Summary submit(UUID bankAccountId, LocalDate asOf, String explanation) {
-        access.require(MATCH);
-        var bank = bank(bankAccountId);
-        var r = reconcile(bankAccountId, asOf);
+        var bank = bank(bankAccountId, MATCH);
+        var r = reconcile(bankAccountId, asOf); // also needs READ, as before
         if (r.bankBalance() == null) {
             throw new Errors.RuleViolation("NO_BANK_BALANCE", "No statement line on or before " + r.asOf() + " carries the bank's balance");
         }
@@ -245,18 +244,38 @@ class ReconService {
 
     @Transactional(readOnly = true)
     public List<ReconRecords.Summary> history(UUID bankAccountId) {
-        access.require(READ);
-        return records.history(bank(bankAccountId).id());
+        return records.history(bank(bankAccountId, READ).id());
     }
 
     @Transactional(readOnly = true)
     public ReconRecords.Kept kept(UUID id) {
-        access.require(READ);
-        return records.get(id).orElseThrow(() -> new Errors.NotFound("Bank reconciliation " + id));
+        access.requireAny(READ);
+        var kept = records.get(id).orElseThrow(() -> new Errors.NotFound("Bank reconciliation " + id));
+        var bank = banks.findByCode(kept.statement().bankAccountCode()).orElseThrow(() -> new Errors.NotFound("Bank reconciliation " + id));
+        access.requireRecord(READ, bank.orgUnitId(), bank.fundCode(), "Bank reconciliation " + id);
+        return kept;
     }
 
     private BankAccountDirectory.BankAccountRef bank(UUID id) {
         return banks.find(id).orElseThrow(() -> new Errors.NotFound("Bank account"));
+    }
+
+    /**
+     * The bank account, when the user holds {@code permission} for its office and fund (Inc 164): a branch reconciles
+     * the accounts of its offices only; another office's account is not found.
+     */
+    BankAccountDirectory.BankAccountRef bank(UUID id, String permission) {
+        access.requireAny(permission);
+        var b = bank(id);
+        access.requireRecord(permission, b.orgUnitId(), b.fundCode(), "Bank account");
+        return b;
+    }
+
+    BankAccountDirectory.BankAccountRef bank(long id, String permission) {
+        access.requireAny(permission);
+        var b = banks.findById(id).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(permission, b.orgUnitId(), b.fundCode(), "Bank account");
+        return b;
     }
 
     LineView view(StatementLine l) {
@@ -290,12 +309,13 @@ class ReconService {
      */
     @Transactional
     public ReconAdjustments.AdjustmentView prepareAdjustment(AdjustmentInput in) {
-        access.require(MATCH);
-        access.require(PREPARE_JOURNAL); // an adjusting entry is prepared by someone who may prepare journals
+        access.requireAny(MATCH);
+        access.requireAny(PREPARE_JOURNAL); // an adjusting entry is prepared by someone who may prepare journals
         if (in == null || in.items() == null || in.items().isEmpty()) {
             throw new Errors.RuleViolation("NO_ITEMS", "Choose the bank items to book");
         }
-        var bank = bank(in.bankAccountId());
+        var bank = bank(in.bankAccountId(), MATCH);
+        access.require(PREPARE_JOURNAL, ph.gov.pcso.fas.shared.security.AccessGuard.Scope.of(bank.orgUnitId(), bank.fundCode()));
         // a foreign-currency account's items are booked at the approved rate of the statement date: the journal is dated
         // with the latest statement line chosen unless a date is given (TOR 1.14)
         var date = in.date() != null ? in.date() : bank.foreign() ? in.items().stream().map(i -> i == null ? null : lines.findByPublicId(i.lineId())
@@ -353,8 +373,7 @@ class ReconService {
 
     @Transactional(readOnly = true)
     public List<ReconAdjustments.AdjustmentView> adjustments(UUID bankAccountId) {
-        access.require(READ);
-        return adjustments.list(bank(bankAccountId).id());
+        return adjustments.list(bank(bankAccountId, READ).id());
     }
 
     private static String blank(String s) {

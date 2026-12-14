@@ -240,8 +240,9 @@ class InvestmentStatements {
     /** The account's latest investment statement on or before {@code asOf}, compared with the investments on file. */
     @Transactional(readOnly = true)
     public Comparison compare(UUID bankAccountId, LocalDate asOf) {
-        access.require(ReconService.READ);
+        access.requireAny(ReconService.READ);
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        access.requireRecord(ReconService.READ, bank.orgUnitId(), bank.fundCode(), "Bank account");
         var date = asOf == null ? clock.today() : asOf;
         var latest = jdbc.sql("SELECT MAX(statement_date) FROM brec.investment_statement_line WHERE bank_account_id = :b AND statement_date <= :d")
                 .param("b", bank.id()).param("d", date).query(LocalDate.class).optional();

@@ -75,13 +75,14 @@ class BillingRecurringChanges {
 
     @Transactional(readOnly = true)
     public BillingStatements.RecurringView get(UUID id) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
+        internalId(id, Bill.READ);
         return statements.recurring(id);
     }
 
     @Transactional
     public BillingStatements.RecurringView edit(UUID id, RecurringEdit in) {
-        access.require(Bill.CREATE);
+        access.requireAny(Bill.CREATE);
         var reason = in.reason() == null ? "" : in.reason().strip();
         if (reason.isEmpty() || reason.length() > 1000) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "Say why the schedule is changed (up to 1,000 characters)");
@@ -94,6 +95,7 @@ class BillingRecurringChanges {
                         rs.getString(7), rs.getString(8), rs.getObject(9, LocalDate.class), rs.getInt(10), rs.getBoolean(11), rs.getString(12),
                         rs.getObject(13, LocalDate.class)})
                 .optional().orElseThrow(() -> new Errors.NotFound("Recurring bill"));
+        access.requireRecord(Bill.CREATE, (Long) r[3], (String) r[2], "Recurring bill");
         if ("ENDED".equals(r[11])) {
             throw new Errors.Conflict("RECURRING_ENDED", "The schedule has ended; set up a new one");
         }
@@ -144,8 +146,8 @@ class BillingRecurringChanges {
     /** Each change, newest first, with only the fields it changed. */
     @Transactional(readOnly = true)
     public List<RecurringChangeView> changes(UUID id) {
-        access.require(Bill.READ);
-        var internal = internalId(id);
+        access.requireAny(Bill.READ);
+        var internal = internalId(id, Bill.READ);
         return jdbc.sql("""
                 SELECT x.changed_at, u.display_name, x.reason, x.before_json, x.after_json
                 FROM bill.recurring_change x JOIN iam.fas_user u ON u.id = x.changed_by WHERE x.recurring_id = :r ORDER BY x.id DESC""")
@@ -156,7 +158,8 @@ class BillingRecurringChanges {
     /** The next bill dates of an active or paused schedule (up to {@code count}, at most 36), within its end date. */
     @Transactional(readOnly = true)
     public List<RecurringBillDate> preview(UUID id, Integer count) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
+        internalId(id, Bill.READ);
         var n = count == null ? 12 : Math.max(1, Math.min(36, count));
         var r = jdbc.sql("SELECT next_bill_date, end_date, frequency, due_days, status FROM bill.recurring_bill WHERE public_id = :id").param("id", id)
                 .query((rs, k) -> new Object[] {rs.getObject(1, LocalDate.class), rs.getObject(2, LocalDate.class), rs.getString(3), rs.getInt(4),
@@ -178,8 +181,8 @@ class BillingRecurringChanges {
     /** The bills the schedule raised, newest first. */
     @Transactional(readOnly = true)
     public List<RecurringBillRaised> raised(UUID id) {
-        access.require(Bill.READ);
-        var internal = internalId(id);
+        access.requireAny(Bill.READ);
+        var internal = internalId(id, Bill.READ);
         return jdbc.sql("""
                 SELECT public_id, bill_no, status, bill_date, due_date, total, total - paid FROM bill.billing_statement
                 WHERE recurring_id = :r ORDER BY bill_date DESC, id DESC""").param("r", internal)
@@ -189,9 +192,13 @@ class BillingRecurringChanges {
                 .list();
     }
 
-    private long internalId(UUID id) {
-        return jdbc.sql("SELECT id FROM bill.recurring_bill WHERE public_id = :id").param("id", id).query(Long.class).optional()
+    /** The schedule's internal id, after checking it is in the user's offices and funds (Inc 165). */
+    private long internalId(UUID id, String permission) {
+        var r = jdbc.sql("SELECT id, org_unit_id, fund_code FROM bill.recurring_bill WHERE public_id = :id").param("id", id)
+                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getString(3)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Recurring bill"));
+        access.requireRecord(permission, (Long) r[1], (String) r[2], "Recurring bill");
+        return (Long) r[0];
     }
 
     private Map<String, Object> content(String particulars, String narrative, String instructions, List<BillService.LineInput> lines, LocalDate end,

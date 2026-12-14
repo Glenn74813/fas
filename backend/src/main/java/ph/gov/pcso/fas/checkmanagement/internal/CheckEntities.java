@@ -460,6 +460,15 @@ interface CheckRepository extends JpaRepository<Check, Long> {
     List<Check> search(@Param("status") Check.Status status, @Param("bank") Long bank, @Param("from") LocalDate from,
             @Param("to") LocalDate to, org.springframework.data.domain.Pageable page);
 
+    /** As {@link #search}, limited to the bank accounts {@code banks} (a branch user's, Inc 164); {@code banks} not empty. */
+    @Query("""
+            select c from Check c
+            where (:status is null or c.status = :status) and (:bank is null or c.bankAccountId = :bank) and c.bankAccountId in :banks
+              and c.checkDate between :from and :to order by c.checkDate desc, c.id desc
+            """)
+    List<Check> searchIn(@Param("status") Check.Status status, @Param("bank") Long bank, @Param("banks") java.util.Collection<Long> banks,
+            @Param("from") LocalDate from, @Param("to") LocalDate to, org.springframework.data.domain.Pageable page);
+
     @Query("""
             select c from Check c where c.bankAccountId = :bank and c.clearedOn is null and c.checkDate <= :d
               and c.status in ('PREPARED', 'PARTLY_SIGNED', 'AVAILABLE', 'RELEASED', 'STALE_PENDING') order by c.checkDate, c.checkNo

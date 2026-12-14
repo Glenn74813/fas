@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Box,
   Checkbox,
@@ -28,7 +29,7 @@ import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router'
 import { VoucherFunding } from './PaymentProcessingPage'
 import { api } from '../api/client'
-import type { AgingRow, Ref, Supplier, UnitNode, Voucher, VoucherPreview } from '../api/types'
+import type { AgingRow, Ref, Supplier, Voucher, VoucherPreview } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, formatDateTime, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
 import { useFundNames, useOfficeNames } from '../app/names'
@@ -343,10 +344,10 @@ interface Charge { accountCode: string; description: string; amount: string }
 
 function VoucherEditor({ voucher, onClose, onSaved }: { voucher: Voucher | null; onClose: () => void; onSaved: (v: Voucher) => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const suppliers = useQuery({ queryKey: ['suppliers', '', 'ACTIVE'], queryFn: () => api<Supplier[]>('/api/v1/suppliers?q=&status=ACTIVE') })
   const [h, setH] = useState({
-    fundCode: voucher?.fundCode ?? '', orgUnitId: voucher?.orgUnitId ?? '', supplierId: voucher?.supplierId ?? '',
+    fundCode: voucher?.fundCode ?? '', orgUnitId: voucher?.orgUnitId ?? units.defaultId, supplierId: voucher?.supplierId ?? '',
     dvDate: voucher?.dvDate ?? today(), particulars: voucher?.particulars ?? '',
   })
   const [fx, setFx] = useState(voucher?.foreign

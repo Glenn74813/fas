@@ -165,11 +165,14 @@ class InvoiceMatchService {
 
     @Transactional(readOnly = true)
     public List<OpenOrder> invoiceable() {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
         var byPo = new java.util.LinkedHashMap<UUID, List<ReceiptApi.Receipt>>();
         receipts.accepted().forEach(r -> byPo.computeIfAbsent(r.poId(), k -> new ArrayList<>()).add(r));
         var out = new ArrayList<OpenOrder>();
         for (var e : byPo.entrySet()) {
+            if (!visible.everything() && !poVisible(visible, e.getKey())) {
+                continue; // another office's PO (Inc 165)
+            }
             var o = openOrder(e.getKey(), e.getValue(), -1);
             if (o.openAmount().signum() > 0) {
                 out.add(o);
@@ -180,8 +183,15 @@ class InvoiceMatchService {
 
     @Transactional(readOnly = true)
     public OpenOrder openOrder(UUID poId) {
-        access.require(VoucherService.READ);
+        access.requireAny(VoucherService.READ);
+        var po = orders.find(poId).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(VoucherService.READ, po.orgUnitId(), po.fundCode(), "Purchase order");
         return openOrder(poId, receipts.accepted(poId), -1);
+    }
+
+    /** The invoice takes its office and fund from its PO. */
+    private boolean poVisible(ph.gov.pcso.fas.shared.security.DataScope visible, UUID poId) {
+        return orders.find(poId).map(po -> visible.allows(po.orgUnitId(), po.fundCode())).orElse(false);
     }
 
     private OpenOrder openOrder(UUID poId, List<ReceiptApi.Receipt> accepted, long self) {
@@ -230,11 +240,12 @@ class InvoiceMatchService {
 
     @Transactional
     public InvoiceView create(InvoiceInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         if (in.poId() == null) {
             throw new Errors.RuleViolation("INVALID_INVOICE", "Choose the purchase order the invoice is for");
         }
         var po = orders.find(in.poId()).orElseThrow(() -> new Errors.NotFound("Purchase order"));
+        access.requireRecord(CREATE, po.orgUnitId(), po.fundCode(), "Purchase order"); // the invoice is the PO's office's
         var inv = new SupplierInvoice(po.supplierId(), po.publicId(), po.poNo(), po.fundCode(), po.orgUnitId(), currentUser.requireId(), clock.now());
         apply(inv, po, in);
         invoices.saveAndFlush(inv);
@@ -274,8 +285,9 @@ class InvoiceMatchService {
     }
 
     private SupplierInvoice ownDraft(UUID id) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var inv = invoices.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Supplier invoice"));
+        access.requireRecord(CREATE, inv.getOrgUnitId(), inv.getFundCode(), "Supplier invoice");
         if (inv.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this invoice");
         }
@@ -486,8 +498,9 @@ class InvoiceMatchService {
 
     @Transactional
     public InvoiceView prepareVoucher(UUID id, LocalDate dvDate, String particulars) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var inv = invoices.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Supplier invoice"));
+        access.requireRecord(CREATE, inv.getOrgUnitId(), inv.getFundCode(), "Supplier invoice");
         if (inv.getStatus() != SupplierInvoice.Status.APPROVED) {
             throw new Errors.Conflict("INVOICE_STATUS", "Invoice " + inv.getInvoiceNo() + " is " + inv.getStatus() + "; only an approved, matched "
                     + "invoice without a voucher can be vouchered");
@@ -537,23 +550,26 @@ class InvoiceMatchService {
 
     @Transactional(readOnly = true)
     public List<InvoiceView> list(String status) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
         var s = blank(status) == null ? null : SupplierInvoice.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return invoices.search(s).stream().map(this::view).toList();
+        return invoices.search(s).stream().filter(i -> visible.allows(i.getOrgUnitId(), i.getFundCode())).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public InvoiceView get(UUID id) {
-        access.require(VoucherService.READ);
-        return view(invoices.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Supplier invoice")));
+        access.requireAny(VoucherService.READ);
+        var inv = invoices.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Supplier invoice"));
+        access.requireRecord(VoucherService.READ, inv.getOrgUnitId(), inv.getFundCode(), "Supplier invoice");
+        return view(inv);
     }
 
     /** The exception report (TOR 13.3, 22.4.9): unmatched draft invoices, and deliveries received but not invoiced. */
     @Transactional(readOnly = true)
     public ExceptionReport exceptions(LocalDate asOf) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
         var date = asOf == null ? clock.today() : asOf;
         var unmatched = invoices.findByMatchStatusAndStatusOrderByReceivedDateAsc(SupplierInvoice.Match.EXCEPTION, SupplierInvoice.Status.DRAFT).stream()
+                .filter(i -> visible.allows(i.getOrgUnitId(), i.getFundCode()))
                 .map(i -> {
                     var s = suppliers.findById(i.getSupplierId()).orElseThrow();
                     return new ExceptionRow(i.getPublicId(), i.getInvoiceNo(), s.code(), s.name(), i.getPoNo(), i.getReceivedDate(),
@@ -561,7 +577,11 @@ class InvoiceMatchService {
                 }).toList();
         var rows = new ArrayList<UninvoicedRow>();
         var done = new HashMap<UUID, Map<Long, Done>>();
+        var poOk = new HashMap<UUID, Boolean>();
         for (var r : receipts.accepted()) {
+            if (!visible.everything() && !poOk.computeIfAbsent(r.poId(), p -> poVisible(visible, p))) {
+                continue; // another office's PO (Inc 165)
+            }
             var d = done.computeIfAbsent(r.poId(), p -> invoiced(p, -1)).getOrDefault(r.iarLineId(), Done.NONE);
             var q = r.quantity().subtract(d.quantity());
             if (q.signum() > 0 && !r.deliveryDate().isAfter(date)) {
@@ -588,10 +608,11 @@ class InvoiceMatchService {
     /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
     @Transactional(readOnly = true)
     public List<BillingAgeRow> billingAge(LocalDate asOf, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
         var date = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, date);
         return invoices.search(null).stream()
+                .filter(i -> visible.allows(i.getOrgUnitId(), i.getFundCode()))
                 .filter(i -> i.getStatus() == SupplierInvoice.Status.DRAFT || i.getStatus() == SupplierInvoice.Status.PENDING_APPROVAL
                         || i.getStatus() == SupplierInvoice.Status.APPROVED || i.getStatus() == SupplierInvoice.Status.VOUCHERED)
                 .filter(i -> !i.getReceivedDate().isAfter(date))

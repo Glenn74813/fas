@@ -32,6 +32,15 @@ class OrgHierarchyTest {
     }
 
     @Test
+    void aGrantReachesItsUnitAndEverythingBelowIt() {
+        assertThat(tree.selfAndDescendants(2)).containsExactlyInAnyOrder(2L, 3L);
+        assertThat(tree.selfAndDescendants(1)).containsExactlyInAnyOrder(1L, 2L, 3L, 4L);
+        assertThat(tree.selfAndDescendants(3)).containsExactly(3L);
+        assertThat(tree.selfAndDescendants(99)).containsExactly(99L);
+        assertThat(new OrgHierarchy(map(5L, 6L, 6L, 5L)).selfAndDescendants(5)).containsExactlyInAnyOrder(5L, 6L);
+    }
+
+    @Test
     void corruptCyclicDataFailsLoudly() {
         var cyclic = new OrgHierarchy(map(5L, 6L, 6L, 5L));
         assertThatThrownBy(() -> cyclic.isSelfOrDescendant(5, 99)).isInstanceOf(IllegalStateException.class);

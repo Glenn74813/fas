@@ -21,6 +21,7 @@ import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.systemconfiguration.NumberingApi;
 import ph.gov.pcso.fas.workflow.WorkflowApi;
@@ -91,7 +92,7 @@ class TransferService {
 
     @Transactional
     public TransferView create(TransferInput in) {
-        access.require(Fa.TRANSFER_CREATE);
+        access.requireAny(Fa.TRANSFER_CREATE);
         PropertyTransfer.Type type;
         try {
             type = PropertyTransfer.Type.valueOf(in.type() == null ? "" : in.type().trim().toUpperCase(Locale.ROOT));
@@ -124,6 +125,8 @@ class TransferService {
         var out = new ArrayList<TransferLine>();
         for (var l : lines) {
             var a = assets.findByPublicId(l.assetId()).orElseThrow(() -> new Errors.NotFound("Asset"));
+            // started by the source office: every item must be in the user's offices; the receiving office may be any (Inc 166)
+            access.requireRecord(Fa.TRANSFER_CREATE, a.getOrgUnitId(), a.getFundCode(), "Asset");
             if (a.getStatus() != Asset.Status.ISSUED || a.getCustodianId() == null || a.getCustodianId() != from.id()) {
                 throw new Errors.Conflict("NOT_HELD", a.getPropertyNo() + " is not issued to " + from.name());
             }
@@ -241,15 +244,19 @@ class TransferService {
 
     @Transactional(readOnly = true)
     public List<TransferView> list(String status) {
-        access.require(Fa.READ);
+        var scope = access.requireAny(Fa.READ);
         var s = blank(status) == null ? null : PropertyTransfer.Status.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        return transfers.search(s).stream().map(this::view).toList();
+        return transfers.search(s).stream().filter(t -> visible(scope, t)).map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public TransferView get(UUID id) {
-        access.require(Fa.READ);
-        return view(transfers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Transfer")));
+        var scope = access.requireAny(Fa.READ);
+        var t = transfers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Transfer"));
+        if (!visible(scope, t)) {
+            throw access.outOfScope(Fa.READ, "Transfer");
+        }
+        return view(t);
     }
 
     TransferView view(PropertyTransfer t) {
@@ -265,9 +272,31 @@ class TransferService {
                 lines);
     }
 
+    /**
+     * A transfer has no office of its own (Inc 166): it is seen by the source office (its items' offices, or the
+     * transferring employee's) and by the receiving office.
+     */
+    private boolean visible(DataScope scope, PropertyTransfer t) {
+        if (scope.everything()) {
+            return true;
+        }
+        var items = assets.findAllById(t.getLines().stream().map(TransferLine::getAssetId).toList());
+        if (!items.isEmpty() && items.stream().allMatch(a -> scope.allows(a.getOrgUnitId(), a.getFundCode()))) {
+            return true;
+        }
+        var fund = items.isEmpty() ? null : items.get(0).getFundCode();
+        var fromUnit = employees.findById(t.getFromEmployeeId()).map(EmployeeDirectory.EmployeeRef::orgUnitId).orElse(null);
+        return (fromUnit != null && scope.allows(fromUnit, fund)) || (t.getToOrgUnitId() != null && scope.allows(t.getToOrgUnitId(), fund));
+    }
+
     private PropertyTransfer own(UUID id) {
-        access.require(Fa.TRANSFER_CREATE);
+        var scope = access.requireAny(Fa.TRANSFER_CREATE);
         var t = transfers.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Property transfer"));
+        // the preparer acts for the source office: every item must still be in the user's offices (Inc 166)
+        if (!scope.everything() && !assets.findAllById(t.getLines().stream().map(TransferLine::getAssetId).toList()).stream()
+                .allMatch(a -> scope.allows(a.getOrgUnitId(), a.getFundCode()))) {
+            throw access.outOfScope(Fa.TRANSFER_CREATE, "Property transfer");
+        }
         if (t.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this transfer");
         }

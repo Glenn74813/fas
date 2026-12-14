@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Button,
@@ -24,7 +25,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router'
 import { api } from '../api/client'
-import type { Iar, InvCategory, InvItem, InvSummary, InvWarehouse, ReceivablePo, Ref, Ris, Rsmi, StockCard, UnitNode } from '../api/types'
+import type { Iar, InvCategory, InvItem, InvSummary, InvWarehouse, ReceivablePo, Ref, Ris, Rsmi, StockCard } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { WriteDowns } from './WriteDowns'
 import { DocumentHistory, HistoryButton, manilaTime, postedText } from '../app/DocumentHistory'
@@ -487,11 +488,11 @@ function Availability() {
 }
 
 function RisDialog({ onClose }: { onClose: () => void }) {
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const warehouses = useQuery({ queryKey: ['warehouses'], queryFn: () => api<InvWarehouse[]>('/api/v1/inventory/warehouses') })
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
   const items = useQuery({ queryKey: ['inv-items'], queryFn: () => api<InvItem[]>('/api/v1/inventory/items') })
-  const [h, setH] = useState({ orgUnitId: '', warehouseId: '', fundCode: '', purpose: '' })
+  const [h, setH] = useState({ orgUnitId: units.defaultId, warehouseId: '', fundCode: '', purpose: '' })
   const [lines, setLines] = useState([{ itemCode: '', quantity: '' }])
   const save = useAction(() => api('/api/v1/inventory/ris', { method: 'POST', body: { ...h, lines: lines.filter((l) => l.itemCode) } }), [['ris']])
   return (
@@ -657,13 +658,13 @@ function Setup() {
   const officeName = useOfficeNames()
   const cats = useQuery({ queryKey: ['inv-categories'], queryFn: () => api<InvCategory[]>('/api/v1/inventory/categories') })
   const whs = useQuery({ queryKey: ['warehouses'], queryFn: () => api<InvWarehouse[]>('/api/v1/inventory/warehouses') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const [cat, setCat] = useState({ code: '', name: '', costingMethod: 'WEIGHTED_AVERAGE' })
   const addCat = useAction(() => api('/api/v1/inventory/categories', { method: 'POST', body: cat }), [['inv-categories']])
   const [changing, setChanging] = useState<InvCategory | null>(null)
   const change = useAction((reason: string) => api(`/api/v1/inventory/categories/${changing!.id}/costing-method`, { method: 'POST',
     body: { costingMethod: changing!.costingMethod === 'FIFO' ? 'WEIGHTED_AVERAGE' : 'FIFO', reason } }), [['inv-categories']])
-  const [wh, setWh] = useState({ code: '', name: '', orgUnitId: '', parentCode: '' })
+  const [wh, setWh] = useState({ code: '', name: '', orgUnitId: units.defaultId, parentCode: '' })
   const addWh = useAction(() => api('/api/v1/inventory/warehouses', { method: 'POST', body: { ...wh, parentCode: wh.parentCode || null } }), [['warehouses']])
   const manage = can('inv:item:manage')
   return (
@@ -709,7 +710,7 @@ function Setup() {
           <PickField size="small" label="Under" value={wh.parentCode} onChange={(e) => setWh({ ...wh, parentCode: e.target.value })} sx={{ minWidth: 140 }}>
             <MenuItem value="">—</MenuItem>{(whs.data ?? []).map((w) => <MenuItem key={w.code} value={w.code}>{w.code}</MenuItem>)}
           </PickField>
-          <Button disabled={addWh.isPending || !wh.code || !wh.name || !wh.orgUnitId} onClick={() => addWh.mutate(undefined, { onSuccess: () => setWh({ code: '', name: '', orgUnitId: '', parentCode: '' }) })}>Add warehouse</Button>
+          <Button disabled={addWh.isPending || !wh.code || !wh.name || !wh.orgUnitId} onClick={() => addWh.mutate(undefined, { onSuccess: () => setWh({ code: '', name: '', orgUnitId: units.defaultId, parentCode: '' }) })}>Add warehouse</Button>
         </Stack>
       )}
       {changing && <ReasonDialog open title={`Change ${changing.code} to ${changing.costingMethod === 'FIFO' ? 'weighted average' : 'FIFO'}`} confirmLabel="Submit for approval"

@@ -145,7 +145,7 @@ class DatedReports {
         var def = statements.approvedLayout(code, q.to()).orElseGet(() -> new StatementService.LayoutDef(code, FundUtilization.name(fund),
                 ph.gov.pcso.fas.financialreporting.internal.Statement.Basis.ACTIVITY, FundUtilization.defaultLines(fund, rule.legalShare()),
                 null, "DEFAULT_FORMAT"));
-        var units = units(q);
+        var units = statements.narrow(units(q), fund).orgUnitIds();
         // the fund's share of the net receipts against the legal share, for the whole range
         var all = ledger.balancesBetween(q.from(), q.to(), null, units, false);
         var allocation = new TreeMap<String, BigDecimal>();
@@ -186,8 +186,9 @@ class DatedReports {
         };
         // a balance as at a date has no total over the columns: the last column is the balance at the end
         var columns = ReportColumns.columns(q.from(), q.to(), frequency, q.total() && basis != StatementLayout.Basis.CLOSING, q.compare());
-        var fund = blank(fundCode) ? null : fundCode.trim().toUpperCase(Locale.ROOT);
-        var units = units(q);
+        var narrowed = statements.narrow(units(q), blank(fundCode) ? null : fundCode.trim().toUpperCase(Locale.ROOT));
+        var fund = narrowed.fundCode();
+        var units = narrowed.orgUnitIds();
         var by = dimensions.filter(q.dimension() == null ? ReportingDimensions.By.ALL : q.dimension(), q.to());
         var reciprocal = q.eliminate() && units == null ? reciprocalAccounts(q.to()) : List.<String>of();
         var chartOn = chart.chartOn(q.to());
@@ -335,7 +336,7 @@ class DatedReports {
      */
     @Transactional(readOnly = true)
     public DatedTrialBalance trialBalance(Query q, int level, String groupBy, boolean preClosing, String segment) {
-        access.require(StatementService.READ);
+        access.requireAny(StatementService.READ);
         var frequency = ReportColumns.frequency(q.frequency());
         var columns = ReportColumns.columns(q.from(), q.to(), frequency, false, q.compare());
         var group = blank(groupBy) ? "NONE" : groupBy.trim().toUpperCase(Locale.ROOT);
@@ -353,8 +354,9 @@ class DatedReports {
         if (level < 0 || level > 10) {
             throw new Errors.RuleViolation("INVALID_LEVEL", "Level is 0 (posting accounts) or a level of the chart from 1");
         }
-        var fund = blank(q.fund()) ? null : q.fund().trim().toUpperCase(Locale.ROOT);
-        var units = units(q);
+        var narrowed = statements.narrow(units(q), blank(q.fund()) ? null : q.fund().trim().toUpperCase(Locale.ROOT));
+        var fund = narrowed.fundCode();
+        var units = narrowed.orgUnitIds();
         var by = dimensions.filter(q.dimension() == null ? ReportingDimensions.By.ALL : q.dimension(), q.to());
         var reciprocal = q.eliminate() && units == null ? reciprocalAccounts(q.to()) : List.<String>of();
         var chartOn = chart.chartOn(q.to());

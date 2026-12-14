@@ -83,7 +83,7 @@ class PenaltyService {
 
     @Transactional(readOnly = true)
     public List<RuleView> rules() {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         return settings.penaltyRules(clock.today()).map(v -> v.items().stream().map(r -> new RuleView(r.code(), r.name(), r.kind(), r.graceDays(),
                 r.method(), r.amount(), r.rate(), r.fund(), r.category())).toList()).orElse(List.of());
     }
@@ -91,18 +91,18 @@ class PenaltyService {
     /** What an assessment on {@code asOf} would charge, without posting. */
     @Transactional(readOnly = true)
     public Assessment preview(LocalDate asOf) {
-        access.require(ASSESS);
+        var visible = access.requireAny(ASSESS);
         var d = date(asOf);
-        var found = due(d);
+        var found = due(d, visible);
         return new Assessment(d, found.stream().map(Due::row).toList(), total(found), null);
     }
 
     /** Charges every penalty due on {@code asOf} and posts them in one journal. Charges already made are not repeated. */
     @Transactional
     public Assessment assess(LocalDate asOf) {
-        access.require(ASSESS);
+        var visible = access.requireAny(ASSESS);
         var d = date(asOf);
-        var found = due(d);
+        var found = due(d, visible);
         if (found.isEmpty()) {
             return new Assessment(d, List.of(), BigDecimal.ZERO, null);
         }
@@ -139,7 +139,8 @@ class PenaltyService {
         }
     }
 
-    private List<Due> due(LocalDate d) {
+    /** Penalties due within {@code scope}: the agent's branch with both the sale's fund and the penalty's fund (Inc 165). */
+    private List<Due> due(LocalDate d, ph.gov.pcso.fas.shared.security.DataScope scope) {
         var overdue = settings.penaltyRules(d).map(v -> v.items().stream().filter(r -> "OVERDUE".equals(r.kind())).toList())
                 .orElseThrow(() -> new Errors.RuleViolation("NO_PENALTY_RULES", "PCSO has not approved penalty rules (" + ArSettings.PENALTY_RULES + ")"));
         var agentCache = new HashMap<Long, Agent>();
@@ -153,8 +154,9 @@ class PenaltyService {
                     continue;
                 }
                 var charge = PenaltyRules.charge(r, item.getOpenAmount());
-                if (charge.signum() > 0) {
-                    out.add(new Due(agentCache.computeIfAbsent(item.getAgentId(), id -> agents.findById(id).orElseThrow()), item, r, charge));
+                var agent = agentCache.computeIfAbsent(item.getAgentId(), id -> agents.findById(id).orElseThrow());
+                if (charge.signum() > 0 && scope.allows(agent.getBranchUnitId(), item.getFundCode()) && scope.allows(agent.getBranchUnitId(), r.fund())) {
+                    out.add(new Due(agent, item, r, charge));
                 }
             }
         }
@@ -169,22 +171,26 @@ class PenaltyService {
 
     @Transactional(readOnly = true)
     public List<FeeView> fees() {
-        access.require(AgentService.READ);
-        return fees.findAllByOrderByRequestedAtDesc().stream().map(this::view).toList();
+        var visible = access.requireAny(AgentService.READ);
+        var branches = new HashMap<Long, Long>();
+        return fees.findAllByOrderByRequestedAtDesc().stream().filter(f -> visible.everything() || visible.allows(branches.computeIfAbsent(f.getAgentId(),
+                id -> agents.findById(id).orElseThrow().getBranchUnitId()), f.getFundCode())).map(this::view).toList();
     }
 
     @Transactional
     public FeeView requestFee(UUID agentId, String ruleCode, BigDecimal amount, String reason) {
-        access.require(REQUEST_FEE);
+        access.requireAny(REQUEST_FEE);
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State why the fee is charged");
         }
         var agent = agents.findByPublicId(agentId).orElseThrow(() -> new Errors.NotFound("Agent"));
+        ArScopes.requireUnit(access, REQUEST_FEE, agent.getBranchUnitId(), "Agent");
         var today = clock.today();
         var set = settings.penaltyRules(today).orElseThrow(() -> new Errors.RuleViolation("NO_PENALTY_RULES",
                 "PCSO has not approved penalty and fee rules (" + ArSettings.PENALTY_RULES + ")"));
         var rule = set.items().stream().filter(r -> r.code().equals(ruleCode) && "MANUAL".equals(r.kind())).findFirst()
                 .orElseThrow(() -> new Errors.RuleViolation("UNKNOWN_FEE", "No approved MANUAL fee rule " + ruleCode));
+        access.require(REQUEST_FEE, AccessGuard.Scope.of(agent.getBranchUnitId(), rule.fund()));
         BigDecimal charge;
         if ("FIXED".equals(rule.method())) {
             charge = PenaltyRules.charge(rule, BigDecimal.ZERO);

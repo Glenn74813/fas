@@ -116,7 +116,7 @@ class CollectionTransferBreakdown {
      */
     @Transactional(readOnly = true)
     public Breakdown breakdown(LocalDate from, LocalDate to, String sourceAccount, ReportingDimensions.By dimension) {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
         CashRecords.range(from, to);
         var by = dimensions.filter(dimension, to);
         var banks = new LinkedHashMap<Long, Bank>();
@@ -148,7 +148,7 @@ class CollectionTransferBreakdown {
         java.util.function.Function<Long, Boolean> wanted = id -> {
             var b = banks.get(id);
             return b != null && (sourceAccount == null || sourceAccount.isBlank() || b.code().equalsIgnoreCase(sourceAccount.trim()))
-                    && by.includes(b.orgUnitId());
+                    && by.includes(b.orgUnitId()) && visible.allows(b.orgUnitId(), b.fund()); // collecting accounts of the user's offices (Inc 164)
         };
         for (var a : allocPeriod) {
             if (wanted.apply(a.collectingAccountId())) {

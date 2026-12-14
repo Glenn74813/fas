@@ -51,6 +51,7 @@ import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.shared.context.RequestContext;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
+import ph.gov.pcso.fas.cashmanagement.BankAccountDirectory;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
 import ph.gov.pcso.fas.shared.security.UserDirectory;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
@@ -243,14 +244,17 @@ class TransferLimits implements TransferControls {
 
     @Transactional(readOnly = true)
     public LimitsSummary limits() {
-        access.require(CollectionService.REPORT);
+        var visible = access.requireAny(CollectionService.REPORT);
+        // a branch user sees the limits of their offices' accounts and the fund-wide and entity-wide limits (Inc 164)
+        var office = BankAccountDirectory.inScope(visible, "l.bank_account_id", "tlm");
         var today = clock.today();
         var rows = jdbc.sql("""
                 SELECT l.id, l.public_id, CASE WHEN l.bank_account_id IS NOT NULL THEN 'ACCOUNT' WHEN l.fund_code IS NOT NULL THEN 'FUND' ELSE 'ALL' END,
                     b.code, l.fund_code, l.per_transaction_max, l.daily_max, l.allowed_counterparties, l.cutoff_time, l.effective_from, l.status, l.reason,
                     l.proposed_by, l.proposed_at, l.decided_by, l.decided_at, l.decision_reason, l.bank_account_id
                 FROM cash.transfer_limit l LEFT JOIN cash.bank_account b ON b.id = l.bank_account_id
-                ORDER BY l.effective_from DESC, l.id DESC""").query((rs, n) -> new Object[] {rs.getLong(1), new LimitView(rs.getObject(2, UUID.class),
+                WHERE l.bank_account_id IS NULL OR\s""" + office.sql() + """
+                ORDER BY l.effective_from DESC, l.id DESC""").params(office.params()).query((rs, n) -> new Object[] {rs.getLong(1), new LimitView(rs.getObject(2, UUID.class),
                         rs.getString(3), rs.getString(4), rs.getString(5), two(rs.getBigDecimal(6)), two(rs.getBigDecimal(7)), codes(rs.getString(8)),
                         rs.getObject(9, LocalTime.class), rs.getObject(10, LocalDate.class), rs.getString(11), false, rs.getString(12),
                         name(rs.getObject(13, Long.class)), utc(rs.getObject(14, LocalDateTime.class)), name(rs.getObject(15, Long.class)),
@@ -258,7 +262,7 @@ class TransferLimits implements TransferControls {
         var inForce = new java.util.HashSet<Long>();
         var withoutLimit = new ArrayList<String>();
         for (var b : banks.findAllByOrderByCodeAsc()) {
-            if (!b.active() || !"PHP".equals(b.getCurrencyCode())) {
+            if (!b.active() || !"PHP".equals(b.getCurrencyCode()) || !visible.allows(b.getOrgUnitId(), b.getFundCode())) {
                 continue;
             }
             var l = limitFor(b.getId(), b.getFundCode(), today);
@@ -281,7 +285,7 @@ class TransferLimits implements TransferControls {
     /** Proposes a limit; it applies once another person approves it ({@value #WORKFLOW}). */
     @Transactional
     public LimitView propose(LimitInput in) {
-        access.require(MANAGE);
+        access.requireAny(MANAGE);
         var scope = in.scope() == null ? "" : in.scope().trim().toUpperCase(Locale.ROOT);
         Long accountId = null;
         String fund = null;
@@ -291,6 +295,7 @@ class TransferLimits implements TransferControls {
             case "ACCOUNT" -> {
                 var b = banks.findByPublicId(in.bankAccountId() == null ? new UUID(0, 0) : in.bankAccountId())
                         .orElseThrow(() -> new Errors.NotFound("Bank account"));
+                access.requireRecord(MANAGE, b.getOrgUnitId(), b.getFundCode(), "Bank account");
                 accountId = b.getId();
                 fund = null;
                 scopeLabel = "bank account " + b.getCode();
@@ -302,8 +307,12 @@ class TransferLimits implements TransferControls {
                 }
                 fund = in.fundCode().trim();
                 scopeLabel = "every account of the " + fund + " fund";
+                access.require(MANAGE, AccessGuard.Scope.of(null, fund)); // every office's accounts of the fund: a grant not limited to offices
             }
-            case "ALL" -> scopeLabel = "every bank account";
+            case "ALL" -> {
+                access.require(MANAGE); // every account of every office: head office only (Inc 164)
+                scopeLabel = "every bank account";
+            }
             default -> throw new Errors.RuleViolation("SCOPE_REQUIRED", "Say whether the limit is for one bank account, a fund or every account");
         }
         var perTxn = positive(in.perTransactionMax(), "per transfer");
@@ -394,9 +403,15 @@ class TransferLimits implements TransferControls {
 
     @Transactional(readOnly = true)
     public ExceptionSummary exceptions(Filter f) {
-        access.require(CollectionService.REPORT);
-        var where = new StringBuilder("WHERE 1 = 1");
+        var visible = access.requireAny(CollectionService.REPORT);
+        // refusals of transfers out of or into the user's offices' accounts (Inc 164)
+        var fromOffice = BankAccountDirectory.inScope(visible, "x.from_account_id", "txf");
+        var toOffice = BankAccountDirectory.inScope(visible, "x.to_account_id", "txt");
+        var inScope = visible.everything() ? "1 = 1" : "(" + fromOffice.sql() + " OR " + toOffice.sql() + ")";
+        var where = new StringBuilder("WHERE " + inScope);
         var params = new LinkedHashMap<String, Object>();
+        params.putAll(fromOffice.params());
+        params.putAll(toOffice.params());
         if ("OPEN".equals(f.status())) {
             where.append(" AND x.resolved = 0");
         } else if ("RESOLVED".equals(f.status())) {
@@ -434,16 +449,25 @@ class TransferLimits implements TransferControls {
                 rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), two(rs.getBigDecimal(8)), rs.getObject(9, LocalDate.class),
                 rs.getString(10), name(rs.getObject(11, Long.class)), rs.getString(12), rs.getBoolean(13), name(rs.getObject(14, Long.class)),
                 utc(rs.getObject(15, LocalDateTime.class)), rs.getString(16))).list();
-        var counts = jdbc.sql("SELECT SUM(CASE WHEN resolved = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN resolved = 1 THEN 1 ELSE 0 END) FROM cash.transfer_exception")
+        var counts = jdbc.sql("SELECT SUM(CASE WHEN x.resolved = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN x.resolved = 1 THEN 1 ELSE 0 END) FROM cash.transfer_exception x"
+                + " WHERE " + inScope).params(fromOffice.params()).params(toOffice.params())
                 .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2)}).single();
         return new ExceptionSummary(counts[0], counts[1], items);
     }
 
     @Transactional
     public ExceptionView resolve(UUID id, String note) {
-        access.require(RESOLVE);
+        var visible = access.requireAny(RESOLVE);
         if (note == null || note.isBlank() || note.length() > 1000) {
             throw new Errors.RuleViolation("NOTE_REQUIRED", "Say what was done about the refused transfer (up to 1,000 characters)");
+        }
+        if (!visible.everything()) {
+            var fromOffice = BankAccountDirectory.inScope(visible, "x.from_account_id", "txf");
+            var toOffice = BankAccountDirectory.inScope(visible, "x.to_account_id", "txt");
+            if (jdbc.sql("SELECT COUNT(*) FROM cash.transfer_exception x WHERE x.public_id = :id AND (" + fromOffice.sql() + " OR " + toOffice.sql() + ")")
+                    .params(fromOffice.params()).params(toOffice.params()).param("id", id).query(Long.class).single() == 0) {
+                throw access.outOfScope(RESOLVE, "Transfer exception");
+            }
         }
         var updated = jdbc.sql("""
                 UPDATE cash.transfer_exception SET resolved = 1, resolved_by = :u, resolved_at = :at, resolution_note = :n

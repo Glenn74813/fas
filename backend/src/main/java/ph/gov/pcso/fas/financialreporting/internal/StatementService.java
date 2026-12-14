@@ -192,7 +192,7 @@ class StatementService {
      */
     @Transactional(readOnly = true)
     public Report run(String code, int yearNo, int periodNo, String fundCode, int compareYears, ReportingDimensions.By dimension) {
-        access.require(READ);
+        access.requireAny(READ);
         if (compareYears < 0 || compareYears > 4) {
             throw new Errors.RuleViolation("INVALID_COMPARISON", "Compare with up to four earlier years (five years in all)");
         }
@@ -222,7 +222,7 @@ class StatementService {
     @Transactional(readOnly = true)
     public Report runFixed(String code, String name, Statement.Basis basis, List<StatementLayout.Line> lines, List<StatementLayout.Column> columns,
             LocalDate since, int yearNo, int periodNo, String fundCode, int compareYears, Set<String> cash, ReportingDimensions.By dimension) {
-        access.require(READ);
+        access.requireAny(READ);
         if (compareYears < 0 || compareYears > 4) {
             throw new Errors.RuleViolation("INVALID_COMPARISON", "Compare with up to four earlier years (five years in all)");
         }
@@ -232,7 +232,12 @@ class StatementService {
     }
 
     void requireRead() {
-        access.require(READ);
+        access.requireAny(READ);
+    }
+
+    /** A report's offices and fund narrowed to the offices the user may report on (Inc 163; head office: unchanged). */
+    ph.gov.pcso.fas.shared.security.DataScope.Narrowed narrow(Set<Long> units, String fund) {
+        return access.scopeOf(READ).narrow(units, fund);
     }
 
     /**
@@ -248,7 +253,9 @@ class StatementService {
     private Report runLines(String code, String name, Statement.Basis basis, List<StatementLayout.Line> lines, List<StatementLayout.Column> columns,
             LocalDate since, int yearNo, int periodNo, String fund, int compareYears, Set<String> cash, ReportingDimensions.Filter by) {
         var period = chart.period(yearNo, periodNo).orElseThrow(() -> new Errors.NotFound("Period " + periodNo + " of " + yearNo));
-        var units = by.all() ? null : by.unitIds();
+        var narrowed = narrow(by.all() ? null : by.unitIds(), fund);
+        var units = narrowed.orgUnitIds();
+        fund = narrowed.fundCode();
         var computed = compute(basis, cash, lines, yearNo, periodNo, fund, period.endDate(), units);
         var byColumn = columns.isEmpty() ? List.<List<BigDecimal>>of() : computeColumns(basis, cash, lines, columns, yearNo, periodNo, fund, period.endDate(), units);
         var comparatives = new ArrayList<Comparative>();

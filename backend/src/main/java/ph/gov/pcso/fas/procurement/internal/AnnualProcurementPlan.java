@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ph.gov.pcso.fas.imports.ImportType;
 import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 
 /**
@@ -63,9 +64,13 @@ class AnnualProcurementPlan {
 
     @Transactional(readOnly = true)
     public Comparison compare(int yearNo, String fundCode) {
-        if (!access.can(Proc.READ, AccessGuard.Scope.ANY)) {
-            access.require("bud:budget:read");
+        var visible = access.scopeOf(Proc.READ);
+        if (visible.isEmpty()) {
+            visible = access.requireAny("bud:budget:read");
         }
+        // rows of the offices charged that the user may see (Inc 166)
+        var fo = OfficeFilter.of(visible, "prl.org_unit_id", "po.fund_code", "so");
+        var fp = OfficeFilter.of(visible, "org_unit_id", "fund_code", "sp");
         var fund = fundCode == null || fundCode.isBlank() ? null : fundCode.trim().toUpperCase(Locale.ROOT);
         var units = new HashMap<Long, String>();
         java.util.function.Function<Long, String> unit = id -> units.computeIfAbsent(id, u -> org.unit(u).map(OrgDirectory.UnitRef::code).orElse("?"));
@@ -75,9 +80,9 @@ class AnnualProcurementPlan {
                 SELECT po.fund_code, prl.org_unit_id, COALESCE(prl.item_code, 'ACCOUNT:' + prl.account_code), MIN(pol.description), MIN(pol.unit),
                     SUM(pol.quantity), SUM(pol.amount), COUNT(DISTINCT po.id)
                 FROM procurement.po_line pol JOIN procurement.purchase_order po ON po.id = pol.po_id JOIN procurement.pr_line prl ON prl.id = pol.pr_line_id
-                WHERE YEAR(po.po_date) = :y AND po.status IN (:st) AND (:fund IS NULL OR po.fund_code = :fund)
-                GROUP BY po.fund_code, prl.org_unit_id, COALESCE(prl.item_code, 'ACCOUNT:' + prl.account_code)""").param("y", yearNo).param("st", ORDERED)
-                .param("fund", fund).query((rs, n) -> {
+                WHERE YEAR(po.po_date) = :y AND po.status IN (:st) AND (:fund IS NULL OR po.fund_code = :fund) AND\s""" + fo.sql()
+                + " GROUP BY po.fund_code, prl.org_unit_id, COALESCE(prl.item_code, 'ACCOUNT:' + prl.account_code)").param("y", yearNo).param("st", ORDERED)
+                .param("fund", fund).params(fo.params()).query((rs, n) -> {
                     ordered.put(rs.getString(1) + "|" + rs.getLong(2) + "|" + rs.getString(3), new Object[] {rs.getString(1), rs.getLong(2), rs.getString(3),
                             rs.getString(4), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getInt(8)});
                     return 1;
@@ -86,7 +91,8 @@ class AnnualProcurementPlan {
         var matched = new HashSet<String>();
         jdbc.sql("""
                 SELECT fund_code, org_unit_id, item_code, description, mode, schedule, quantity, estimated_cost FROM procurement.app_item
-                WHERE year_no = :y AND (:fund IS NULL OR fund_code = :fund)""").param("y", yearNo).param("fund", fund).query((rs, n) -> {
+                WHERE year_no = :y AND (:fund IS NULL OR fund_code = :fund) AND\s""" + fp.sql()).param("y", yearNo).param("fund", fund)
+                .params(fp.params()).query((rs, n) -> {
                     var key = rs.getString(1) + "|" + rs.getLong(2) + "|" + rs.getString(3);
                     var o = ordered.get(key);
                     matched.add(key);
@@ -123,6 +129,11 @@ class AnnualProcurementPlan {
 
     boolean fundIsActive(String fund) {
         return org.fundIsActive(fund);
+    }
+
+    /** Whether the uploader may plan for this office and fund (Inc 166). */
+    boolean mayPlan(long unitId, String fund) {
+        return access.can(MANAGE, AccessGuard.Scope.of(unitId, fund));
     }
 
     void insert(Map<String, String> r, long unitId, String jobId) {
@@ -224,8 +235,11 @@ class AppItemImport implements ImportType {
         if (!app.fundIsActive(row.get("fund_code").trim().toUpperCase(Locale.ROOT))) {
             errors.add("Unknown or inactive fund " + row.get("fund_code"));
         }
-        if (app.unitId(row.get("org_unit_code"), year).isEmpty()) {
+        var unitId = app.unitId(row.get("org_unit_code"), year);
+        if (unitId.isEmpty()) {
             errors.add("Office " + row.get("org_unit_code") + " does not exist in FY " + year);
+        } else if (!app.mayPlan(unitId.get(), row.get("fund_code").trim().toUpperCase(Locale.ROOT))) {
+            errors.add("Office " + row.get("org_unit_code") + " is outside your access");
         }
         var cost = new BigDecimal(row.get("estimated_cost"));
         if (cost.signum() < 0 || cost.stripTrailingZeros().scale() > 2) {

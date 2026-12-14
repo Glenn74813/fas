@@ -1,3 +1,4 @@
+import { useOfficeUnits } from '../app/offices'
 import {
   Alert,
   Button,
@@ -20,7 +21,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api/client'
-import type { Ref, RecurringTemplate, UnitNode } from '../api/types'
+import type { Ref, RecurringTemplate } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField } from '../app/AccountField'
 import { useSession } from '../app/session'
@@ -75,7 +76,7 @@ interface Line { accountCode: string; fundCode: string; orgUnitId: string; debit
 
 function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; onClose: () => void }) {
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Ref[]>('/api/v1/org/funds') })
-  const units = useQuery({ queryKey: ['org-units', 'today'], queryFn: () => api<UnitNode[]>('/api/v1/org/units') })
+  const units = useOfficeUnits() // a branch user picks only their offices (Inc 167)
   const [form, setForm] = useState(template
     ? { name: template.name, description: template.description, frequency: template.frequency, firstRunDate: template.nextRunDate, endDate: template.endDate ?? '' }
     : { name: '', description: '', frequency: 'MONTHLY', firstRunDate: today(), endDate: '' })

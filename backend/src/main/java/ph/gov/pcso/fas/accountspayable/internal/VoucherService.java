@@ -31,6 +31,8 @@ import ph.gov.pcso.fas.organization.OrgDirectory;
 import ph.gov.pcso.fas.shared.error.DomainException;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.DataScope;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.suppliers.SupplierDirectory;
 import ph.gov.pcso.fas.systemconfiguration.ConfigLookup;
@@ -185,9 +187,10 @@ class VoucherService implements DisbursementApi {
 
     @Transactional
     public VoucherView create(VoucherInput in) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var dv = new DisbursementVoucher(currentUser.requireId(), clock.now());
         apply(dv, in);
+        access.require(CREATE, AccessGuard.Scope.of(dv.getOrgUnitId(), dv.getFundCode()));
         vouchers.save(dv);
         audit.record(AuditEntry.of(MODULE, "voucher", "DV_DRAFTED").object("DisbursementVoucher", dv.getPublicId())
                 .after(Map.of("gross", dv.getGrossAmount().toPlainString(), "payee", dv.getPayeeName())).build());
@@ -203,6 +206,7 @@ class VoucherService implements DisbursementApi {
         dv.clearChildren();
         vouchers.saveAndFlush(dv);
         apply(dv, in);
+        access.require(CREATE, AccessGuard.Scope.of(dv.getOrgUnitId(), dv.getFundCode())); // the office it is moved to too
         return view(vouchers.save(dv));
     }
 
@@ -224,8 +228,9 @@ class VoucherService implements DisbursementApi {
     /** Sets the kind of claim, before approval, by anyone who prepares vouchers. */
     @Transactional
     public VoucherView setClaimType(UUID id, String code) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var dv = vouchers.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(CREATE, dv.getOrgUnitId(), dv.getFundCode(), "Voucher");
         var c = blank(code) == null ? null : claimTypes.find(code.trim(), dv.getDvDate()).orElseThrow(() -> new Errors.RuleViolation("UNKNOWN_CLAIM_TYPE",
                 "Choose one of the approved kinds of claim"));
         dv.claimType(c == null ? null : c.code());
@@ -246,8 +251,7 @@ class VoucherService implements DisbursementApi {
 
     @Transactional(readOnly = true)
     public DocumentCheck documentCheck(UUID id) {
-        access.require(READ);
-        return documentCheck(vouchers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher")));
+        return documentCheck(readable(id));
     }
 
     private RequestDocuments requestDocuments;
@@ -314,8 +318,9 @@ class VoucherService implements DisbursementApi {
     }
 
     private DisbursementVoucher ownDraft(UUID id) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var dv = vouchers.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(CREATE, dv.getOrgUnitId(), dv.getFundCode(), "Voucher");
         if (dv.getPreparedBy() != currentUser.requireId()) {
             throw new Errors.Forbidden("preparer of this voucher");
         }
@@ -436,8 +441,7 @@ class VoucherService implements DisbursementApi {
 
     @Transactional(readOnly = true)
     public Preview preview(UUID id) {
-        access.require(READ);
-        var dv = vouchers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        var dv = readable(id);
         var taxes = taxes(dv);
         var taxAmount = taxes.stream().map(DvTax::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Preview(taxes.stream().map(VoucherService::view).toList(), taxAmount, dv.getGrossAmount().subtract(taxAmount),
@@ -650,8 +654,9 @@ class VoucherService implements DisbursementApi {
 
     @Transactional
     public VoucherView requestCancel(UUID id, String reason) {
-        access.require(CREATE);
+        access.requireAny(CREATE);
         var dv = vouchers.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(CREATE, dv.getOrgUnitId(), dv.getFundCode(), "Voucher");
         if (dv.getPaymentMethod() != null) {
             throw new Errors.RuleViolation("DV_PAYMENT_IN_PROGRESS", "Voucher " + dv.getDvNo() + " is being paid by " + dv.getPaymentMethod().toLowerCase()
                     + " (" + dv.getPaymentRef() + "); cancel that payment first");
@@ -803,7 +808,7 @@ class VoucherService implements DisbursementApi {
      */
     long submitMatched(long invoiceId, String fundCode, long orgUnitId, long supplierId, LocalDate dvDate, String particulars, String invoiceNo,
             LocalDate invoiceDate, String billingNote, List<MatchedCharge> charges, BigDecimal penalty) {
-        access.require(CREATE);
+        access.require(CREATE, AccessGuard.Scope.of(orgUnitId, fundCode)); // the invoice's office and fund
         var supplier = suppliers.findById(supplierId).orElseThrow();
         if (!supplier.canTransact()) { // TOR 12.5: on hold may still be vouchered; its payment is held
             throw new Errors.RuleViolation("SUPPLIER_NOT_ACTIVE", "Supplier " + supplier.code() + " is " + supplier.status());
@@ -839,15 +844,25 @@ class VoucherService implements DisbursementApi {
 
     @Transactional(readOnly = true)
     public VoucherView get(UUID id) {
-        access.require(READ);
-        return view(vouchers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher")));
+        return view(readable(id));
+    }
+
+    /** A voucher the user may read: 404 when it is another office's (Inc 165). */
+    DisbursementVoucher readable(UUID id) {
+        access.requireAny(READ);
+        var dv = vouchers.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Voucher"));
+        access.requireRecord(READ, dv.getOrgUnitId(), dv.getFundCode(), "Voucher");
+        return dv;
     }
 
     @Transactional(readOnly = true)
     public List<VoucherView> search(String status, String fund, UUID supplierId, LocalDate from, LocalDate to) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         DisbursementVoucher.Status s = blank(status) == null ? null : DisbursementVoucher.Status.valueOf(status);
         Long supplier = supplierId == null ? null : suppliers.find(supplierId).map(SupplierDirectory.SupplierRef::id).orElse(-1L);
+        if (!visible.everything()) {
+            return scopedSearch(visible, s, blank(fund), supplier, from, to, "dv_date", true, 0, 500).stream().map(this::view).toList();
+        }
         return vouchers.search(s, blank(fund), supplier, from == null ? LocalDate.of(2000, 1, 1) : from,
                 to == null ? LocalDate.of(2200, 12, 31) : to, PageRequest.of(0, 500)).stream().map(this::view).toList();
     }
@@ -860,14 +875,60 @@ class VoucherService implements DisbursementApi {
     @Transactional(readOnly = true)
     public ph.gov.pcso.fas.shared.web.PageView<VoucherView> searchPage(String status, String fund, UUID supplierId, LocalDate from, LocalDate to,
             ph.gov.pcso.fas.shared.web.PageView.Request page) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         DisbursementVoucher.Status s = blank(status) == null ? null : DisbursementVoucher.Status.valueOf(status);
         Long supplier = supplierId == null ? null : suppliers.find(supplierId).map(SupplierDirectory.SupplierRef::id).orElse(-1L);
+        if (!visible.everything()) {
+            var column = SORT_COLUMNS.get(page.column());
+            var rows = scopedSearch(visible, s, blank(fund), supplier, from, to, column, page.descending(), page.offset(), page.size());
+            return page.of(rows.stream().map(this::view).toList(), scopedCount(visible, s, blank(fund), supplier, from, to));
+        }
         var direction = page.descending() ? Sort.Direction.DESC : Sort.Direction.ASC;
         var result = vouchers.searchPage(s, blank(fund), supplier, from == null ? LocalDate.of(2000, 1, 1) : from, to == null ? LocalDate.of(2200, 12, 31) : to,
                 PageRequest.of(page.page(), page.size(), Sort.by(direction, page.column()).and(
                         Sort.by(direction, "id"))));
         return page.of(result.getContent().stream().map(this::view).toList(), result.getTotalElements());
+    }
+
+    /** The search's columns of the {@link #SORTABLE} properties, for a branch user's search in SQL. */
+    private static final Map<String, String> SORT_COLUMNS = Map.of("dvDate", "dv_date", "dvNo", "dv_no", "payeeName", "payee_name",
+            "netAmount", "net_amount", "grossAmount", "gross_amount", "status", "status", "fundCode", "fund_code");
+
+    private String scopedWhere(DataScope visible, DisbursementVoucher.Status s, String fund, Long supplier, LocalDate from, LocalDate to,
+            Map<String, Object> params) {
+        var f = OfficeFilter.of(visible, "d.org_unit_id", "d.fund_code", "sc");
+        params.putAll(f.params());
+        params.put("status", s == null ? null : s.name());
+        params.put("fund", fund);
+        params.put("supplier", supplier);
+        params.put("from", from == null ? LocalDate.of(2000, 1, 1) : from);
+        params.put("to", to == null ? LocalDate.of(2200, 12, 31) : to);
+        return " FROM ap.disbursement_voucher d WHERE (:status IS NULL OR d.status = :status) AND (:fund IS NULL OR d.fund_code = :fund)"
+                + " AND (:supplier IS NULL OR d.supplier_id = :supplier) AND d.dv_date BETWEEN :from AND :to AND " + f.sql();
+    }
+
+    /** A branch user's vouchers, filtered by office in SQL so paging and counts see only theirs (Inc 165). */
+    private List<DisbursementVoucher> scopedSearch(DataScope visible, DisbursementVoucher.Status s, String fund, Long supplier, LocalDate from,
+            LocalDate to, String column, boolean descending, long offset, int size) {
+        var params = new java.util.HashMap<String, Object>();
+        var dir = descending ? " DESC" : " ASC";
+        var ids = jdbc.sql("SELECT d.id" + scopedWhere(visible, s, fund, supplier, from, to, params) + " ORDER BY d." + column + dir + ", d.id" + dir
+                + " OFFSET :off ROWS FETCH NEXT :size ROWS ONLY").params(params).param("off", offset).param("size", size).query(Long.class).list();
+        var byId = new java.util.HashMap<Long, DisbursementVoucher>();
+        vouchers.findAllById(ids).forEach(dv -> byId.put(dv.getId(), dv));
+        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private long scopedCount(DataScope visible, DisbursementVoucher.Status s, String fund, Long supplier, LocalDate from, LocalDate to) {
+        var params = new java.util.HashMap<String, Object>();
+        return jdbc.sql("SELECT COUNT(*)" + scopedWhere(visible, s, fund, supplier, from, to, params)).params(params).query(Long.class).single();
+    }
+
+    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setJdbc(org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.jdbc = jdbc;
     }
 
     /** Schedule of ageing of accounts payable (TOR 13.8(1)): approved, unpaid vouchers by days since the voucher date. */
@@ -885,11 +946,12 @@ class VoucherService implements DisbursementApi {
     /** With the basis of the grouping (TOR 1.4): the structure as it stood on {@code asOf}, or as it stands now. */
     @Transactional(readOnly = true)
     public List<AgingRow> aging(LocalDate asOf, List<Integer> bucketDays, UUID dimensionUnitId, String dimensionAsOf) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var date = asOf == null ? clock.today() : asOf;
         var by = dimensions.filter(dimensionUnitId, dimensionAsOf, date);
         var limits = bucketDays == null || bucketDays.isEmpty() ? List.of(30, 60, 90) : bucketDays.stream().sorted().toList();
-        return vouchers.findByStatusOrderByDvDateAsc(DisbursementVoucher.Status.APPROVED).stream().filter(dv -> by.includes(dv.getOrgUnitId())).map(dv -> {
+        return vouchers.findByStatusOrderByDvDateAsc(DisbursementVoucher.Status.APPROVED).stream()
+                .filter(dv -> by.includes(dv.getOrgUnitId()) && visible.allows(dv.getOrgUnitId(), dv.getFundCode())).map(dv -> {
             var days = ChronoUnit.DAYS.between(dv.getDvDate(), date);
             var bucket = "over " + limits.get(limits.size() - 1);
             var lower = 0;
@@ -908,21 +970,22 @@ class VoucherService implements DisbursementApi {
     /** Subsidiary ledger per payee (TOR 13.8(2)): the supplier's approved, paid and cancelled vouchers. */
     @Transactional(readOnly = true)
     public List<LedgerRow> supplierLedger(UUID supplierId) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var s = suppliers.find(supplierId).orElseThrow(() -> new Errors.NotFound("Supplier"));
         return vouchers.findBySupplierIdAndStatusInOrderByDvDateAsc(s.id(), List.of(DisbursementVoucher.Status.APPROVED,
                 DisbursementVoucher.Status.PAID, DisbursementVoucher.Status.CANCEL_PENDING, DisbursementVoucher.Status.CANCELLED))
-                .stream().map(dv -> new LedgerRow(dv.getDvNo(), dv.getDvDate(), dv.getParticulars(), dv.getStatus().name(),
+                .stream().filter(dv -> visible.allows(dv.getOrgUnitId(), dv.getFundCode())).map(dv -> new LedgerRow(dv.getDvNo(), dv.getDvDate(), dv.getParticulars(), dv.getStatus().name(),
                         dv.getGrossAmount(), dv.getTaxAmount(), dv.getNetAmount(), dv.getPaidAt(), billings(dv), dv.getFundCode())).toList();
     }
 
     /** Taxes withheld per tax code for a period, for BIR returns and certificates (TOR 11.6, 11.7). */
     @Transactional(readOnly = true)
     public Map<String, BigDecimal> withheld(LocalDate from, LocalDate to) {
-        access.require(READ);
+        var visible = access.requireAny(READ);
         var out = new TreeMap<String, BigDecimal>();
         vouchers.search(null, null, null, from, to, PageRequest.of(0, 100_000)).stream()
                 .filter(dv -> dv.getStatus() == DisbursementVoucher.Status.APPROVED || dv.getStatus() == DisbursementVoucher.Status.PAID)
+                .filter(dv -> visible.allows(dv.getOrgUnitId(), dv.getFundCode()))
                 .flatMap(dv -> dv.getTaxes().stream())
                 .forEach(t -> out.merge(t.getTaxCode(), t.getAmount(), BigDecimal::add));
         return out;

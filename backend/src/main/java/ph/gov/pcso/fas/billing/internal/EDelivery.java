@@ -263,9 +263,14 @@ class EDeliveryService {
     private final ObjectMapper json;
     private final String baseUrl;
     private final boolean scheduling;
+    private final BillScope scopes;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     EDeliveryService(EDeliveryRepository deliveries, EDeliverySender sender, AccessGuard access, BusinessClock clock, AuditTrail audit, ObjectMapper json,
-            @Value("${fas.public-base-url:}") String baseUrl, @Value("${fas.scheduling.enabled:true}") boolean scheduling) {
+            @Value("${fas.public-base-url:}") String baseUrl, @Value("${fas.scheduling.enabled:true}") boolean scheduling, BillScope scopes,
+            org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.scopes = scopes;
+        this.jdbc = jdbc;
         this.deliveries = deliveries;
         this.sender = sender;
         this.access = access;
@@ -330,8 +335,12 @@ class EDeliveryService {
 
     @Transactional
     public DeliveryView sendAgain(String docType, UUID docId, String address) {
-        if (!access.can(Bill.CREATE, AccessGuard.Scope.ANY)) {
-            access.require(Bill.PAYMENT);
+        if (access.scopeOf(Bill.CREATE).isEmpty()) {
+            access.requireAny(Bill.PAYMENT);
+        }
+        // the document must be of the user's offices and funds under either permission (Inc 165)
+        if (!scopes.visible(Bill.CREATE, docType, docId) && !scopes.visible(Bill.PAYMENT, docType, docId)) {
+            throw access.outOfScope(Bill.CREATE, "The document's online copy");
         }
         return send(docType, docId, address);
     }
@@ -385,14 +394,23 @@ class EDeliveryService {
 
     @Transactional(readOnly = true)
     public Optional<DeliveryView> find(String docType, UUID docId) {
-        access.require(Bill.READ);
+        access.requireAny(Bill.READ);
+        if (!scopes.visible(Bill.READ, docType, docId)) {
+            return Optional.empty();
+        }
         return deliveries.findByDocTypeAndDocPublicId(docType, docId).map(this::view);
     }
 
     @Transactional(readOnly = true)
     public List<DeliveryView> list() {
-        access.require(Bill.READ);
-        return deliveries.latest(PageRequest.of(0, 500)).stream().map(this::view).toList();
+        var visible = access.requireAny(Bill.READ);
+        if (visible.everything()) {
+            return deliveries.latest(PageRequest.of(0, 500)).stream().map(this::view).toList();
+        }
+        var f = BillScope.documents(visible, "d.doc_type", "d.doc_public_id", "sc");
+        var ids = jdbc.sql("SELECT TOP 500 d.id FROM bill.e_delivery d WHERE " + f.sql() + " ORDER BY d.created_at DESC").params(f.params())
+                .query(Long.class).list();
+        return deliveries.findAllById(ids).stream().sorted(java.util.Comparator.comparing(EDelivery::getCreatedAt).reversed()).map(this::view).toList();
     }
 
     Optional<EDelivery> entity(String docType, UUID docId) {

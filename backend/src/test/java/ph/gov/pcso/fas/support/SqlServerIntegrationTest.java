@@ -23,7 +23,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Tag("db")
 public abstract class SqlServerIntegrationTest {
 
-    public static final String IMAGE = "mcr.microsoft.com/mssql/server:2025-CU9-GDR1-ubuntu-24.04";
+    /**
+     * The pinned SQL Server image. {@code FAS_SQLSERVER_IMAGE} overrides it for machines where this image cannot start
+     * (for example SQL Server 2025 on some Docker Desktop / WSL2 kernels); results on another image are not a release check.
+     */
+    public static final String IMAGE = System.getenv().getOrDefault("FAS_SQLSERVER_IMAGE",
+            "mcr.microsoft.com/mssql/server:2025-CU9-GDR1-ubuntu-24.04");
 
     /** Started once per JVM, with fresh-container retries (see {@link WatchedSqlServer}). */
     @ServiceConnection

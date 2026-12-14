@@ -331,8 +331,9 @@ class CashExceptionService {
 
     @Transactional
     public DishonoredView dishonor(DishonorInput in) {
-        access.require(DISHONORED);
+        access.requireAny(DISHONORED);
         var r = receipts.lockByPublicId(in.receiptId()).orElseThrow(() -> new Errors.NotFound("Receipt"));
+        access.requireRecord(DISHONORED, r.getOrgUnitId(), r.getFundCode(), "Receipt");
         if (r.getDepositId() == null) {
             throw new Errors.RuleViolation("NOT_DEPOSITED", "Receipt " + r.getReceiptNo() + " is not deposited yet; cancel it instead");
         }
@@ -373,9 +374,11 @@ class CashExceptionService {
     /** The drawer paid again, in cash or certified check, on a new official receipt (GAM Vol. I ch. 5 §32d). */
     @Transactional
     public DishonoredView redeem(UUID id, RedeemInput in) {
-        access.require(DISHONORED);
+        access.requireAny(DISHONORED);
         var d = dishonored.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Dishonored check"));
-        var r = paidBy(in.receiptId(), d.getAmount());
+        var account = banks.findById(d.getBankAccountId()).orElseThrow();
+        access.requireRecord(DISHONORED, account.getOrgUnitId(), account.getFundCode(), "Dishonored check"); // placed by its bank account (Inc 164)
+        var r = paidBy(DISHONORED, in.receiptId(), d.getAmount());
         if (dishonored.existsByRedeemedReceiptId(r.getId())) {
             throw new Errors.Conflict("RECEIPT_USED", "Receipt " + r.getReceiptNo() + " already redeemed a dishonored check");
         }
@@ -387,15 +390,19 @@ class CashExceptionService {
 
     @Transactional(readOnly = true)
     public List<DishonoredView> dishonoredChecks() {
-        access.require(CollectionService.REPORT);
-        return dishonored.findAllByOrderByReturnedOnDescIdDesc().stream().map(this::view).toList();
+        var visible = access.requireAny(CollectionService.REPORT);
+        var inScope = new java.util.HashMap<Long, Boolean>();
+        return dishonored.findAllByOrderByReturnedOnDescIdDesc().stream()
+                .filter(d -> visible.everything() || inScope.computeIfAbsent(d.getBankAccountId(),
+                        b -> banks.findById(b).map(a -> visible.allows(a.getOrgUnitId(), a.getFundCode())).orElse(false)))
+                .map(this::view).toList();
     }
 
     // --- overages and shortages ---
 
     @Transactional
     public VarianceView recordVariance(VarianceInput in) {
-        access.require(VARIANCE);
+        access.requireAny(VARIANCE);
         var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase(Locale.ROOT);
         if (!kind.equals("OVERAGE") && !kind.equals("SHORTAGE")) {
             throw new Errors.RuleViolation("INVALID_KIND", "Record an OVERAGE or a SHORTAGE");
@@ -420,6 +427,7 @@ class CashExceptionService {
         if (unit == null) {
             throw new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the collecting office");
         }
+        access.require(VARIANCE, AccessGuard.Scope.of(unit.id(), fund));
         if (in.amount() == null || in.amount().signum() <= 0 || in.amount().stripTrailingZeros().scale() > 2) {
             throw new Errors.RuleViolation("INVALID_AMOUNT", "Give the amount, a positive amount in centavos");
         }
@@ -446,9 +454,10 @@ class CashExceptionService {
     /** The officer restituted the shortage on an official receipt whose nature PCSO maps to the receivable. */
     @Transactional
     public VarianceView restitute(UUID id, RedeemInput in) {
-        access.require(VARIANCE);
+        access.requireAny(VARIANCE);
         var v = variances.lockByPublicId(id).orElseThrow(() -> new Errors.NotFound("Cash variance"));
-        var r = paidBy(in.receiptId(), v.getAmount());
+        access.requireRecord(VARIANCE, v.getOrgUnitId(), v.getFundCode(), "Cash variance");
+        var r = paidBy(VARIANCE, in.receiptId(), v.getAmount());
         if (variances.existsByRestitutionReceiptId(r.getId())) {
             throw new Errors.Conflict("RECEIPT_USED", "Receipt " + r.getReceiptNo() + " already restituted a shortage");
         }
@@ -464,21 +473,33 @@ class CashExceptionService {
     /** Who can be counted: active users who issue official receipts, so the recorder needs no right to browse all users. */
     @Transactional(readOnly = true)
     public List<Officer> collectingOfficers() {
-        access.require(VARIANCE);
-        return users.holders(CollectionService.ISSUE_RECEIPT, AccessGuard.Scope.ANY).stream()
+        var visible = access.requireAny(VARIANCE);
+        // a branch recorder picks among the cashiers of their offices (Inc 164)
+        var holders = new java.util.LinkedHashMap<Long, UserDirectory.UserRef>();
+        if (visible.everything()) {
+            users.holders(CollectionService.ISSUE_RECEIPT, AccessGuard.Scope.ANY).forEach(u -> holders.put(u.id(), u));
+        } else {
+            for (var reach : visible.reaches()) {
+                var units = reach.orgUnitIds() == null ? java.util.Collections.<Long>singleton(null) : reach.orgUnitIds();
+                for (var unit : units) {
+                    users.holders(CollectionService.ISSUE_RECEIPT, AccessGuard.Scope.of(unit, reach.fundCode())).forEach(u -> holders.put(u.id(), u));
+                }
+            }
+        }
+        return holders.values().stream()
                 .sorted(java.util.Comparator.comparing(UserDirectory.UserRef::displayName)).map(u -> new Officer(u.publicId(), u.displayName())).toList();
     }
 
     @Transactional(readOnly = true)
     public List<VarianceView> variances() {
-        access.require(CollectionService.REPORT);
-        return variances.findAllByOrderByCountDateDescIdDesc().stream().map(this::view).toList();
+        var visible = access.requireAny(CollectionService.REPORT);
+        return variances.findAllByOrderByCountDateDescIdDesc().stream().filter(v -> visible.allows(v.getOrgUnitId(), v.getFundCode())).map(this::view).toList();
     }
 
     /** An issued receipt for at least {@code amount}, paid in cash or by check. */
-    private Receipt paidBy(UUID receiptId, BigDecimal amount) {
+    private Receipt paidBy(String permission, UUID receiptId, BigDecimal amount) {
         var r = receiptId == null ? null : receipts.findByPublicId(receiptId).orElse(null);
-        if (r == null || (r.getStatus() != Receipt.Status.ISSUED)) {
+        if (r == null || !access.scopeOf(permission).allows(r.getOrgUnitId(), r.getFundCode()) || (r.getStatus() != Receipt.Status.ISSUED)) {
             throw new Errors.RuleViolation("UNKNOWN_RECEIPT", "Choose the issued official receipt of the payment");
         }
         if (r.getTotalAmount().compareTo(amount) < 0) {

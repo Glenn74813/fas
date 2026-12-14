@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../api/client'
+import { isBranchUser } from './offices'
 import { PickField } from './PickField'
+import { useSession } from './session'
 
 interface Dimension { code: string; name: string }
 interface DimensionValue { id: string; code: string; name: string }
@@ -20,6 +22,7 @@ export type ReportBasis = 'REPORT_DATE' | 'CURRENT'
  * @param unitWord what the screen calls the units, e.g. 'financial units' on journal entries; 'offices' by default
  */
 export function useReportBy(reportDate?: string, unitWord = 'offices'): { field: ReactNode; unitId: string; basis: ReportBasis; param: string; params: Record<string, string> } {
+  const branch = isBranchUser(useSession())
   const dims = useQuery({ queryKey: ['org-dimensions'], queryFn: () => api<Dimension[]>('/api/v1/org/dimensions') })
   const [dimension, setDimension] = useState('')
   const [unitId, setUnitId] = useState('')
@@ -31,7 +34,8 @@ export function useReportBy(reportDate?: string, unitWord = 'offices'): { field:
   const field = (
     <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
       <PickField label="Report by" value={dimension} onChange={(e) => { setDimension(e.target.value); setUnitId('') }} sx={{ minWidth: 170 }}>
-        <MenuItem value="">{`All ${unitWord}`}</MenuItem>
+        {/* the server limits a branch user's report to their offices (Inc 167) */}
+        <MenuItem value="">{branch ? `All your ${unitWord}` : `All ${unitWord}`}</MenuItem>
         {(dims.data ?? []).map((d) => <MenuItem key={d.code} value={d.code}>{d.name}</MenuItem>)}
       </PickField>
       {dimension && (

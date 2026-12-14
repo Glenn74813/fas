@@ -31,7 +31,10 @@ class BudgetController {
     private final BudgetControl control;
     private final AccessGuard access;
 
-    BudgetController(BudgetService budget, BudgetControl control, AccessGuard access) {
+    private final ph.gov.pcso.fas.organization.OrgDirectory org;
+
+    BudgetController(BudgetService budget, BudgetControl control, AccessGuard access, ph.gov.pcso.fas.organization.OrgDirectory org) {
+        this.org = org;
         this.budget = budget;
         this.control = control;
         this.access = access;
@@ -47,7 +50,8 @@ class BudgetController {
     @GetMapping("/availability")
     public BudgetApi.Availability availability(@RequestParam String fund, @RequestParam UUID orgUnitId,
             @RequestParam String account, @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        access.require(BudgetService.READ);
+        var unit = org.unitOn(orgUnitId, date).map(ph.gov.pcso.fas.organization.OrgDirectory.UnitRef::id).orElse(null);
+        access.requireRecord(BudgetService.READ, unit, fund == null ? null : fund.trim().toUpperCase(), "Budget line");
         return control.availability(fund, orgUnitId, account, date);
     }
 

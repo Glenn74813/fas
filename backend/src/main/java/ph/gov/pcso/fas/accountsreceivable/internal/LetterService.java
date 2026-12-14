@@ -93,7 +93,7 @@ class LetterService {
 
     @Transactional(readOnly = true)
     public List<TemplateView> templates() {
-        access.require(AgentService.READ);
+        access.requireAny(AgentService.READ);
         return settings.letterTemplates(clock.today()).map(v -> v.items().stream().map(t -> new TemplateView(t.code(), t.name(), t.kind(),
                 t.debtorType(), t.minDays(), t.subject(), t.body())).toList()).orElse(List.of());
     }
@@ -101,13 +101,13 @@ class LetterService {
     /** Drafts dunning letters as of a date for every debtor of the type whose oldest debt reached a template's age. */
     @Transactional
     public BatchView generateDunning(String debtorType, LocalDate asOf) {
-        access.require(GENERATE);
+        var visible = access.requireAny(GENERATE);
         var type = type(debtorType);
         var d = asOf == null ? clock.today() : asOf;
         var set = templates(d);
         var batch = batches.save(new LetterBatch("DUNNING", type, d, null, set.versionId(), currentUser.requireId(), clock.now()));
         int n = 0;
-        for (var debt : debts(type, d)) {
+        for (var debt : debts(type, d, visible)) {
             var t = LetterTemplates.dunningFor(set.items(), type, debt.days());
             if (t.isEmpty() || letters.alreadySent(type, debt.debtorId(), t.get().code(), debt.oldestDate())) {
                 continue;
@@ -121,7 +121,7 @@ class LetterService {
     /** Drafts demand letters with one template for the debtors matching user-defined criteria (TOR 25.1.19). */
     @Transactional
     public BatchView generateDemand(DemandCriteria c) {
-        access.require(GENERATE);
+        var visible = access.requireAny(GENERATE);
         var type = type(c.debtorType());
         var d = clock.today();
         var set = templates(d);
@@ -135,7 +135,7 @@ class LetterService {
                 + (unit == null ? "" : ", under " + c.orgUnitCode().trim());
         var batch = batches.save(new LetterBatch("DEMAND", type, d, criteria, set.versionId(), currentUser.requireId(), clock.now()));
         int n = 0;
-        for (var debt : debts(type, d)) {
+        for (var debt : debts(type, d, visible)) {
             if ((c.minAmount() != null && debt.amount().compareTo(c.minAmount()) < 0)
                     || (c.oldestFrom() != null && debt.oldestDate().isBefore(c.oldestFrom()))
                     || (c.oldestTo() != null && debt.oldestDate().isAfter(c.oldestTo()))
@@ -166,8 +166,9 @@ class LetterService {
 
     @Transactional
     public LetterView discard(UUID letterId) {
-        access.require(GENERATE);
+        access.requireAny(GENERATE);
         var l = letters.findByPublicId(letterId).orElseThrow(() -> new Errors.NotFound("Letter"));
+        ArScopes.requireUnit(access, GENERATE, unitOf(l), "Letter");
         batches.lockByPublicId(batches.findById(l.getBatchId()).orElseThrow().getPublicId()).orElseThrow().requireDraft();
         l.discard();
         return view(l);
@@ -176,16 +177,19 @@ class LetterService {
     /** Submits the batch for release authorization (TOR 25.1.18). */
     @Transactional
     public BatchView submit(UUID batchId) {
-        access.require(GENERATE);
+        access.requireAny(GENERATE);
         var b = batches.lockByPublicId(batchId).orElseThrow(() -> new Errors.NotFound("Letter batch"));
+        requireBatch(GENERATE, b);
         var live = letters.findByBatchIdOrderByDebtorCodeAsc(b.getId()).stream().filter(l -> "DRAFT".equals(l.getStatus())).toList();
         if (live.isEmpty()) {
             throw new Errors.RuleViolation("NO_LETTERS", "Every letter in the batch was discarded");
         }
         b.submitted();
+        // a batch of one office goes to that office's approvers; a batch across offices stays with head office (Inc 165)
+        var units = live.stream().map(this::unitOf).distinct().toList();
         workflow.start(new WorkflowApi.StartRequest(WORKFLOW, b.getPublicId().toString(), "Release " + live.size() + " " + b.getKind().toLowerCase()
                 + " letters to " + b.getDebtorType().toLowerCase() + "s as of " + b.getAsOf(), live.stream().map(Letter::getAmountDue)
-                .reduce(BigDecimal.ZERO, BigDecimal::add), "PHP", null, null, Set.of()));
+                .reduce(BigDecimal.ZERO, BigDecimal::add), "PHP", null, units.size() == 1 ? units.get(0) : null, Set.of()));
         return view(b, true);
     }
 
@@ -219,14 +223,28 @@ class LetterService {
 
     @Transactional(readOnly = true)
     public List<BatchView> batches() {
-        access.require(AgentService.READ);
-        return batches.findAllByOrderByCreatedAtDesc().stream().map(b -> view(b, false)).toList();
+        var visible = access.requireAny(AgentService.READ);
+        return batches.findAllByOrderByCreatedAtDesc().stream().filter(b -> visible.everything() || inScope(visible, b)).map(b -> view(b, false)).toList();
     }
 
     @Transactional(readOnly = true)
     public BatchView batch(UUID id) {
-        access.require(AgentService.READ);
-        return view(batches.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Letter batch")), true);
+        access.requireAny(AgentService.READ);
+        var b = batches.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Letter batch"));
+        requireBatch(AgentService.READ, b);
+        return view(b, true);
+    }
+
+    /** A batch has no office of its own: it is the user's when every letter's debtor is in one of their offices (Inc 165). */
+    private boolean inScope(ph.gov.pcso.fas.shared.security.DataScope scope, LetterBatch b) {
+        return letters.findByBatchIdOrderByDebtorCodeAsc(b.getId()).stream().allMatch(l -> scope.allowsUnit(unitOf(l)));
+    }
+
+    private void requireBatch(String permission, LetterBatch b) {
+        var scope = access.requireAny(permission);
+        if (!scope.everything() && !inScope(scope, b)) {
+            throw access.outOfScope(permission, "Letter batch");
+        }
     }
 
     /** Letters released to one debtor, newest first, for the collection case. */
@@ -235,13 +253,19 @@ class LetterService {
                 .map(this::view).toList();
     }
 
-    private List<Debt> debts(String type, LocalDate d) {
+    /** The debts within {@code scope}: an agent's receivables by its branch and their fund, an employee's advances by theirs. */
+    private List<Debt> debts(String type, LocalDate d, ph.gov.pcso.fas.shared.security.DataScope scope) {
         if ("EMPLOYEE".equals(type)) {
-            return employees.overdueDebts(d);
+            return employees.overdueDebts(d, scope);
         }
         var byAgent = new TreeMap<Long, BigDecimal>();
         var oldest = new HashMap<Long, LocalDate>();
+        var branches = new HashMap<Long, Long>();
         for (var r : receivables.openAsOf(d)) {
+            if (!scope.everything() && !scope.allows(branches.computeIfAbsent(r.getAgentId(), id -> agents.findById(id).orElseThrow().getBranchUnitId()),
+                    r.getFundCode())) {
+                continue;
+            }
             byAgent.merge(r.getAgentId(), r.getOpenAmount(), BigDecimal::add);
             oldest.merge(r.getAgentId(), r.getBusinessDate(), (a, b) -> a.isBefore(b) ? a : b);
         }

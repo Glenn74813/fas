@@ -68,9 +68,12 @@ class CheckTagging {
     private final CurrentUser currentUser;
     private final BusinessClock clock;
     private final AuditTrail audit;
+    private final CheckScope scope; // Inc 164
 
     CheckTagging(JdbcClient jdbc, CheckService checks, CheckRepository repository, CheckBookletRepository booklets, BankAccountDirectory banks,
-            WorkflowApi workflow, UserDirectory users, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit) {
+            WorkflowApi workflow, UserDirectory users, AccessGuard access, CurrentUser currentUser, BusinessClock clock, AuditTrail audit,
+            CheckScope scope) {
+        this.scope = scope;
         this.jdbc = jdbc;
         this.checks = checks;
         this.repository = repository;
@@ -96,7 +99,7 @@ class CheckTagging {
      */
     @Transactional
     public CheckService.CheckView release(UUID checkId, ReleaseInput in) {
-        access.require(RELEASE);
+        access.requireAny(RELEASE); // checks.release checks the check's office
         var idType = required(in.idType(), "The kind of ID presented");
         var idNumber = required(in.idNumber(), "The ID number");
         var view = checks.release(checkId, in.releasedTo());
@@ -118,9 +121,10 @@ class CheckTagging {
     /** The payee's official receipt for a released check (number and date), recorded after the release. */
     @Transactional
     public void payeeReceipt(UUID checkId, String orNo, LocalDate orDate) {
-        access.require(RELEASE);
+        access.requireAny(RELEASE);
         var no = required(orNo, "The official receipt number");
         var c = repository.findByPublicId(checkId).orElseThrow(() -> new Errors.NotFound("Check"));
+        scope.requireCheck(RELEASE, c);
         if (c.getReleasedAt() == null) {
             throw new Errors.Conflict("CHECK_NOT_RELEASED", "Check " + c.getCheckNo() + " has not been released");
         }
@@ -151,15 +155,14 @@ class CheckTagging {
     /** Tags unreleased checks as on hand: received into the custody of {@code custodian} at {@code location} (TOR 15.12). */
     @Transactional
     public int onHand(List<UUID> checkIds, String custodian, String location, String note) {
-        if (!access.can(RELEASE, AccessGuard.Scope.ANY) && !access.can(CheckService.PREPARE, AccessGuard.Scope.ANY)) {
-            throw new Errors.Forbidden(RELEASE);
-        }
+        scope.requireAnyOf(RELEASE, CheckService.PREPARE);
         var who = required(custodian, "The custodian");
         if (checkIds == null || checkIds.isEmpty()) {
             throw new Errors.RuleViolation("REQUIRED", "Choose the checks on hand");
         }
         for (var id : new LinkedHashSet<>(checkIds)) {
             var c = repository.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Check"));
+            scope.requireEither(RELEASE, CheckService.PREPARE, c.getBankAccountId(), "Check");
             if (!UNRELEASED.contains(c.getStatus().name())) {
                 throw new Errors.Conflict("CHECK_STATUS", "Check " + c.getCheckNo() + " is " + label(c.getStatus().name())
                         + "; only a check not yet released is on hand");
@@ -217,8 +220,9 @@ class CheckTagging {
      */
     @Transactional
     public DisbursementReport report(UUID bankAccountId, LocalDate from, LocalDate to) {
-        access.require(RELEASE);
+        access.requireAny(RELEASE);
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireFor(RELEASE, bank);
         if (from == null || to == null || to.isBefore(from)) {
             throw new Errors.RuleViolation("INVALID_PERIOD", "Give the period's first and last day");
         }
@@ -267,10 +271,11 @@ class CheckTagging {
     }
 
     private DisbursementReport decide(UUID reportId, boolean receive, String remarks) {
-        access.require(RECEIVE);
-        var head = jdbc.sql("SELECT id, prepared_by, status, report_no FROM chk.disbursement_report WITH (UPDLOCK) WHERE public_id = :id").param("id", reportId)
-                .query((rs, n) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4)}).optional()
+        access.requireAny(RECEIVE);
+        var head = jdbc.sql("SELECT id, prepared_by, status, report_no, bank_account_id FROM chk.disbursement_report WITH (UPDLOCK) WHERE public_id = :id")
+                .param("id", reportId).query((rs, n) -> new Object[] {rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getLong(5)}).optional()
                 .orElseThrow(() -> new Errors.NotFound("Report of checks disbursed"));
+        scope.requireRecord(RECEIVE, (long) head[4], "Report of checks disbursed");
         if (!"SUBMITTED".equals(head[2])) {
             throw new Errors.Conflict("REPORT_STATUS", "Report " + head[3] + " was already " + label((String) head[2]));
         }
@@ -291,18 +296,22 @@ class CheckTagging {
 
     @Transactional(readOnly = true)
     public List<DisbursementReport> reports(UUID bankAccountId, LocalDate from, LocalDate to) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "r.bank_account_id", "dr");
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
         return jdbc.sql("""
-                SELECT public_id FROM chk.disbursement_report WHERE (:b IS NULL OR bank_account_id = :b) AND period_to >= :f AND period_from <= :t
-                ORDER BY prepared_at DESC""").param("b", new SqlParameterValue(Types.BIGINT, bank))
+                SELECT r.public_id FROM chk.disbursement_report r WHERE (:b IS NULL OR r.bank_account_id = :b) AND r.period_to >= :f AND r.period_from <= :t
+                  AND\s""" + inScope.sql() + " ORDER BY r.prepared_at DESC").params(inScope.params()).param("b", new SqlParameterValue(Types.BIGINT, bank))
                 .param("f", from == null ? LocalDate.of(2000, 1, 1) : from).param("t", to == null ? LocalDate.of(2200, 1, 1) : to)
                 .query(UUID.class).list().stream().map(this::get).toList();
     }
 
     @Transactional(readOnly = true)
     public DisbursementReport report(UUID reportId) {
-        access.require(CheckService.READ);
+        access.requireAny(CheckService.READ);
+        var bankId = jdbc.sql("SELECT bank_account_id FROM chk.disbursement_report WHERE public_id = :id").param("id", reportId).query(Long.class).optional()
+                .orElseThrow(() -> new Errors.NotFound("Report of checks disbursed"));
+        scope.requireRecord(CheckService.READ, bankId, "Report of checks disbursed");
         return get(reportId);
     }
 
@@ -339,9 +348,10 @@ class CheckTagging {
      */
     @Transactional
     public FormVoid voidForm(UUID bankAccountId, String reason) {
-        access.require(CheckService.PREPARE);
+        access.requireAny(CheckService.PREPARE);
         var why = required(reason, "The reason");
         var bank = banks.find(bankAccountId).orElseThrow(() -> new Errors.NotFound("Bank account"));
+        scope.requireFor(CheckService.PREPARE, bank);
         var active = booklets.lockActive(bank.id());
         if (active.isEmpty()) {
             throw new Errors.RuleViolation("NO_CHECK_BOOKLET", "Bank account " + bank.code() + " has no check booklet in use");
@@ -354,7 +364,7 @@ class CheckTagging {
                 VALUES (:id, :b, :k, :no, :r, 'PENDING', :by, :at)""").param("id", id).param("b", bank.id()).param("k", booklet.getId())
                 .param("no", number).param("r", trim(why, 1000)).param("by", currentUser.requireId()).param("at", utc(clock.now())).update();
         workflow.start(new WorkflowApi.StartRequest(FORM_VOID_WORKFLOW, id.toString(), "Spoiled check form " + number + " (" + bank.code() + ")", null, null,
-                null, null, Set.of()));
+                bank.fundCode(), bank.orgUnitId(), Set.of()));
         audit.record(AuditEntry.of(CheckService.MODULE, "checks", "CHECK_FORM_VOIDED").object("Check", bank.code() + ":" + number).reason(why).build());
         return formVoid(id);
     }
@@ -376,10 +386,11 @@ class CheckTagging {
 
     @Transactional(readOnly = true)
     public List<FormVoid> formVoids(UUID bankAccountId) {
-        access.require(CheckService.READ);
+        var visible = access.requireAny(CheckService.READ);
+        var inScope = CheckScope.filter(visible, "v.bank_account_id", "fv");
         Long bank = bankAccountId == null ? null : banks.find(bankAccountId).map(BankAccountDirectory.BankAccountRef::id).orElse(-1L);
-        return jdbc.sql("SELECT public_id FROM chk.check_form_void WHERE (:b IS NULL OR bank_account_id = :b) ORDER BY requested_at DESC")
-                .param("b", new SqlParameterValue(Types.BIGINT, bank)).query(UUID.class).list().stream().map(this::formVoid).toList();
+        return jdbc.sql("SELECT v.public_id FROM chk.check_form_void v WHERE (:b IS NULL OR v.bank_account_id = :b) AND " + inScope.sql()
+                + " ORDER BY v.requested_at DESC").params(inScope.params()).param("b", new SqlParameterValue(Types.BIGINT, bank)).query(UUID.class).list().stream().map(this::formVoid).toList();
     }
 
     private FormVoid formVoid(UUID id) {

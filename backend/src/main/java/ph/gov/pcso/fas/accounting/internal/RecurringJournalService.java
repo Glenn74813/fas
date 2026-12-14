@@ -68,13 +68,16 @@ class RecurringJournalService {
 
     @Transactional(readOnly = true)
     public List<TemplateView> list() {
-        access.require(JournalService.READ);
-        return templates.findAllByOrderByNameAsc().stream().map(this::view).toList();
+        var visible = access.requireAny(JournalService.READ);
+        var me = currentUser.requireId();
+        // head office sees every template; a branch user their own (a template's lines charge the owner's offices)
+        return templates.findAllByOrderByNameAsc().stream().filter(t -> visible.everything() || t.getOwnerId() == me)
+                .map(this::view).toList();
     }
 
     @Transactional
     public TemplateView create(TemplateInput in) {
-        access.require(JournalService.CREATE);
+        access.requireAny(JournalService.CREATE);
         var f = check(in);
         var t = templates.save(new RecurringJournal(in.name().trim(), in.description().trim(), currentUser.requireId(), f,
                 in.firstRunDate(), in.endDate(), toJson(in.lines()), clock.now()));
@@ -86,7 +89,7 @@ class RecurringJournalService {
     /** The owner changes a template; {@code firstRunDate} is the next run. */
     @Transactional
     public TemplateView update(UUID id, TemplateInput in) {
-        access.require(JournalService.CREATE);
+        access.requireAny(JournalService.CREATE);
         var t = templates.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Recurring journal"));
         if (t.getOwnerId() != currentUser.requireId()) {
             throw new Errors.Forbidden("owner of this template");
@@ -125,7 +128,7 @@ class RecurringJournalService {
 
     @Transactional
     public TemplateView deactivate(UUID id, String reason) {
-        access.require(JournalService.CREATE);
+        access.requireAny(JournalService.CREATE);
         var t = templates.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Recurring journal"));
         if (t.getOwnerId() != currentUser.requireId()) {
             throw new Errors.Forbidden("owner of this template");

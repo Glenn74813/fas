@@ -109,7 +109,7 @@ class RegisterService {
 
     @Transactional
     public ClassView requestClass(ClassInput in) {
-        access.require(Fa.MANAGE);
+        access.require(Fa.MANAGE); // classes are entity-wide reference data: head office (Inc 166)
         var code = in.code() == null ? "" : in.code().trim().toUpperCase(Locale.ROOT);
         if (!code.matches("^[A-Z0-9][A-Z0-9_-]{0,29}$")) {
             throw new Errors.RuleViolation("INVALID_CODE", "A class code of up to 30 letters, digits, '_' or '-' (it can appear in property numbers)");
@@ -164,7 +164,7 @@ class RegisterService {
 
     @Transactional(readOnly = true)
     public List<ClassView> classes() {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ); // shared reference data (Inc 166)
         return classes.findAllByOrderByCodeAsc().stream().map(RegisterService::view).toList();
     }
 
@@ -190,18 +190,21 @@ class RegisterService {
 
     @Transactional(readOnly = true)
     public List<Registrable> registrable() {
-        access.require(Fa.READ);
+        var visible = access.requireAny(Fa.READ);
         var out = new ArrayList<Registrable>();
         var pos = new java.util.HashMap<UUID, PurchaseOrderApi.Order>();
         for (var r : receipts.accepted()) {
             if (r.stockItem()) {
                 continue;
             }
+            var po = pos.computeIfAbsent(r.poId(), p -> orders.find(p).orElseThrow());
+            if (!visible.allows(po.orgUnitId(), r.fundCode())) { // the ordering office's deliveries (Inc 166)
+                continue;
+            }
             var done = assets.countByIarLine(r.iarLineId());
             if (BigDecimal.valueOf(done).compareTo(r.quantity()) >= 0) {
                 continue;
             }
-            var po = pos.computeIfAbsent(r.poId(), p -> orders.find(p).orElseThrow());
             var account = po.lines().stream().filter(l -> l.id() == r.poLineId()).findFirst().map(PurchaseOrderApi.Line::accountCode).orElse(null);
             out.add(new Registrable(r.iarLineId(), r.iarNo(), r.poNo(), r.drNo(), suppliers.findById(r.supplierId()).map(SupplierDirectory.SupplierRef::name)
                     .orElse(null), r.deliveryDate(), r.description(), r.unit(), r.quantity(), done, r.unitCost(), r.amount(), r.fundCode(), account));
@@ -218,7 +221,7 @@ class RegisterService {
 
     @Transactional
     public List<AssetView> registerFromIar(IarRegistration in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var receipt = receipts.accepted().stream().filter(r -> r.iarLineId() == in.iarLineId()).findFirst()
                 .orElseThrow(() -> new Errors.NotFound("Accepted delivery"));
         if (receipt.stockItem()) {
@@ -246,6 +249,7 @@ class RegisterService {
         if (unit.isEmpty()) {
             throw new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the office accountable for the property");
         }
+        access.require(Fa.MANAGE, AccessGuard.Scope.of(unit.get().id(), receipt.fundCode()));
         var start = cls.ppe() && cls.depreciable() ? Depreciation.firstMonth(receipt.deliveryDate(), settings.policy(receipt.deliveryDate()).start()) : null;
         var registeredCost = assets.costByIarLine(receipt.iarLineId());
         var each = receipt.amount().divide(receipt.quantity(), 2, RoundingMode.HALF_UP);
@@ -322,7 +326,7 @@ class RegisterService {
 
     @Transactional
     public AssetView registerOpening(OpeningInput in) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var cls = activeClass(in.classCode());
         if (in.cost() == null || in.cost().signum() <= 0 || in.cost().stripTrailingZeros().scale() > 2 || in.acquisitionDate() == null
                 || in.acquisitionDate().isAfter(clock.today())) {
@@ -339,6 +343,7 @@ class RegisterService {
         if (unit.isEmpty()) {
             throw new Errors.RuleViolation("UNKNOWN_ORG_UNIT", "Choose the office accountable for the property");
         }
+        access.require(Fa.MANAGE, AccessGuard.Scope.of(unit.get().id(), fund));
         if (in.reference() != null && in.reference().trim().length() > 60) {
             throw new Errors.RuleViolation("REFERENCE_TOO_LONG", "The reference (invoice, deed or transfer report number) has up to 60 characters");
         }
@@ -427,8 +432,9 @@ class RegisterService {
 
     @Transactional
     public AssetView updateDetails(UUID id, Asset.Details d) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = assets.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         if (a.getStatus() == Asset.Status.DISPOSED || a.getStatus() == Asset.Status.REJECTED) {
             throw new Errors.Conflict("ASSET_STATUS", a.getPropertyNo() + " is " + a.getStatus());
         }
@@ -448,8 +454,9 @@ class RegisterService {
      */
     @Transactional
     public AssetView changeStatus(UUID id, String status, String reason) {
-        access.require(Fa.MANAGE);
+        access.requireAny(Fa.MANAGE);
         var a = assets.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.MANAGE, a.getOrgUnitId(), a.getFundCode(), "Asset");
         if (reason == null || reason.isBlank()) {
             throw new Errors.RuleViolation("REASON_REQUIRED", "State what happened and the report it is based on");
         }
@@ -489,14 +496,22 @@ class RegisterService {
 
     @Transactional(readOnly = true)
     public AssetView get(UUID id) {
-        access.require(Fa.READ);
+        access.requireAny(Fa.READ);
+        var a = assets.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Asset"));
+        access.requireRecord(Fa.READ, a.getOrgUnitId(), a.getFundCode(), "Asset");
+        return view(a);
+    }
+
+    /** An item on a document the caller was already allowed to see (child rows go through their parent, Inc 166). */
+    AssetView line(UUID id) {
         return view(assets.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Asset")));
     }
 
     @Transactional(readOnly = true)
     public List<AssetView> pending() {
-        access.require(Fa.READ);
-        return assets.findByStatusOrderByPropertyNoAsc(Asset.Status.PENDING).stream().map(this::view).toList();
+        var visible = access.requireAny(Fa.READ);
+        return assets.findByStatusOrderByPropertyNoAsc(Asset.Status.PENDING).stream().filter(a -> visible.allows(a.getOrgUnitId(), a.getFundCode()))
+                .map(this::view).toList();
     }
 
     AssetView view(Asset a) {

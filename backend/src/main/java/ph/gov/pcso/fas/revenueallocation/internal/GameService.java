@@ -48,7 +48,7 @@ class GameService {
 
     @Transactional(readOnly = true)
     public List<GameView> list() {
-        access.require(READ);
+        access.requireAny(READ); // games and their ratios: reference for every office
         var rules = settings.rules(clock.today());
         return games.findAllByOrderByCodeAsc().stream().map(g -> {
             var r = RevSettings.ruleFor(rules, g.getCode());

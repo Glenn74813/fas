@@ -42,7 +42,10 @@ class JournalReports {
     private final FiscalYearRepository years;
     private final ReportingDimensions dimensions;
 
-    JournalReports(JdbcClient jdbc, AccessGuard access, OrgDirectory org, FiscalYearRepository years, ReportingDimensions dimensions) {
+    private final JournalScope scope;
+
+    JournalReports(JdbcClient jdbc, AccessGuard access, OrgDirectory org, FiscalYearRepository years, ReportingDimensions dimensions, JournalScope scope) {
+        this.scope = scope;
         this.dimensions = dimensions;
         this.jdbc = jdbc;
         this.access = access;
@@ -93,10 +96,10 @@ class JournalReports {
     @Transactional(readOnly = true)
     public GeneralJournal generalJournal(LocalDate from, LocalDate to, String fundCode, String journalType, String sourceModule,
             ReportingDimensions.By dimension) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var by = dimensions.filter(dimension, to);
-        var page = page(from, to, fundCode, journalType, sourceModule, by.all() ? null : by.unitIds(), 0, JOURNAL_LIMIT + 1);
+        var page = page(from, to, fundCode, journalType, sourceModule, by.all() ? null : by.unitIds(), 0, JOURNAL_LIMIT + 1, visible);
         var truncated = page.size() > JOURNAL_LIMIT;
         var entries = page.subList(0, Math.min(page.size(), JOURNAL_LIMIT));
         return new GeneralJournal(from, to, upper(fundCode), upper(journalType), blank(sourceModule) ? null : sourceModule.trim(), entries,
@@ -112,10 +115,10 @@ class JournalReports {
     @Transactional(readOnly = true)
     public void eachJournal(LocalDate from, LocalDate to, String fundCode, java.util.Collection<Long> units, int pageSize,
             java.util.function.Predicate<JournalEntryRow> sink) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         for (int offset = 0;; offset += pageSize) {
-            var page = page(from, to, fundCode, null, null, units, offset, pageSize);
+            var page = page(from, to, fundCode, null, null, units, offset, pageSize, visible);
             for (var e : page) {
                 if (!sink.test(e)) {
                     return;
@@ -128,7 +131,7 @@ class JournalReports {
     }
 
     private List<JournalEntryRow> page(LocalDate from, LocalDate to, String fundCode, String journalType, String sourceModule,
-            java.util.Collection<Long> offices, int offset, int limit) {
+            java.util.Collection<Long> offices, int offset, int limit, ph.gov.pcso.fas.shared.security.DataScope visible) {
         var fund = upper(fundCode);
         var type = upper(journalType);
         var module = blank(sourceModule) ? null : sourceModule.trim();
@@ -142,7 +145,7 @@ class JournalReports {
         params.put("units", offices == null || offices.isEmpty() ? List.of(-1L) : List.copyOf(offices));
         params.put("offset", offset);
         params.put("limit", limit);
-        var heads = jdbc.sql("""
+        var heads = jdbc.sql(scope.apply("""
                 SELECT j.id, j.public_id, j.journal_no, j.posting_date, j.document_date, j.journal_type, j.source_module, j.source_ref,
                        j.description, j.status, j.entry_kind
                 FROM acct.journal j
@@ -150,9 +153,10 @@ class JournalReports {
                   AND (:type IS NULL OR j.journal_type = :type) AND (:module IS NULL OR j.source_module = :module)
                   AND (:fund IS NULL OR EXISTS (SELECT 1 FROM acct.journal_line x WHERE x.journal_id = j.id AND x.fund_code = :fund))
                   AND (:allUnits = 1 OR EXISTS (SELECT 1 FROM acct.journal_line u WHERE u.journal_id = j.id AND u.org_unit_id IN (:units)))
+                  AND EXISTS (SELECT 1 FROM acct.journal_line sx WHERE sx.journal_id = j.id /*scope:lines:sx*/)
                 ORDER BY j.posting_date, j.journal_no, j.id
                 OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-                """).params(params).query((rs, n) -> new Object[] {rs.getLong(1), UUID.fromString(rs.getString(2)),
+                """, visible, params)).params(params).query((rs, n) -> new Object[] {rs.getLong(1), UUID.fromString(rs.getString(2)),
                         rs.getString(3), rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class), rs.getString(6), rs.getString(7),
                         rs.getString(8), rs.getString(9), rs.getString(10), rs.getString(11)}).list();
         var linesByJournal = new HashMap<Long, List<JournalLineRow>>();
@@ -167,6 +171,9 @@ class JournalReports {
                     WHERE l.journal_id IN (:ids)
                     ORDER BY l.journal_id, l.line_no
                     """).param("ids", chunk).query((rs, n) -> {
+                        if (!visible.allows(rs.getLong(6), rs.getString(5))) {
+                            return Boolean.FALSE; // a branch user sees only their offices' lines of a shared journal
+                        }
                         var unit = units.computeIfAbsent(rs.getLong(6), org::unit);
                         linesByJournal.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new JournalLineRow(rs.getInt(2), rs.getString(3),
                                 rs.getString(4), rs.getString(5), unit.map(OrgDirectory.UnitRef::code).orElse(null), rs.getString(7), rs.getBigDecimal(8),
@@ -214,13 +221,13 @@ class JournalReports {
     @Transactional(readOnly = true)
     public SubledgerSummary subsidiaryLedger(String subledgerType, String accountCode, LocalDate from, LocalDate to, String fundCode,
             ReportingDimensions.By dimension) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var type = requireType(subledgerType);
         var account = account(accountCode);
         var by = dimensions.filter(dimension, to);
         var params = subledgerParams(type, account, from, to, fundCode, null, by);
-        var rows = jdbc.sql("""
+        var rows = jdbc.sql(scope.apply("""
                 SELECT l.subledger_ref,
                        SUM(CASE WHEN j.posting_date < :from THEN l.debit - l.credit ELSE 0 END),
                        SUM(CASE WHEN j.posting_date >= :from THEN l.debit ELSE 0 END),
@@ -228,10 +235,10 @@ class JournalReports {
                 FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
                 WHERE l.subledger_type = :type AND j.status IN ('POSTED', 'REVERSED') AND j.posting_date <= :to
                   AND (:acct IS NULL OR a.code = :acct) AND (:fund IS NULL OR l.fund_code = :fund)
-                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                 GROUP BY l.subledger_ref
                 ORDER BY l.subledger_ref
-                """).params(params).query((rs, n) -> {
+                """, visible, params)).params(params).query((rs, n) -> {
                     var opening = rs.getBigDecimal(2);
                     var d = rs.getBigDecimal(3);
                     var c = rs.getBigDecimal(4);
@@ -252,7 +259,7 @@ class JournalReports {
     @Transactional(readOnly = true)
     public SubledgerDetail subsidiaryLedgerDetail(String subledgerType, String subledgerRef, String accountCode, LocalDate from, LocalDate to,
             String fundCode, ReportingDimensions.By dimension) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
         range(from, to);
         var type = requireType(subledgerType);
         if (blank(subledgerRef)) {
@@ -261,14 +268,14 @@ class JournalReports {
         var account = account(accountCode);
         var by = dimensions.filter(dimension, to);
         var params = subledgerParams(type, account, from, to, fundCode, subledgerRef.trim(), by);
-        var opening = jdbc.sql("""
+        var opening = jdbc.sql(scope.apply("""
                 SELECT COALESCE(SUM(l.debit - l.credit), 0) FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id
                 JOIN acct.account a ON a.id = l.account_id
                 WHERE l.subledger_type = :type AND l.subledger_ref = :ref AND j.status IN ('POSTED', 'REVERSED') AND j.posting_date < :from
                   AND (:acct IS NULL OR a.code = :acct) AND (:fund IS NULL OR l.fund_code = :fund)
-                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
-                """).params(params).query(BigDecimal.class).single();
-        var raw = jdbc.sql("""
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
+                """, visible, params)).params(params).query(BigDecimal.class).single();
+        var raw = jdbc.sql(scope.apply("""
                 SELECT TOP (%d) j.public_id, j.journal_no, j.posting_date, a.code, COALESCE(l.description, j.description), l.fund_code, l.debit, l.credit,
                        v.name, l.org_unit_id, j.document_date
                 FROM acct.journal_line l JOIN acct.journal j ON j.id = l.journal_id JOIN acct.account a ON a.id = l.account_id
@@ -276,9 +283,9 @@ class JournalReports {
                              ORDER BY av.valid_from DESC) v
                 WHERE l.subledger_type = :type AND l.subledger_ref = :ref AND j.status IN ('POSTED', 'REVERSED')
                   AND j.posting_date BETWEEN :from AND :to AND (:acct IS NULL OR a.code = :acct) AND (:fund IS NULL OR l.fund_code = :fund)
-                  AND (:allUnits = 1 OR l.org_unit_id IN (:units))
+                  AND (:allUnits = 1 OR l.org_unit_id IN (:units)) /*scope:lines:l*/
                 ORDER BY j.posting_date, j.journal_no, l.line_no
-                """.formatted(LINE_LIMIT + 1)).params(params).query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)), rs.getString(2),
+                """.formatted(LINE_LIMIT + 1), visible, params)).params(params).query((rs, n) -> new Object[] {UUID.fromString(rs.getString(1)), rs.getString(2),
                         rs.getObject(3, LocalDate.class), rs.getString(4), rs.getString(5), rs.getString(6), rs.getBigDecimal(7), rs.getBigDecimal(8),
                         rs.getString(9), rs.getLong(10), rs.getObject(11, LocalDate.class)}).list();
         var running = opening;
@@ -298,7 +305,7 @@ class JournalReports {
     /** The subledger types in use, for the report's selector. */
     @Transactional(readOnly = true)
     public List<String> subledgerTypes() {
-        access.require(LedgerReports.READ);
+        access.requireAny(LedgerReports.READ);
         return jdbc.sql("SELECT DISTINCT subledger_type FROM acct.journal_line WHERE subledger_type IS NOT NULL ORDER BY subledger_type")
                 .query(String.class).list();
     }
@@ -357,25 +364,26 @@ class JournalReports {
     /** As above for the offices under a unit of a reporting dimension (TOR 2.1.6), as the structure stood at the year end or stands now. */
     @Transactional(readOnly = true)
     public PostClosingTrialBalance postClosing(int yearNo, String fundCode, ReportingDimensions.By dimension) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
+        var params = new HashMap<String, Object>();
         var year = years.findByYearNo(yearNo).orElseThrow(() -> new Errors.NotFound("Fiscal year " + yearNo));
         if (year.getClosedAt() == null) {
             throw new Errors.RuleViolation("YEAR_NOT_CLOSED", "Fiscal year " + yearNo + " has not been closed");
         }
         var fund = upper(fundCode);
         var by = dimensions.filter(dimension, year.getEndDate());
-        var rows = jdbc.sql("""
+        var rows = jdbc.sql(scope.apply("""
                 SELECT a.code, v.name, a.account_type, SUM(b.debit_total - b.credit_total)
                 FROM acct.gl_balance b
                 JOIN acct.accounting_period p ON p.id = b.period_id JOIN acct.fiscal_year y ON y.id = p.fiscal_year_id
                 JOIN acct.account a ON a.id = b.account_id
                 OUTER APPLY (SELECT TOP 1 av.name FROM acct.account_version av WHERE av.account_id = a.id AND av.valid_from <= :end
                              ORDER BY av.valid_from DESC) v
-                WHERE y.year_no <= :year AND (:fund IS NULL OR b.fund_code = :fund) AND (:allUnits = 1 OR b.org_unit_id IN (:units))
+                WHERE y.year_no <= :year AND (:fund IS NULL OR b.fund_code = :fund) AND (:allUnits = 1 OR b.org_unit_id IN (:units)) /*scope:lines:b*/
                 GROUP BY a.code, v.name, a.account_type
                 HAVING SUM(b.debit_total - b.credit_total) <> 0
                 ORDER BY a.code
-                """).param("end", year.getEndDate()).param("year", yearNo).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                """, visible, params)).params(params).param("end", year.getEndDate()).param("year", yearNo).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
                 .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> {
                     var net = rs.getBigDecimal(4);
@@ -409,7 +417,8 @@ class JournalReports {
     /** As above for the offices under a unit of a reporting dimension (TOR 2.1.6), as the structure stood at the year end or stands now. */
     @Transactional(readOnly = true)
     public AccountTrend trend(int yearNo, String fundCode, String accountCode, ReportingDimensions.By dimension) {
-        access.require(LedgerReports.READ);
+        var visible = access.requireAny(LedgerReports.READ);
+        var params = new HashMap<String, Object>();
         var year = years.findByYearNo(yearNo).orElseThrow(() -> new Errors.NotFound("Fiscal year " + yearNo));
         var by = dimensions.filter(dimension, year.getEndDate());
         var periods = jdbc.sql("SELECT period_no, name FROM acct.accounting_period WHERE fiscal_year_id = :fy ORDER BY period_no")
@@ -423,7 +432,7 @@ class JournalReports {
         var below = root == null ? null : belowCodes(root, year.getEndDate());
         // the period number is worked out once in the inner query: SQL Server does not match a parameterised CASE
         // in the select list with the same CASE in GROUP BY
-        var raw = jdbc.sql("""
+        var raw = jdbc.sql(scope.apply("""
                 SELECT x.code, x.name, x.account_type, x.pno, SUM(x.net)
                 FROM (SELECT a.code, v.name, a.account_type, CASE WHEN y.year_no = :year THEN p.period_no ELSE -1 END AS pno,
                              b.debit_total - b.credit_total AS net
@@ -433,9 +442,9 @@ class JournalReports {
                       OUTER APPLY (SELECT TOP 1 av.name FROM acct.account_version av WHERE av.account_id = a.id AND av.valid_from <= :end
                                    ORDER BY av.valid_from DESC) v
                       WHERE (y.year_no = :year OR (y.year_no < :year AND a.account_type IN ('ASSET', 'LIABILITY', 'EQUITY')))
-                        AND (:fund IS NULL OR b.fund_code = :fund) AND (:allUnits = 1 OR b.org_unit_id IN (:units))) x
+                        AND (:fund IS NULL OR b.fund_code = :fund) AND (:allUnits = 1 OR b.org_unit_id IN (:units)) /*scope:lines:b*/) x
                 GROUP BY x.code, x.name, x.account_type, x.pno
-                """).param("end", year.getEndDate()).param("year", yearNo).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
+                """, visible, params)).params(params).param("end", year.getEndDate()).param("year", yearNo).param("fund", new SqlParameterValue(Types.NVARCHAR, fund))
                 .param("allUnits", by.sqlAll()).param("units", by.sqlUnits())
                 .query((rs, n) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getBigDecimal(5)}).list();
         var byCode = new TreeMap<String, Trend>();

@@ -20,6 +20,7 @@ import ph.gov.pcso.fas.identity.CurrentUser;
 import ph.gov.pcso.fas.procurement.PurchaseOrderApi;
 import ph.gov.pcso.fas.shared.error.Errors;
 import ph.gov.pcso.fas.shared.security.AccessGuard;
+import ph.gov.pcso.fas.shared.security.OfficeFilter;
 import ph.gov.pcso.fas.shared.time.BusinessClock;
 import ph.gov.pcso.fas.systemconfiguration.ConfigLookup;
 
@@ -70,11 +71,12 @@ class PenaltyRegister {
 
     @Transactional
     public Extension record(ExtensionInput in) {
-        access.require(InvoiceMatchService.CREATE);
+        access.requireAny(InvoiceMatchService.CREATE);
         var po = in == null || in.poId() == null ? null : orders.find(in.poId()).orElse(null);
         if (po == null) {
             throw new Errors.NotFound("Purchase order");
         }
+        access.requireRecord(InvoiceMatchService.CREATE, po.orgUnitId(), po.fundCode(), "Purchase order");
         var kind = in.kind() == null ? "" : in.kind().trim().toUpperCase(Locale.ROOT);
         if (!KINDS.contains(kind)) {
             throw new Errors.RuleViolation("INVALID_KIND", "Choose a time extension, force majeure or a suspension of work");
@@ -99,7 +101,11 @@ class PenaltyRegister {
     /** Approves or rejects a recorded extension; never by who recorded it. */
     @Transactional
     public Extension decide(UUID id, boolean approve, String reason) {
-        access.require(APPROVE);
+        access.requireAny(APPROVE);
+        var at = jdbc.sql("SELECT po.org_unit_id, po.fund_code FROM ap.delivery_extension e JOIN procurement.purchase_order po ON po.id = e.po_id"
+                + " WHERE e.public_id = :id").param("id", id).query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("Extension"));
+        access.requireRecord(APPROVE, (Long) at[0], (String) at[1], "Extension"); // the PO's office (Inc 165)
         var e = get(id);
         if (!e.status().equals("PENDING")) {
             throw new Errors.Conflict("EXTENSION_STATUS", "This extension is already " + e.status().toLowerCase(Locale.ROOT));
@@ -140,9 +146,10 @@ class PenaltyRegister {
 
     @Transactional(readOnly = true)
     public List<Extension> extensions(String status) {
-        access.require(VoucherService.READ);
+        var f = OfficeFilter.of(access.requireAny(VoucherService.READ), "po.org_unit_id", "po.fund_code", "sc");
         var st = blank(status) == null ? null : status.trim().toUpperCase(Locale.ROOT);
-        return jdbc.sql(EXT + " WHERE (:st IS NULL OR e.status = :st) ORDER BY e.id DESC OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY").param("st", st)
+        return jdbc.sql(EXT + " WHERE (:st IS NULL OR e.status = :st) AND " + f.sql() + " ORDER BY e.id DESC OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY")
+                .params(f.params()).param("st", st)
                 .query(this::extension).list();
     }
 
@@ -168,7 +175,8 @@ class PenaltyRegister {
 
     @Transactional(readOnly = true)
     public Report report(LocalDate asOf, LocalDate from, LocalDate to) {
-        access.require(VoucherService.READ);
+        var visible = access.requireAny(VoucherService.READ);
+        var of = OfficeFilter.of(visible, "i.org_unit_id", "i.fund_code", "sc");
         var date = asOf == null ? clock.today() : asOf;
         var t = to == null ? date : to;
         var f = from == null ? LocalDate.of(t.getYear(), 1, 1) : from;
@@ -181,8 +189,9 @@ class PenaltyRegister {
                 FROM ap.delivery_penalty p JOIN ap.supplier_invoice i ON i.id = p.invoice_id JOIN sup.v_supplier s ON s.id = i.supplier_id
                 LEFT JOIN iam.fas_user pu ON pu.id = p.prepared_by LEFT JOIN iam.fas_user du ON du.id = p.decided_by
                 LEFT JOIN ap.disbursement_voucher dv ON dv.id = i.dv_id
-                WHERE CAST(DATEADD(HOUR, 8, p.prepared_at) AS DATE) BETWEEN :f AND :t
-                ORDER BY p.prepared_at DESC""").param("f", f).param("t", t)
+                WHERE CAST(DATEADD(HOUR, 8, p.prepared_at) AS DATE) BETWEEN :f AND :t AND\s""" + of.sql() + """
+
+                ORDER BY p.prepared_at DESC""").params(of.params()).param("f", f).param("t", t)
                 .query((rs, n) -> new PenaltyRow(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                         PaymentProcessing.money(rs.getBigDecimal(6)), PaymentProcessing.money(rs.getBigDecimal(7)), rs.getString(8), rs.getString(9),
                         rs.getString(10), utc(rs.getObject(11, LocalDateTime.class)), rs.getString(12), utc(rs.getObject(13, LocalDateTime.class)), rs.getString(14)))
@@ -190,6 +199,9 @@ class PenaltyRegister {
         var accruing = new ArrayList<AccruingRow>();
         var contracts = new ArrayList<ContractRow>();
         for (var po : orders.receivable()) {
+            if (!visible.allows(po.orgUnitId(), po.fundCode())) {
+                continue; // another office's contract (Inc 165)
+            }
             var ext = penalties.extensionDays(po.id());
             var due = po.expectedDelivery().plusDays(ext);
             var supplier = jdbc.sql("SELECT name FROM sup.v_supplier WHERE id = :id").param("id", po.supplierId()).query(String.class).single();

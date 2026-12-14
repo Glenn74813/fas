@@ -188,7 +188,7 @@ class SupplierService implements SupplierDirectory {
 
     @Transactional(readOnly = true)
     public List<SupplierView> search(String text, String status, String accountGroup) {
-        access.require(READ);
+        access.requireAny(READ); // SHARED: suppliers are reference data for every office
         Supplier.Status s = null;
         if (status != null && !status.isBlank()) {
             try {
@@ -206,7 +206,7 @@ class SupplierService implements SupplierDirectory {
 
     @Transactional(readOnly = true)
     public SupplierView get(String code) {
-        access.require(READ);
+        access.requireAny(READ); // SHARED: suppliers are reference data for every office
         var all = groups.on(clock.today());
         var s = suppliers.findByCode(code).filter(x -> visible(x, all)).orElseThrow(() -> new Errors.NotFound("Supplier " + code));
         return view(s, all);
@@ -214,7 +214,7 @@ class SupplierService implements SupplierDirectory {
 
     @Transactional(readOnly = true)
     public List<ChangeView> pending() {
-        access.require(READ);
+        access.requireAny(READ); // SHARED: suppliers are reference data for every office
         var all = groups.on(clock.today());
         return changes.findByStatusOrderByRequestedAtAsc(SupplierChange.Status.PENDING_APPROVAL).stream().filter(c -> visibleChange(c, all))
                 .map(this::view).toList();
@@ -229,7 +229,7 @@ class SupplierService implements SupplierDirectory {
     /** One change request with its field-level differences (the approval task opens it). */
     @Transactional(readOnly = true)
     public ChangeView change(UUID id) {
-        access.require(READ);
+        access.requireAny(READ); // SHARED: suppliers are reference data for every office
         var c = changes.findByPublicId(id).orElseThrow(() -> new Errors.NotFound("Supplier change"));
         if (!visibleChange(c, groups.on(clock.today()))) {
             throw new Errors.NotFound("Supplier change");
@@ -264,7 +264,7 @@ class SupplierService implements SupplierDirectory {
     /** The account groups in force, with the number of records in each (TOR 12.4). */
     @Transactional(readOnly = true)
     public GroupList groups() {
-        access.require(READ);
+        access.requireAny(READ); // SHARED: suppliers are reference data for every office
         var today = clock.today();
         var counts = new java.util.HashMap<String, Long>();
         jdbc.sql("SELECT account_group, COUNT(*) FROM sup.supplier GROUP BY account_group").query((rs, n) -> counts.put(rs.getString(1), rs.getLong(2))).list();
@@ -282,7 +282,7 @@ class SupplierService implements SupplierDirectory {
      */
     @Transactional(readOnly = true)
     public List<Similar> similar(String name, String tin, String exceptCode) {
-        access.require(READ);
+        access.requireAny(READ); // SHARED: suppliers are reference data for every office
         var all = groups.on(clock.today());
         var out = new ArrayList<Similar>();
         var key = nameKey(name);
@@ -323,11 +323,11 @@ class SupplierService implements SupplierDirectory {
 
     boolean visible(Supplier s, List<SupplierAccountGroups.Group> all) {
         var g = all.stream().filter(x -> x.code().equals(s.getAccountGroup())).findFirst();
-        return g.isEmpty() || !g.get().confidential() || access.can(CLAIMANT_READ, AccessGuard.Scope.ANY);
+        return g.isEmpty() || !g.get().confidential() || !access.scopeOf(CLAIMANT_READ).isEmpty();
     }
 
     private boolean visibleChange(SupplierChange c, List<SupplierAccountGroups.Group> all) {
-        if (access.can(CLAIMANT_READ, AccessGuard.Scope.ANY)) {
+        if (!access.scopeOf(CLAIMANT_READ).isEmpty()) {
             return true;
         }
         var s = suppliers.findByCode(c.getSupplierCode());

@@ -93,12 +93,12 @@ class JournalImport implements ImportType {
                 new Column("account_code", true, ColumnType.TEXT, 1000,
                         "Detail (postable) account code, or the account's exact name when it names one active account only"),
                 new Column("fund_code", true, ColumnType.CODE, 30, "Fund, e.g. OPERATING, CHARITY, PRIZE"),
-                new Column("org_unit_code", true, ColumnType.CODE, 30, "Org unit code (responsibility center)"),
+                new Column("org_unit_code", true, ColumnType.CODE, 30, "Financial unit code (responsibility center)"),
                 new Column("line_description", false, ColumnType.TEXT, 1000, "Line particulars"),
                 new Column("debit", false, ColumnType.DECIMAL, 20, "Debit amount (PHP)"),
                 new Column("credit", false, ColumnType.DECIMAL, 20, "Credit amount (PHP)"),
-                new Column("subledger_type", false, ColumnType.CODE, 30, "Subledger type for control accounts"),
-                new Column("subledger_ref", false, ColumnType.TEXT, 100, "Subledger reference (supplier, agent, employee …)"),
+                new Column("subledger_type", false, ColumnType.CODE, 30, "Trans Code (subledger type) for control accounts"),
+                new Column("subledger_ref", false, ColumnType.TEXT, 100, "Trans Party (supplier, agent, employee …)"),
                 new Column("segments", false, ColumnType.TEXT, 500, "Account segment values, e.g. PAP=100000100001000; GAME=LOTTO (each from the segment's list)"));
     }
 
@@ -140,7 +140,7 @@ class JournalImport implements ImportType {
             errors.add("Unknown or inactive fund " + row.get("fund_code"));
         }
         if (org.unitByCodeOn(row.get("org_unit_code"), date).isEmpty()) {
-            errors.add("Org unit " + row.get("org_unit_code") + " does not exist on " + date);
+            errors.add("Financial unit " + row.get("org_unit_code") + " does not exist on " + date);
         }
         if (!AccountingImports.yesNo(row.get("adjustment"))) {
             errors.add("adjustment must be Y or N");

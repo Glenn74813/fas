@@ -78,7 +78,7 @@ const STATUS: Record<string, { label: string; color: 'default' | 'success' | 'wa
   PENDING: { label: 'Waiting for approval', color: 'warning' },
   APPROVED: { label: 'Approved', color: 'success' },
   POSTED: { label: 'Posted', color: 'success' },
-  REJECTED: { label: 'Rejected', color: 'error' },
+  REJECTED: { label: 'Disapproved', color: 'error' },
   SUPERSEDED: { label: 'Superseded', color: 'default' },
   RETIRED: { label: 'Retired', color: 'default' },
   REVERSED: { label: 'Reversed', color: 'default' },

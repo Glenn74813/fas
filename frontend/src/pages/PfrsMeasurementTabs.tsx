@@ -17,7 +17,7 @@ const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(/,/g, ''))
 
 const statusChip = (status: string) => (
   <Chip size="small" color={status === 'APPROVED' ? 'success' : status === 'REJECTED' ? 'error' : 'default'}
-    label={status === 'APPROVED' ? 'Approved' : status === 'REJECTED' ? 'Rejected' : 'Waiting for approval'} />
+    label={status === 'APPROVED' ? 'Approved' : status === 'REJECTED' ? 'Disapproved' : 'Waiting for approval'} />
 )
 
 const LEVELS = [
@@ -97,7 +97,7 @@ export function PropertyMeasureTab() {
               <TableCell align="right">
                 {m.status === 'PENDING' && !m.mine && can(APPROVE) && <>
                   <Button size="small" onClick={() => approve.mutate(m.id)}>Approve</Button>
-                  <Button size="small" color="inherit" onClick={() => reject.mutate(m.id)}>Reject</Button>
+                  <Button size="small" color="inherit" onClick={() => reject.mutate(m.id)}>Disapprove</Button>
                 </>}
               </TableCell>
             </TableRow>
@@ -313,7 +313,7 @@ export function InstrumentsTab() {
               <TableCell align="right">
                 {v.status === 'PENDING' && !v.mine && can(APPROVE) && <>
                   <Button size="small" onClick={() => approve.mutate(v.id)}>Approve</Button>
-                  <Button size="small" color="inherit" onClick={() => reject.mutate(v.id)}>Reject</Button>
+                  <Button size="small" color="inherit" onClick={() => reject.mutate(v.id)}>Disapprove</Button>
                 </>}
               </TableCell>
             </TableRow>

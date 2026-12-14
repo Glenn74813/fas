@@ -68,7 +68,7 @@ interface PaidRegister { from: string; to: string; vouchers: PaidRow[]; paid: nu
 
 const EVENT_NAME: Record<string, string> = { STALE: 'Stale check', LOST: 'Lost check', CANCELLED: 'Cancelled check', RETURNED: 'Returned check', VOID: 'Void check',
   VOIDED: 'Released check voided' }
-const JEV_STATUS: Record<string, string> = { PENDING: 'Held for approval', POSTED: 'Posted', REJECTED: 'Rejected', RETURNED: 'Returned', WITHDRAWN: 'Withdrawn' }
+const JEV_STATUS: Record<string, string> = { PENDING: 'Held for approval', POSTED: 'Posted', REJECTED: 'Disapproved', RETURNED: 'Returned', WITHDRAWN: 'Withdrawn' }
 const REPORT_STATUS: Record<string, string> = { SUBMITTED: 'Submitted to accounting', RECEIVED: 'Received by accounting', RETURNED: 'Returned by accounting' }
 const VOID_STATUS: Record<string, string> = { PENDING: 'Awaiting the treasurer', APPROVED: 'Voided', REJECTED: 'Not accepted' }
 

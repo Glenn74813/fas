@@ -109,7 +109,7 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
           <TextField type="date" label="Ends" value={form.endDate} onChange={set('endDate')} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <Table size="small" sx={{ '& td, & th': { px: 0.75 } }}>
-          <TableHead><TableRow><TableCell>Account code</TableCell><TableCell>Fund</TableCell><TableCell>Org unit</TableCell><TableCell>Debit</TableCell><TableCell>Credit</TableCell><TableCell /></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>Account code</TableCell><TableCell>Fund</TableCell><TableCell>Financial unit</TableCell><TableCell>Debit</TableCell><TableCell>Credit</TableCell><TableCell /></TableRow></TableHead>
           <TableBody>
             {lines.map((l, i) => (
               <TableRow key={i}>
@@ -117,7 +117,7 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
                 <TableCell><PickField size="small" value={l.fundCode} onChange={(e) => setLine(i, { fundCode: e.target.value })} sx={{ width: 190, minWidth: 190 }} aria-label="Fund">
                   {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
                 </PickField></TableCell>
-                <TableCell><PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ width: 260, minWidth: 260 }} aria-label="Org unit">
+                <TableCell><PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} sx={{ width: 260, minWidth: 260 }} aria-label="Financial unit">
                   {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
                 </PickField></TableCell>
                 <TableCell><TextField size="small" value={l.debit} onChange={(e) => setLine(i, { debit: e.target.value })} aria-label="Debit" slotProps={{ htmlInput: { inputMode: 'decimal' } }} /></TableCell>

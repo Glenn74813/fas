@@ -168,7 +168,7 @@ export function PenaltiesTab({ onOpen }: { onOpen: (billId: string) => void }) {
       </Table>
       {(adjustments.data?.length ?? 0) > 0 && <>
         <Typography variant="subtitle1" sx={{ mt: 3 }}>Adjusted penalties and fees</Typography>
-        <Typography variant="body2" color="text.secondary">Approved or rejected by a billing supervisor from the task list; the penalty bill is finalized once approved.</Typography>
+        <Typography variant="body2" color="text.secondary">Approved or disapproved by a billing supervisor from the task list; the penalty bill is finalized once approved.</Typography>
         <Table size="small" aria-label="Adjusted penalties and fees">
           <TableHead><TableRow><TableCell>On bill</TableCell><TableCell>Customer</TableCell><TableCell align="right">Computed</TableCell><TableCell align="right">Billed</TableCell><TableCell>Reason</TableCell><TableCell>Asked by</TableCell><TableCell>Decision</TableCell></TableRow></TableHead>
           <TableBody>

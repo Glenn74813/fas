@@ -63,12 +63,12 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         ],
       },
       {
-        title: 'Return or reject a document',
+        title: 'Return or disapprove a document',
         steps: [
-          'In **Waiting for me**, click **Return** if the preparer can fix it, or **Reject** if it must not go ahead.',
+          'In **Waiting for me**, click **Return** if the preparer can fix it, or **Disapprove** if it must not go ahead.',
           'Enter the **Reason (required)**. The submitter sees it.',
-          'Confirm with **Return** or **Reject**.',
-          'A returned document goes back to its preparer to correct and submit again. A rejected one ends there.',
+          'Confirm with **Return** or **Disapprove**.',
+          'A returned document goes back to its preparer to correct and submit again. A disapproved one ends there.',
         ],
       },
       {
@@ -282,7 +282,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         steps: [
           'Click **New journal**.',
           'Fill in **Posting date** (this decides the period), **Document date** and a **Description**. Tick **Adjustment period** for a year-end adjustment, or set **Auto-reverse on (accruals)** if an accrual should reverse itself.',
-          'On each line, choose the **Account** (type a code or part of the title), the **Fund** and the **Org unit**. Add **Particulars** and, for a control account, the **Subledger ref**.',
+          'On each line, choose the **Account** (type a code or part of the title), the **Fund** and the **Financial unit**. Add **Particulars** and, for a control account, the **Trans Code / Trans Party**.',
           'Enter the amount in **Debit** or **Credit**, one side only. Click **Add line** for more lines.',
           'Check that the tag beside the totals says **Balanced**, then click **Check entries**: every problem is listed at once (account, fund, office, subsidiary ledger, balance, open period and your office\'s validation rules) and the lines concerned are shaded. Fix them, then click **Save draft**.',
         ],
@@ -336,15 +336,15 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         title: 'Find, copy, cancel or print a journal',
         steps: [
           'Filter the list by **Status**, **From**, **To**, **Number, description or reference**, or **Account**, then click a row to open it.',
-          'Click **Copy entry** to start a new draft from a whole journal, for example to replace a rejected or reversed one. The copy is dated today and keeps a link to the journal it came from.',
+          'Click **Copy entry** to start a new draft from a whole journal, for example to replace a disapproved or reversed one. The copy is dated today and keeps a link to the journal it came from.',
           'Click **Cancel journal** to withdraw your own draft or pending journal, and give the reason.',
-          'Click **Print JEV** to print the Journal Entry Voucher. Before the journal is posted, **Print draft JEV** (a draft) or **Print JEV (not posted)** (waiting for approval, rejected or cancelled) prints it with its REF- reference and marked across the page with its status, e.g. **DRAFT — NOT APPROVED** or **PENDING APPROVAL — NOT POSTED**; these copies are logged apart from the original and reprints.',
+          'Click **Print JEV** to print the Journal Entry Voucher. Before the journal is posted, **Print draft JEV** (a draft) or **Print JEV (not posted)** (waiting for approval, disapproved or cancelled) prints it with its REF- reference and marked across the page with its status, e.g. **DRAFT — NOT APPROVED** or **PENDING APPROVAL — NOT POSTED**; these copies are logged apart from the original and reprints.',
         ],
       },
       {
         title: 'Search journals by office, fund, preparer or document date',
         steps: [
-          'Use the second row of filters: **Document date from** and **Document date to** (the date of the source document, beside the posting date), **Fund**, **Office**, **Source module**, **Prepared by** and **Approved by** (type part of the name).',
+          'Use the second row of filters: **Document date from** and **Document date to** (the date of the source document, beside the posting date), **Fund**, **Financial unit**, **Source module**, **Prepared by** and **Approved by** (type part of the name).',
           'To see the journals of every office under a sector, department, division, area, region or branch, choose it under **Report by**, then the unit, and whether offices are grouped as the structure stood on the **To** date or as it stands now.',
           'The list shows each journal\'s posting and document dates, who prepared it and when, who approved it and when, and when it was posted. For a journal posted from another module these are the source document\'s preparer and approver.',
           'In the account picker, type the full account code and press Tab to take it (its title then shows), or type part of the title to find the code.',
@@ -386,14 +386,14 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
       'A journal that corrects a prior-period error, or that the COA auditor asked for, is tagged in its details (**Tag as prior-period correction or COA adjustment**), with the year it restates or the audit observation memorandum.',
       'Attach the documents supporting a journal under **Supporting documents** in the journal\'s detail; they cannot be removed afterwards.',
       'Petty cash posts nothing on its own: the fund is set up and replenished through disbursement vouchers, which post as vouchers.',
-      'A journal has no number until it is posted; until then it goes by a reference such as **REF-1A2B3C4D**, the same while it is a draft, waiting for approval, rejected or cancelled; the **Status** column says which. Numbers are given only at posting, in one unbroken series, so journals that are cancelled leave no gaps.',
+      'A journal has no number until it is posted; until then it goes by a reference such as **REF-1A2B3C4D**, the same while it is a draft, waiting for approval, disapproved or cancelled; the **Status** column says which. Numbers are given only at posting, in one unbroken series, so journals that are cancelled leave no gaps.',
       'Other systems can send journals through the API (a batch of journal lines with its own key). They are checked exactly like an uploaded file and wait for approval under **Approvals**; see them under **Imports**.',
       'Debits must equal credits, and each fund must balance on its own.',
       'Only the preparer can edit, submit or cancel a journal, and the preparer cannot approve it.',
       'Posted journals are never edited. Reverse them, then copy to re-enter.',
       'Journals posted by other modules cannot be reversed here; cancel the source document in its own module.',
       'When foreign currencies are in use, a **Currency** column appears and the peso equivalent and rate are shown under the amount.',
-      'The preparer is notified through the bell if the journal is approved, returned or rejected.',
+      'The preparer is notified through the bell if the journal is approved, returned or disapproved.',
     ],
   },
 
@@ -407,7 +407,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'Click **New template**.',
           'Enter the **Name** and the **Journal description**.',
           'Choose the **Frequency** (Monthly, Quarterly or Annually), the **First run** date, and the **Ends** date if there is one.',
-          'Fill in each line with the account, **Fund**, **Org unit**, and **Debit** or **Credit**. Click **Add line** as needed.',
+          'Fill in each line with the account, **Fund**, **Financial unit**, and **Debit** or **Credit**. Click **Add line** as needed.',
           'Check that the debit and credit totals agree, then click **Create**.',
         ],
       },
@@ -721,7 +721,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
         steps: [
           'Click **History** on the account.',
           'Read each version with its dates, title, parent, status and reason.',
-          'Under **Requests and approvals**, see who asked for each change, who approved or rejected it, and when.',
+          'Under **Requests and approvals**, see who asked for each change, who approved or disapproved it, and when.',
         ],
       },
       {
@@ -1116,7 +1116,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
     tips: [
       '**Year-end adjustments** lists the petty cash vouchers not yet replenished (to expense) and the checks not yet released (to restore to cash) as of the year-end, for the journal entries the GAM requires.',
       'Soft close stops postings from other modules. Hard close stops all posting.',
-      'A period cannot be hard-closed while journals dated in it are still draft or awaiting approval; post, reject or cancel them first.',
+      'A period cannot be hard-closed while journals dated in it are still draft or awaiting approval; post, disapprove or cancel them first.',
       'The hard-close warning is real: nobody can post to that period afterwards unless a reopening request is approved.',
       'A closed fiscal year accepts no more postings.',
     ],

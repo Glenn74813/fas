@@ -407,7 +407,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'To bill a different amount (reduce or waive the penalty, change a fee), type it and give the reason. Click **Raise penalty bill**.',
           'If an amount differs from the computed one, the draft waits for a Billing Supervisor, who approves or rejects the adjustment under **Approvals**. It can be finalized only after it is approved. The person who set the amounts cannot approve them.',
           'The **Adjusted penalties and fees** list shows each adjustment, who asked and who decided, and when.',
-          'If the adjustment is rejected, or you want to change the amounts while it waits, open the draft and click **Change and resubmit**. Enter the amounts and the reason, then click **Resubmit**: the draft is cancelled, any waiting approval is withdrawn, and a new penalty bill is raised. If its amounts still differ from the computed ones, it goes for approval again.',
+          'If the adjustment is disapproved, or you want to change the amounts while it waits, open the draft and click **Change and resubmit**. Enter the amounts and the reason, then click **Resubmit**: the draft is cancelled, any waiting approval is withdrawn, and a new penalty bill is raised. If its amounts still differ from the computed ones, it goes for approval again.',
           'To reduce or waive a penalty or fee already billed, click **Waive or reduce a billed penalty or fee** and issue a credit note on the penalty bill.',
         ],
       },

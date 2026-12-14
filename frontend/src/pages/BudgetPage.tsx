@@ -57,7 +57,7 @@ export function sourceLabel(type: string): string {
 
 const STAGE_LABEL: Record<string, string> = { PRE_COMMITMENT: 'pre-committed', COMMITMENT: 'committed', ACTUAL: 'actual', DISBURSED: 'disbursed' }
 const ENTRY_LABEL: Record<string, string> = { ORIGINAL: 'original budget', AMENDMENT: 'amendment', MOVEMENT: 'movement' }
-const OVERRIDE_STATUS: Record<string, string> = { PENDING_APPROVAL: 'awaiting approval', APPROVED: 'approved', REJECTED: 'rejected', WITHDRAWN: 'withdrawn', USED: 'used' }
+const OVERRIDE_STATUS: Record<string, string> = { PENDING_APPROVAL: 'awaiting approval', APPROVED: 'approved', REJECTED: 'disapproved', WITHDRAWN: 'withdrawn', USED: 'used' }
 
 /** A budget stage in words; null is the available balance. */
 export function stageLabel(stage: string | null): string {

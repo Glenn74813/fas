@@ -25,7 +25,7 @@ interface Payout {
 }
 
 const ACTIONS: Record<string, string> = { ACCEPT: 'Accept the amount paid', REFUND: 'Refund through the gateway', WRITE_OFF: 'Write off', VOID: 'Void the recorded payment' }
-const ACTION_STATUS: Record<string, string> = { PENDING: 'Waiting for approval', DONE: 'Done', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn' }
+const ACTION_STATUS: Record<string, string> = { PENDING: 'Waiting for approval', DONE: 'Done', REJECTED: 'Disapproved', WITHDRAWN: 'Withdrawn' }
 const MATCH: Record<string, string> = { MATCHED: 'Matched', MISMATCH: 'Does not agree', UNMATCHED: 'Not found here' }
 const REFUSALS: Record<string, string> = {
   ADDRESS_NOT_ALLOWED: 'Address not allowed', NO_ALLOW_LIST: 'No allowed addresses set', BAD_SIGNATURE: 'Signature does not check out',

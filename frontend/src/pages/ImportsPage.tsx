@@ -34,7 +34,7 @@ import { PickField } from '../app/PickField'
 
 const STATUSES: { value: string; label: string }[] = [
   { value: 'VALIDATED', label: 'Validated, not yet submitted' }, { value: 'HAS_ERRORS', label: 'Has errors' }, { value: 'FILE_REJECTED', label: 'File rejected' },
-  { value: 'PENDING_APPROVAL', label: 'Awaiting approval' }, { value: 'COMMITTED', label: 'Committed' }, { value: 'REJECTED', label: 'Rejected or returned' },
+  { value: 'PENDING_APPROVAL', label: 'Awaiting approval' }, { value: 'COMMITTED', label: 'Committed' }, { value: 'REJECTED', label: 'Disapproved or returned' },
   { value: 'CANCELLED', label: 'Discarded' }, { value: 'MISMATCH', label: 'Reconciliation difference' },
 ]
 

@@ -460,7 +460,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
           'Enter the **Code** and the **Name**, and choose the **Fund** and the **Office**.',
           'Choose the **Custodian** and the **Custodian as payee (supplier master)**.',
           'Enter the **Petty cash GL account** and the **Imprest amount**.',
-          'Choose **Create**. The fund waits for approval (Finance Head) under **Approvals**; it can be used once another person approves it, and is marked rejected if refused.',
+          'Choose **Create**. The fund waits for approval (Finance Head) under **Approvals**; it can be used once another person approves it, and is marked disapproved if refused.',
         ],
       },
       {
@@ -581,7 +581,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         title: 'Compute the documentary stamp tax for a month',
         steps: [
           'On **Documentary stamp tax**, choose the **Month** (after it has ended). The receipts of each game, the tickets at the ticket price and the tax per ticket are shown.',
-          'Choose **Prepare for approval**. The Chief Accountant or Controller opens it and chooses **Approve** (or **Reject** with a reason).',
+          'Choose **Prepare for approval**. The Chief Accountant or Controller opens it and chooses **Approve** (or **Disapprove** with a reason).',
           'Once approved, open it, choose the **Office of the vouchers** and **Generate vouchers**: one voucher to BIR is drafted. Choose **BIR Form 2000** to print the return; it is due five days after the month.',
         ],
       },
@@ -646,7 +646,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         title: 'Record a time extension and see the penalty report',
         steps: [
           'On **Penalties and extensions**, choose **Record a time extension**, pick the **Purchase order**, the **Kind** (time extension, force majeure or suspension), the **Days**, the **Reference** and the **Reason**.',
-          'Another officer with penalty approval chooses **Approve** or **Reject** (with a reason). Approved days move the delivery date used for liquidated damages.',
+          'Another officer with penalty approval chooses **Approve** or **Disapprove** (with a reason). Approved days move the delivery date used for liquidated damages.',
           'The report shows penalties set on invoices and the voucher that deducted them, late deliveries still accruing, and contracts whose penalties reached the rescission threshold. The approved late-delivery penalty rule (in the demo, the rule of the IRR of RA 12009 Sec. 71.1.4) is one tenth of one percent of the value of the delayed goods per day, at most ten percent of the contract. The voucher deducts the approved penalty and credits Fines and Penalties - Business Income (40202230).',
         ],
       },
@@ -844,7 +844,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
         intro:
           'A Request for Payment is the office\'s way into Accounts payable; it ends as a voucher.',
         items: [
-          '**Accounts payable:** an approved request becomes a draft voucher there, and a cancelled or rejected voucher returns the request to approved.',
+          '**Accounts payable:** an approved request becomes a draft voucher there, and a cancelled or disapproved voucher returns the request to approved.',
           '**Procurement:** takes the charges, the payee and the fund from a chosen purchase order.',
           '**Suppliers:** takes the payee from the supplier list.',
           '**Chart of accounts:** the account of each charge is chosen from the chart.',
@@ -856,9 +856,9 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
     tips: [
       'The list shows **Approved on**, and **Posted on** with the journal number once the request\'s voucher is posted.',
       'Submission needs at least one billing and one attached document. Billings must total the same as the charges.',
-      'A returned request comes back as a draft with the reason shown. A rejected request is closed.',
+      'A returned request comes back as a draft with the reason shown. A disapproved request is closed.',
       'Use the **Status** filter to find drafts, approved or vouchered requests.',
-      'If the voucher is cancelled or rejected, the request returns to approved and can be vouchered again.',
+      'If the voucher is cancelled or disapproved, the request returns to approved and can be vouchered again.',
     ],
   },
 
@@ -922,7 +922,7 @@ export const TREASURY_PAYABLES_HELP: Record<string, PageHelp> = {
     tips: [
       'The amount is split equally per month. The last month takes any rounding difference.',
       'A new schedule goes to the Chief Accountant under **Approvals** and is active only once approved.',
-      'A returned or rejected schedule must be created again.',
+      'A returned or disapproved schedule must be created again.',
       'A voucher can be recorded only once against a schedule.',
     ],
   },

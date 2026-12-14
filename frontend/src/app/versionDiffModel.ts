@@ -56,7 +56,7 @@ export const VERSION_STATUS: Record<string, { label: string; color: 'default' | 
   APPROVED: { label: 'In force', color: 'success' },
   SCHEDULED: { label: 'Scheduled', color: 'info' },
   SUPERSEDED: { label: 'Superseded', color: 'default' },
-  REJECTED: { label: 'Rejected', color: 'error' },
+  REJECTED: { label: 'Disapproved', color: 'error' },
   RETIRED: { label: 'Retired', color: 'default' },
   WITHDRAWN: { label: 'Withdrawn', color: 'default' },
 }

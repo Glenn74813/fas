@@ -39,7 +39,7 @@ export function WriteDowns() {
               <TableCell align="right">{w.quantity}</TableCell><TableCell align="right">{peso(w.costBefore)}</TableCell><TableCell align="right">{peso(w.nrvPerUnit)}</TableCell>
               <TableCell align="right">{peso(w.writeDown)}</TableCell><TableCell>{w.basis}</TableCell>
               <TableCell><Chip size="small" color={w.status === 'APPROVED' ? 'success' : w.status === 'PENDING' ? 'warning' : 'default'}
-                label={w.status === 'APPROVED' ? 'Posted' : w.status === 'PENDING' ? 'Awaiting approval' : w.status === 'REJECTED' ? 'Rejected' : 'Withdrawn'} /></TableCell>
+                label={w.status === 'APPROVED' ? 'Posted' : w.status === 'PENDING' ? 'Awaiting approval' : w.status === 'REJECTED' ? 'Disapproved' : 'Withdrawn'} /></TableCell>
             </TableRow>
           ))}
           {list.data?.length === 0 && <TableRow><TableCell colSpan={9}>No write-downs.</TableCell></TableRow>}

@@ -18,7 +18,7 @@ const TABS = [
 ] as const
 
 export const STATUS_NAMES: Record<string, string> = {
-  PENDING_APPROVAL: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn',
+  PENDING_APPROVAL: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Disapproved', WITHDRAWN: 'Withdrawn',
   ARCHIVED: 'Archived', RESTORED: 'Back in active use', DISPOSED: 'Disposed of',
 }
 export const METHOD_NAMES: Record<string, string> = { SHREDDING: 'Shredding', PULPING: 'Pulping', ERASURE: 'Secure erasure (electronic)' }
@@ -90,7 +90,7 @@ function ScheduleTab() {
                   <TableCell>{v.proposedBy}<Typography variant="caption" component="div" color="text.secondary">{formatDateTime(v.proposedAt)} · {v.proposalReason}</Typography></TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {can('ops:retention:approve') && <Button size="small" onClick={() => setDeciding({ v, action: 'approve' })}>Approve</Button>}
-                    {can('ops:retention:approve') && <Button size="small" color="error" onClick={() => setDeciding({ v, action: 'reject' })}>Reject</Button>}
+                    {can('ops:retention:approve') && <Button size="small" color="error" onClick={() => setDeciding({ v, action: 'reject' })}>Disapprove</Button>}
                     {can('ops:retention:manage') && <Button size="small" disabled={withdraw.isPending} onClick={() => withdraw.mutate(v)}>Withdraw</Button>}
                   </TableCell>
                 </TableRow>
@@ -143,9 +143,9 @@ function ScheduleTab() {
       {history && <RuleHistory family={history} versions={(versions.data ?? []).filter((v) => v.family === history.family)} onClose={() => setHistory(null)} />}
       {recording && <RecordPostAudit onClose={() => setRecording(false)} />}
       {deciding && (
-        <ReasonDialog open title={deciding.action === 'approve' ? 'Approve the retention rule' : 'Reject the retention rule'}
+        <ReasonDialog open title={deciding.action === 'approve' ? 'Approve the retention rule' : 'Disapprove the retention rule'}
           description={`${deciding.v.familyName}: ${retentionText(deciding.v)} from ${formatDate(deciding.v.effectiveFrom)}. Someone other than the proposer decides.`}
-          confirmLabel={deciding.action === 'approve' ? 'Approve' : 'Reject'} reasonRequired={deciding.action === 'reject'} danger={deciding.action === 'reject'}
+          confirmLabel={deciding.action === 'approve' ? 'Approve' : 'Disapprove'} reasonRequired={deciding.action === 'reject'} danger={deciding.action === 'reject'}
           busy={decide.isPending} error={decide.error} onClose={() => { decide.reset(); setDeciding(null) }}
           onConfirm={(reason) => decide.mutate({ v: deciding.v, action: deciding.action, reason }, { onSuccess: () => setDeciding(null) })} />
       )}
@@ -497,14 +497,14 @@ function DisposalDialog({ request, onClose }: { request: DisposalRequest; onClos
       <DialogActions>
         {r.status === 'APPROVED' && <PrintButton type="RECORDS_DISPOSAL_CERTIFICATE" docRef={r.id} label="Print the certificate of disposal" title={`Certificate of disposal ${r.requestNo}`} />}
         {r.status === 'PENDING_APPROVAL' && can('ops:retention:approve') && <Button onClick={() => setDeciding('approve')}>Approve</Button>}
-        {r.status === 'PENDING_APPROVAL' && can('ops:retention:approve') && <Button color="error" onClick={() => setDeciding('reject')}>Reject</Button>}
+        {r.status === 'PENDING_APPROVAL' && can('ops:retention:approve') && <Button color="error" onClick={() => setDeciding('reject')}>Disapprove</Button>}
         {r.status === 'PENDING_APPROVAL' && can('ops:retention:manage') && <Button disabled={withdraw.isPending} onClick={() => withdraw.mutate(undefined)}>Withdraw</Button>}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
       {deciding && (
-        <ReasonDialog open title={deciding === 'approve' ? 'Approve the disposal' : 'Reject the disposal request'}
-          description={deciding === 'approve' ? 'Each record is checked again. Once approved, the archived copies are cleared and cannot be restored; the tombstone of each record remains and COA\'s auditor is told.' : 'Say why the request is rejected.'}
-          confirmLabel={deciding === 'approve' ? 'Approve the disposal' : 'Reject'} reasonRequired={deciding === 'reject'} danger
+        <ReasonDialog open title={deciding === 'approve' ? 'Approve the disposal' : 'Disapprove the disposal request'}
+          description={deciding === 'approve' ? 'Each record is checked again. Once approved, the archived copies are cleared and cannot be restored; the tombstone of each record remains and COA\'s auditor is told.' : 'Say why the request is disapproved.'}
+          confirmLabel={deciding === 'approve' ? 'Approve the disposal' : 'Disapprove'} reasonRequired={deciding === 'reject'} danger
           busy={decide.isPending} error={decide.error} onClose={() => { decide.reset(); setDeciding(null) }}
           onConfirm={(reason) => decide.mutate({ action: deciding, reason }, { onSuccess: () => setDeciding(null) })} />
       )}

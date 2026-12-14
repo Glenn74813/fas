@@ -64,7 +64,7 @@ export function WorkflowPage() {
                   actions={v.status === 'PENDING_APPROVAL' && can('wf:definition:approve') && (
                     <>
                       <Button size="small" onClick={() => setDeciding({ v, approve: true })}>Approve</Button>
-                      <Button size="small" color="error" onClick={() => setDeciding({ v, approve: false })}>Reject</Button>
+                      <Button size="small" color="error" onClick={() => setDeciding({ v, approve: false })}>Disapprove</Button>
                     </>
                   )} />
               ))}
@@ -81,9 +81,9 @@ export function WorkflowPage() {
       {proposing && <ProposeDialog definition={proposing} onClose={() => setProposing(null)} />}
       {comparing && <CompareDialog definition={comparing} onClose={() => setComparing(null)} />}
       {deciding && (
-        <ReasonDialog open title={`${deciding.approve ? 'Approve' : 'Reject'} version ${deciding.v.versionNo}`}
+        <ReasonDialog open title={`${deciding.approve ? 'Approve' : 'Disapprove'} version ${deciding.v.versionNo}`}
           description={deciding.approve ? `From ${deciding.v.effectiveFrom}, new approvals follow these ${deciding.v.steps.length} level(s).` : undefined}
-          confirmLabel={deciding.approve ? 'Approve' : 'Reject'} danger={!deciding.approve} reasonRequired={!deciding.approve}
+          confirmLabel={deciding.approve ? 'Approve' : 'Disapprove'} danger={!deciding.approve} reasonRequired={!deciding.approve}
           busy={decide.isPending} error={decide.error}
           onClose={() => { decide.reset(); setDeciding(null) }}
           onConfirm={(reason) => decide.mutate({ id: deciding.v.id, approve: deciding.approve, reason }, { onSuccess: () => setDeciding(null) })} />
@@ -137,7 +137,7 @@ function CompareDialog({ definition, onClose }: { definition: WorkflowDefinition
   const left = sorted.find((v) => v.id === leftId) ?? firstV
   const right = sorted.find((v) => v.id === rightId) ?? lastV
   const rows = compareVersions(left, right, allows)
-  const label = (v: WorkflowVersion) => `Version ${v.versionNo} · ${formatDate(v.effectiveFrom)} · ${v.inForce ? 'in force' : v.status === 'PENDING_APPROVAL' ? 'pending approval' : v.status === 'APPROVED' ? 'approved' : 'rejected'}`
+  const label = (v: WorkflowVersion) => `Version ${v.versionNo} · ${formatDate(v.effectiveFrom)} · ${v.inForce ? 'in force' : v.status === 'PENDING_APPROVAL' ? 'pending approval' : v.status === 'APPROVED' ? 'approved' : 'disapproved'}`
   const changed = { bgcolor: 'warning.light' }
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xl">

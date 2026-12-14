@@ -82,7 +82,7 @@ export function ImpairmentAllowance() {
               <TableCell>{formatDate(r.asOf)}</TableCell><TableCell>{fundName(r.fundCode)}</TableCell><TableCell align="right">{peso(r.required)}</TableCell>
               <TableCell align="right">{peso(r.adjustment)}</TableCell><TableCell>{r.reason}</TableCell>
               <TableCell><Chip size="small" color={r.status === 'APPROVED' ? 'success' : r.status === 'PENDING' ? 'warning' : 'default'}
-                label={r.status === 'APPROVED' ? 'Posted' : r.status === 'PENDING' ? 'Awaiting approval' : r.status === 'REJECTED' ? 'Rejected' : 'Withdrawn'} /></TableCell>
+                label={r.status === 'APPROVED' ? 'Posted' : r.status === 'PENDING' ? 'Awaiting approval' : r.status === 'REJECTED' ? 'Disapproved' : 'Withdrawn'} /></TableCell>
             </TableRow>
           ))}
           {runs.data?.length === 0 && <TableRow><TableCell colSpan={6}>None yet.</TableCell></TableRow>}

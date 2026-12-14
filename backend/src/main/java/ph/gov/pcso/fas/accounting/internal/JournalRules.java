@@ -61,7 +61,7 @@ final class JournalRules {
                     problems.add(v(at + ".accountCode", "NOT_POSTABLE", "Line " + l.lineNo() + ": " + l.accountCode() + " is a summary account; post to one of its detail accounts"));
                 }
                 if (l.account().control() && (l.subledgerRef() == null || l.subledgerRef().isBlank())) {
-                    problems.add(v(at + ".subledgerRef", "SUBLEDGER_REQUIRED", "Line " + l.lineNo() + ": " + l.accountCode() + " is a control account; a subledger reference is required"));
+                    problems.add(v(at + ".subledgerRef", "SUBLEDGER_REQUIRED", "Line " + l.lineNo() + ": " + l.accountCode() + " is a control account; a Trans Code / Trans Party is required"));
                 }
             }
             if (!l.fundActive()) {

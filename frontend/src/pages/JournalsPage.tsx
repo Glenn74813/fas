@@ -161,8 +161,8 @@ export function JournalsPage() {
           <MenuItem value="">All funds</MenuItem>
           {(funds.data ?? []).map((f) => <MenuItem key={f.code} value={f.code}>{f.name}</MenuItem>)}
         </PickField>
-        <PickField label="Office" value={filter.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 220 }}>
-          <MenuItem value="">All offices</MenuItem>
+        <PickField label="Financial unit" value={filter.orgUnitId} onChange={set('orgUnitId')} sx={{ minWidth: 220 }}>
+          <MenuItem value="">All financial units</MenuItem>
           {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
         </PickField>
         <PickField label="Source module" value={filter.sourceModule} onChange={set('sourceModule')} sx={{ minWidth: 190 }}>
@@ -291,7 +291,7 @@ function JournalDialog({ id, onClose, onEdit, onCopied }: {
               </Alert>
             )}
             <Table size="small" aria-label="Journal lines">
-              <TableHead><TableRow><TableCell>#</TableCell><TableCell>Account</TableCell><TableCell>Fund</TableCell><TableCell>Org unit</TableCell><TableCell>Particulars</TableCell><TableCell>Subledger</TableCell><TableCell align="right">Debit</TableCell><TableCell align="right">Credit</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell>#</TableCell><TableCell>Account</TableCell><TableCell>Fund</TableCell><TableCell>Financial unit</TableCell><TableCell>Particulars</TableCell><TableCell>Trans Code / Trans Party</TableCell><TableCell align="right">Debit</TableCell><TableCell align="right">Credit</TableCell></TableRow></TableHead>
               <TableBody>
                 {j.lines.map((l) => (
                   <TableRow key={l.lineNo}>
@@ -452,7 +452,7 @@ function JournalEditor({ journal, onClose, onSaved }: { journal: JournalView | n
       <DialogContent>
         <ErrorAlert error={save.error ?? check.error} />
         {problems && (problems.length === 0
-          ? <Alert severity="success" sx={{ mb: 2 }}>No problems found: debits equal credits, and every account, fund, office and value is acceptable.</Alert>
+          ? <Alert severity="success" sx={{ mb: 2 }}>No problems found: debits equal credits, and every account, fund, financial unit and value is acceptable.</Alert>
           : (
             <Alert severity="error" sx={{ mb: 2 }}>
               {problems.length} problem{problems.length === 1 ? '' : 's'} to fix (lines with problems are shaded):
@@ -474,7 +474,7 @@ function JournalEditor({ journal, onClose, onSaved }: { journal: JournalView | n
             slotProps={{ htmlInput: { maxLength: 2000 } }} />
         </Stack>
         <Table size="small" aria-label="Lines" sx={{ '& td, & th': { px: 0.75 } }}>
-          <TableHead><TableRow><TableCell>#</TableCell><TableCell sx={{ minWidth: 190 }}>Account</TableCell><TableCell>Fund</TableCell><TableCell sx={{ minWidth: 140 }}>Org unit</TableCell><TableCell>Particulars</TableCell><TableCell>Subledger ref</TableCell>{segs.active.length > 0 && <TableCell>Segments</TableCell>}{foreign.length > 0 && <TableCell>Currency</TableCell>}<TableCell>Debit</TableCell><TableCell>Credit</TableCell><TableCell /></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>#</TableCell><TableCell sx={{ minWidth: 190 }}>Account</TableCell><TableCell>Fund</TableCell><TableCell sx={{ minWidth: 140 }}>Financial unit</TableCell><TableCell>Particulars</TableCell><TableCell>Trans Code / Trans Party</TableCell>{segs.active.length > 0 && <TableCell>Segments</TableCell>}{foreign.length > 0 && <TableCell>Currency</TableCell>}<TableCell>Debit</TableCell><TableCell>Credit</TableCell><TableCell /></TableRow></TableHead>
           <TableBody>
             {lines.map((l, i) => {
               const account = postable.find((a) => a.code === l.accountCode) ?? null
@@ -504,13 +504,13 @@ function JournalEditor({ journal, onClose, onSaved }: { journal: JournalView | n
                     </PickField>
                   </TableCell>
                   <TableCell>
-                    <PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} fullWidth aria-label="Org unit">
+                    <PickField size="small" value={l.orgUnitId} onChange={(e) => setLine(i, { orgUnitId: e.target.value })} fullWidth aria-label="Financial unit">
                       {(units.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.code} {u.name}</MenuItem>)}
                     </PickField>
                   </TableCell>
                   <TableCell><TextField size="small" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label="Particulars" sx={{ minWidth: 170 }} /></TableCell>
                   <TableCell>
-                    <TextField size="small" value={l.subledgerRef} onChange={(e) => setLine(i, { subledgerRef: e.target.value })} aria-label="Subledger reference" sx={{ minWidth: 150 }}
+                    <TextField size="small" value={l.subledgerRef} onChange={(e) => setLine(i, { subledgerRef: e.target.value })} aria-label="Trans Code / Trans Party" sx={{ minWidth: 150 }}
                       required={account?.controlAccount} placeholder={account?.controlAccount ? account.subledgerType ?? '' : ''} />
                   </TableCell>
                   {segs.active.length > 0 && (

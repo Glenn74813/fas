@@ -42,7 +42,7 @@ const VALUE_TYPES = ['STRING', 'INTEGER', 'DECIMAL', 'BOOLEAN', 'DATE', 'JSON']
 const SCOPE_TYPES = ['GLOBAL', 'ORG_UNIT', 'FUND']
 const TYPE_WORDS: Record<string, string> = { STRING: 'Text', INTEGER: 'Whole number', DECIMAL: 'Number', BOOLEAN: 'Yes or no', DATE: 'Date', JSON: 'Form' }
 const SCOPE_WORDS: Record<string, string> = { GLOBAL: 'Whole of PCSO', ORG_UNIT: 'Per office', FUND: 'Per fund' }
-const STATUS_WORDS: Record<string, string> = { APPROVED: 'Approved', PENDING_APPROVAL: 'Waiting for approval', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn' }
+const STATUS_WORDS: Record<string, string> = { APPROVED: 'Approved', PENDING_APPROVAL: 'Waiting for approval', REJECTED: 'Disapproved', WITHDRAWN: 'Withdrawn' }
 
 /** The version in force today (approved, started, not ended), if any. */
 function inForce(history: ConfigVersion[] | undefined, scopeRef = ''): ConfigVersion | undefined {

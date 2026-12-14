@@ -407,7 +407,7 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
           'Click **New template**.',
           'Enter the **Name** and the **Journal description**.',
           'Choose the **Frequency** (Monthly, Quarterly or Annually), the **First run** date, and the **Ends** date if there is one.',
-          'Fill in each line with the account, **Fund**, **Financial unit**, and **Debit** or **Credit**. Click **Add line** as needed.',
+          'Fill in each line with the account, **Fund**, **Financial unit**, and **Debit** or **Credit**. For a control account, the **Trans Code** comes from the account; pick the **Trans Party** from its list. Click **Add line** as needed.',
           'Check that the debit and credit totals agree, then click **Create**.',
         ],
       },

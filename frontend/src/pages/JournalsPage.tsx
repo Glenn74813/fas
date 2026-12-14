@@ -1,5 +1,5 @@
 import { useOfficeUnits } from '../app/offices'
-import { TransPartyField } from '../app/lookups'
+import { TRANS_CODE_NAMES, TransPartyField } from '../app/lookups'
 import {
   Alert,
   Autocomplete,
@@ -88,9 +88,6 @@ interface LineDraft {
   /** Administrator-defined segment values (TOR 3.1, 3.6): segment code to value code. */
   segments: Record<string, string>
 }
-
-/** What each Trans Code (an account's subledger type) is called on the voucher. */
-const TRANS_CODE_NAMES: Record<string, string> = { SUPPLIER: 'Supplier', EMPLOYEE: 'Employee', AGENT: 'Lotto agent' }
 
 const blankLine = (fundCode = '', orgUnitId = '', currency = ''): LineDraft => ({
   accountCode: '', fundCode, orgUnitId, description: '', debit: '', credit: '', subledgerType: '', subledgerRef: '', currency, segments: {},

@@ -8,8 +8,11 @@ classDiagram
   class SupplierDirectory["SupplierDirectory"] {
     <<interface>>
     +find(UUID) Optional~SupplierRef~
+    +findAsOf(UUID, LocalDate) Optional~SupplierRef~
+    +findAsOf(long, LocalDate) Optional~SupplierRef~
     +findByCode(String) Optional~SupplierRef~
     +findById(long) Optional~SupplierRef~
+    +liveVouchers(long, Long) int
     +paymentAccounts(UUID) List~PaymentAccount~
   }
   class SupplierDirectory_PaymentAccount["SupplierDirectory.PaymentAccount"] {
@@ -33,6 +36,9 @@ classDiagram
     +String taxCategory
     +String reconciliationAccount
     +String address
+    +String accountGroup
+    +String partyKind
+    +Integer maxVouchers
   }
   SupplierDirectory *-- SupplierDirectory_PaymentAccount
   SupplierDirectory *-- SupplierDirectory_SupplierRef

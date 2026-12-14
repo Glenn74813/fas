@@ -12,5 +12,14 @@ classDiagram
     <<interface>>
     +covers(long, boolean, long, LocalDate) boolean
     +idOf(UUID) Optional~Long~
+    +reach(long, boolean, LocalDate) Set~Long~
+    +summaryOf(long) Optional~UnitSummary~
   }
+  class OrgScopeResolver_UnitSummary["OrgScopeResolver.UnitSummary"] {
+    <<record>>
+    +UUID publicId
+    +String code
+    +String name
+  }
+  OrgScopeResolver *-- OrgScopeResolver_UnitSummary
 ```

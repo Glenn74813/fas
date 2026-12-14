@@ -23,6 +23,7 @@ classDiagram
   class NotificationApi["NotificationApi"] {
     <<interface>>
     +notify(Notice) void
+    +notify(Notice, Long) void
   }
   class NotificationApi_Notice["NotificationApi.Notice"] {
     <<record>>

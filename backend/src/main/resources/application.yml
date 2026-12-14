@@ -147,6 +147,18 @@ fas:
       cron: "${FAS_NOTIFICATIONS_DIGEST_CRON:0 0 7 * * MON-FRI}"
   imports:
     max-rows: ${FAS_IMPORT_MAX_ROWS:50000}
+  # AI assistant (assistant module). Off unless FAS_ASSISTANT_ENABLED=true: while off nothing is sent to the model
+  # provider. The key comes only from the server's secret store (environment), never from the database or the screen.
+  # data-tools lets it answer from the records the user may already see (ad hoc reports, dashboard figures), which
+  # sends those figures to the provider; keep it false until PCSO's data privacy officer approves (RA 10173).
+  assistant:
+    enabled: ${FAS_ASSISTANT_ENABLED:false}
+    api-key: ${FAS_ASSISTANT_API_KEY}
+    model: ${FAS_ASSISTANT_MODEL:claude-opus-5-5}
+    data-tools: ${FAS_ASSISTANT_DATA_TOOLS:false}
+    max-tool-rounds: ${FAS_ASSISTANT_MAX_TOOL_ROUNDS:8}
+    max-question-chars: ${FAS_ASSISTANT_MAX_QUESTION_CHARS:4000}
+    timeout: ${FAS_ASSISTANT_TIMEOUT:PT3M}
 
 logging:
   pattern:

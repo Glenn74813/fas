@@ -20,6 +20,7 @@ const RecordsRetentionPage = lazy(() => import('./pages/RecordsRetentionPage').t
 const PaymentRequestsPage = lazy(() => import('./pages/PaymentRequestsPage').then((x) => ({ default: x.PaymentRequestsPage })))
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((x) => ({ default: x.ProfilePage })))
 const AlertsPage = lazy(() => import('./pages/AlertsPage').then((x) => ({ default: x.AlertsPage })))
+const AssistantPage = lazy(() => import('./pages/AssistantPage').then((x) => ({ default: x.AssistantPage })))
 const NotificationSettingsPage = lazy(() => import('./pages/NotificationSettingsPage').then((x) => ({ default: x.NotificationSettingsPage })))
 const NotificationDeliveryPage = lazy(() => import('./pages/NotificationDeliveryPage').then((x) => ({ default: x.NotificationDeliveryPage })))
 const ValidationRulesPage = lazy(() => import('./pages/ValidationRulesPage').then((x) => ({ default: x.ValidationRulesPage })))
@@ -150,6 +151,7 @@ export function App() {
                 <Route path="templates" element={<TemplatesPage />} />
                 <Route path="validation-rules" element={<ValidationRulesPage />} />
                 <Route path="alerts" element={<AlertsPage />} />
+                <Route path="assistant" element={<AssistantPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="management-reports" element={<ManagementReportsPage />} />
                 <Route path="adhoc-reports" element={<AdHocReportsPage />} />

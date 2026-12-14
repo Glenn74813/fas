@@ -223,6 +223,35 @@ export const OVERVIEW_ACCOUNTING_HELP: Record<string, PageHelp> = {
     ],
   },
 
+  '/assistant': {
+    purpose: 'Ask the AI assistant how to do something in FAS. Where your installation allows it, you can also ask about the records you may already see, such as totals by month or what is waiting on your dashboard.',
+    who: 'Users whose roles include the AI assistant. It is available only when the system administrator has turned it on.',
+    tasks: [
+      {
+        title: 'Ask a question',
+        steps: [
+          'Type your question in **Your question**, for example how to reverse a posted journal entry.',
+          'Press **Enter** or click **Ask**. Use **Shift+Enter** for a new line.',
+          'Read the answer. If the assistant looked anything up, a line under the answer says what.',
+          'Ask a follow-up question in the same box; the assistant remembers the conversation.',
+        ],
+      },
+      {
+        title: 'Start again or find an earlier conversation',
+        steps: [
+          'Click **New conversation** to start on a new subject.',
+          'Click a conversation under **Your conversations** to see it again and continue it.',
+          'Click **Remove from list** to take a conversation off your list. It stays on record.',
+        ],
+      },
+    ],
+    tips: [
+      'The assistant cannot post, approve, pay or change anything. It tells you which screen to use instead.',
+      'It sees only what your roles allow you to see. If it says you are not allowed, ask for the access through your supervisor.',
+      'Answers are written by an AI model and can be wrong. Check figures against the report or screen before you rely on them, and open **Budget and reports > Ad hoc reports** to see or export a full report.',
+      'Your questions, and any figures looked up to answer them, are sent to the model provider. Do not type passwords or personal data that the question does not need.',
+    ],
+  },
   '/alerts': {
     purpose: 'Choose which things you want to be told about on a schedule, such as warranties or leases ending or stock running low.',
     who: 'Every user. The alerts offered depend on your roles.',

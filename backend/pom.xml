@@ -27,6 +27,7 @@
         <zxing.version>3.5.4</zxing.version>
         <jsoup.version>1.23.2</jsoup.version>
         <openhtmltopdf.version>1.1.117</openhtmltopdf.version>
+        <anthropic-java.version>3.16.0</anthropic-java.version>
         <!-- Security patches over Spring Boot's managed versions, found by scripts/sca.py (OSV). Drop each override
              once the Spring Boot version manages a release at least this new. -->
         <tomcat.version>10.1.61</tomcat.version>          <!-- GHSA-9xv2-5v5q-p794, GHSA-gcx9-497g-6cp6, GHSA-h3x4-894j-xpx5 -->
@@ -154,6 +155,12 @@
             <artifactId>commons-csv</artifactId>
             <version>${commons-csv.version}</version>
         </dependency>
+        <dependency>
+            <!-- The AI assistant module calls Claude through Anthropic's official SDK (off unless FAS_ASSISTANT_ENABLED). MIT. -->
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>${anthropic-java.version}</version>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -194,6 +201,19 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <!-- The user manual, which the AI assistant answers how-to questions from (assistant module). -->
+                <directory>../docs/manuals/user-manual</directory>
+                <targetPath>assistant/manual</targetPath>
+                <includes>
+                    <include>*.md</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

@@ -9,8 +9,18 @@ classDiagram
     <<interface>>
     +clear(long, String, BigDecimal, LocalDate, UUID) Optional~UUID~
     +clearById(UUID, long, BigDecimal, LocalDate, UUID) void
+    +dayActivity(long, LocalDate) List~DayCheck~
     +outstanding(long, LocalDate) List~Outstanding~
     +unclear(UUID) Optional~String~
+  }
+  class CheckClearing_DayCheck["CheckClearing.DayCheck"] {
+    <<record>>
+    +UUID checkId
+    +String checkNo
+    +BigDecimal amount
+    +boolean issued
+    +boolean released
+    +boolean cleared
   }
   class CheckClearing_Outstanding["CheckClearing.Outstanding"] {
     <<record>>
@@ -21,5 +31,10 @@ classDiagram
     +BigDecimal amount
     +String status
   }
+  class StatementDebitLinks["StatementDebitLinks"] {
+    <<interface>>
+    +statementLoaded(String) void
+  }
+  CheckClearing *-- CheckClearing_DayCheck
   CheckClearing *-- CheckClearing_Outstanding
 ```

@@ -47,6 +47,7 @@ MODULES = {
     "audit": ("Audit trail", "aud", []),
     "operations": ("Operations: logs, security monitoring, recovery, retention", "ops", []),
     "coaaudit": ("COA audit findings: AAPSI and COA notices", "coa", []),
+    "assistant": ("AI assistant", "ai", []),
     "shared": ("Shared platform services", None, []),
 }
 PLATFORM_SECTIONS = ["1", "27"]  # common functions and technical requirements, met by the platform modules together

@@ -1245,7 +1245,26 @@ excess had nowhere to go, and the screens did not say which rule a remittance wa
 - Found, not fixed (revenue allocation, outside this increment): `SalesService.post` posts one journal per business
   date but gives each the same posting link (SALES_UPLOAD, job, ALLOCATED), so `PostingService` skips every date after
   the first: a sales upload spanning several dates leaves the later dates' sales out of the GL (receivables are still
-  recognised). `RemittanceAllocationIT` uploads one date per job until it is fixed.
+  recognised). `RemittanceAllocationIT` uploads one date per job until it is fixed. → Fixed in Increment 184.
+
+### Increment 184 (no migration, -Pcheck): a sales upload spanning several dates posts every date, TOR 20.1, MP-8.1-09
+Defect (found in Inc 182): `SalesService.post` sent each business date's journal with the same posting link
+(`SALES_UPLOAD`, job id, `ALLOCATED`). `PostingService` looks a link up before posting and, finding the first date's
+journal, returned it for every later date, so those dates' receivable, revenue and deduction lines never reached the GL
+while AR still recognised the receivables, and their sales lines carried the first date's journal (so neither the
+allocation report's "not posted" count nor `ACCT_SOURCE_POSTED` could see it).
+- [x] Fix: the event names the date (`ALLOCATED_yyyy-mm-dd`, `SalesService.allocatedEvent`); the source ref stays the
+      upload job. Why the event and not the ref: the drilldown (`ReportDrilldown.source/journalsOf`, journal "Source
+      documents") finds journals by source type and ref, so with the job as ref the upload still opens to all its
+      dates' journals and each journal still leads back to its upload job; the event is shown per journal ("Allocated
+      2026-12-14"). `ACCT_SOURCE_POSTED` reads `rev.sales_line.journal_id` (now each line's own date's journal);
+      reallocation posts under its own link (`REV_REALLOCATION`) and is unaffected. Idempotency key unchanged
+      (`sales:<job>:<date>`).
+- [x] Tests: `RevenueAndReceivablesIT.anUploadSpanningTwoSalesDatesPostsEachDate` (one upload, two dates: both dates'
+      GL balances, GL receivable = AR ledger, one posted journal per date linked to the job, each line its own
+      journal); `RemittanceAllocationIT` back to one upload with two dates (shortage and excess cases).
+- Data already posted before the fix (dev and demo databases only; not in production): re-seed the demo. Uploads
+      with one business date were never affected.
 
 ## Reference facts for the packages (looked up 2026-12-10)
 

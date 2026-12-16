@@ -72,6 +72,45 @@ class RevenueAndReceivablesIT extends ArItBase {
         assertBalancesMatchLines();
     }
 
+    /**
+     * Increment 184: one upload spanning two sales dates posts one journal per date, each linked to the upload job, so
+     * every date reaches the GL and the GL agrees with the agent's receivables (before, the second date's journal was
+     * taken for the first's and never posted).
+     */
+    @Test
+    void anUploadSpanningTwoSalesDatesPostsEachDate() {
+        var code = "MD" + sfx;
+        var agentId = agent(code);
+        var d1 = today.minusDays(2);
+        var d2 = today.minusDays(1);
+        sales(d1 + "," + d1 + "," + GAME + "," + code + ",1000.00,,\n" + d2 + "," + d2 + "," + GAME + "," + code + ",3000.00,200.00,\n");
+
+        // both dates are in the GL: 55% of 4,000 to the Prize Fund, the 200 deductions borne by the Operating Fund
+        assertThat(gl("1R-ARIT", "PRIZE")).isEqualByComparingTo("2200.00");
+        assertThat(gl("4R-ARIT", "PRIZE")).isEqualByComparingTo("-2200.00");
+        assertThat(gl("1R-ARIT", "CHARITY")).isEqualByComparingTo("1200.00");
+        assertThat(gl("1R-ARIT", "OPERATING")).isEqualByComparingTo("400.00");
+        assertThat(gl("5D-ARIT", "OPERATING")).isEqualByComparingTo("200.00");
+        // the subledger and the GL agree
+        var receivable = gl("1R-ARIT", "PRIZE").add(gl("1R-ARIT", "CHARITY")).add(gl("1R-ARIT", "OPERATING"));
+        assertThat(Actors.as(arAcct, () -> receivables.ledger(agentId, d1, today)).closing()).isEqualByComparingTo(receivable)
+                .isEqualByComparingTo("3800.00");
+
+        // one posted journal per date, dated that day, each linked to the upload job (the drilldown lists both under it)
+        var job = jdbc.sql("""
+                SELECT DISTINCT s.import_job FROM rev.sales_line s JOIN ar.agent a ON a.id = s.agent_id WHERE a.agency_code = :c""")
+                .param("c", code).query(String.class).single();
+        var journals = jdbc.sql("""
+                SELECT j.posting_date, l.event, j.status FROM acct.posting_link l JOIN acct.journal j ON j.id = l.journal_id
+                WHERE l.source_type = 'SALES_UPLOAD' AND l.source_ref = :r ORDER BY j.posting_date""").param("r", job)
+                .query((rs, n) -> rs.getDate(1).toLocalDate() + " " + rs.getString(2) + " " + rs.getString(3)).list();
+        assertThat(journals).containsExactly(d1 + " ALLOCATED_" + d1 + " POSTED", d2 + " ALLOCATED_" + d2 + " POSTED");
+        // each sales line holds its own date's journal
+        assertThat(jdbc.sql("SELECT COUNT(DISTINCT journal_id) FROM rev.sales_line WHERE import_job = :r").param("r", job).query(Long.class).single())
+                .isEqualTo(2);
+        assertBalancesMatchLines();
+    }
+
     @Test
     void remittancesAreDistributedTransferredWithinAllocationAndResidualsWrittenOff() {
         var exact = "AX" + sfx;

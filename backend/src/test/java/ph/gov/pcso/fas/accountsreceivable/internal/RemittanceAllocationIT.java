@@ -52,9 +52,7 @@ class RemittanceAllocationIT extends ArItBase {
         var agentId = agent(code);
         var d1 = today.minusDays(2);
         var d2 = today.minusDays(1);
-        // one upload per sales date: an upload spanning several dates posts only its first date's journal (SalesService, a known defect)
-        sales(d1 + "," + d1 + "," + GAME + "," + code + ",1000.00,,\n");
-        sales(d2 + "," + d2 + "," + GAME + "," + code + ",1000.00,,\n");
+        sales(d1 + "," + d1 + "," + GAME + "," + code + ",1000.00,,\n" + d2 + "," + d2 + "," + GAME + "," + code + ",1000.00,,\n");
 
         remit("CO" + sfx + "," + today + ",RS" + sfx + "," + code + ",,,ONCOLL,1500.00," + d2 + "\n");
         var r = remittance("RS" + sfx);
@@ -87,8 +85,7 @@ class RemittanceAllocationIT extends ArItBase {
         agent(code);
         var d1 = today.minusDays(2);
         // 1,000 due for the week to d1; 200 of later sales (today's draw) not yet due
-        sales(d1 + "," + d1 + "," + GAME + "," + code + ",1000.00,,\n");
-        sales(today + "," + today + "," + GAME + "," + code + ",200.00,,\n");
+        sales(d1 + "," + d1 + "," + GAME + "," + code + ",1000.00,,\n" + today + "," + today + "," + GAME + "," + code + ",200.00,,\n");
 
         remit("CO" + sfx + "," + today + ",RE" + sfx + "," + code + ",,,EPAY,1300.00," + d1 + "\n");
         var r = remittance("RE" + sfx);

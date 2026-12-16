@@ -235,6 +235,7 @@ export const ENDPOINTS = {
   '/api/v1/ar/penalty-rules': ['GET'],
   '/api/v1/ar/remittances': ['GET'],
   '/api/v1/ar/remittances/exceptions': ['GET'],
+  '/api/v1/ar/remittances/rule': ['GET'],
   '/api/v1/ar/remittances/{id}/assign': ['POST'],
   '/api/v1/ar/remittances/{id}/hold': ['POST'],
   '/api/v1/ar/remittances/{id}/retry': ['POST'],

@@ -1718,6 +1718,23 @@ export interface Remittance {
   exceptionNote: string | null
   journalId: string | null
   applications: { fundCode: string; category: string; businessDate: string; gameCode: string; amount: number }[]
+  /** Increment 182: what the excess left over became, CREDIT or REFUND. */
+  excessKind: string | null
+  /** The approved rule a short or excess remittance was distributed by (TOR 25.1.6). */
+  rule: AllocationRule | null
+}
+
+/** An approved version of ar.remittance-allocation, the rule for short and excess remittances (TOR 25.1.6, Increment 182). */
+export interface AllocationRule {
+  versionId: string
+  effectiveFrom: string
+  name: string | null
+  basis: string | null
+  shortMethod: string
+  fundPriority: string[]
+  excess: string
+  excessFund: string
+  inactiveExcess: string | null
 }
 
 export interface MonitoringRow {

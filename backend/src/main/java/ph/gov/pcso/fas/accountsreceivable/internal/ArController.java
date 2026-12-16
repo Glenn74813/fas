@@ -97,6 +97,15 @@ class ArController {
         return remittances.list(from, to);
     }
 
+    /** The rule for short and excess remittances in force on the date (TOR 25.1.6); {@code rule} is null while none is approved. */
+    record RuleInForce(RemittanceService.AllocationRuleView rule) {
+    }
+
+    @GetMapping("/remittances/rule")
+    public RuleInForce remittanceRule(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return new RuleInForce(remittances.ruleInForce(date).orElse(null));
+    }
+
     @GetMapping("/remittances/exceptions")
     public List<RemittanceService.RemittanceView> exceptions() {
         return remittances.exceptions();

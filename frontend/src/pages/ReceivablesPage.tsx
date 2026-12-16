@@ -26,6 +26,7 @@ import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import { HistoryButton } from '../app/DocumentHistory'
 import type {
+  AllocationRule,
   Agent,
   AgentLedger,
   AllocatedTransfer,
@@ -64,6 +65,59 @@ const REMIT_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error' | 
 export function remittanceLabel(r: Pick<Remittance, 'status' | 'outcome'>): string {
   if (r.status === 'APPLIED') return r.outcome === 'EXACT' ? 'applied, exact' : `applied, ${(r.outcome ?? '').toLowerCase()}`
   return { UNMATCHED: 'agency unknown', PENDING_RULE: 'waiting for rule', HELD: 'held' }[r.status] ?? r.status.toLowerCase()
+}
+
+const SHORT_TEXT: Record<string, string> = {
+  OLDEST_DRAW_PRO_RATA: 'pays the oldest draw first; the day it can only pay in part is shared over that day\'s funds in their legal shares',
+  PRO_RATA: 'is shared over the funds in proportion to what each is owed',
+  OLDEST_FIRST: 'pays the oldest receivable first',
+  FUND_PRIORITY: 'pays the funds in order of priority',
+}
+
+/**
+ * Increment 182: the approved rule for short and excess remittances in plain words (TOR 25.1.6), with fund names
+ * instead of codes. One sentence for a short remittance, one for an excess.
+ */
+export function allocationRuleText(rule: AllocationRule, fundName: (code: string) => string = (c) => c): { short: string; excess: string } {
+  let short = `A short remittance ${SHORT_TEXT[rule.shortMethod] ?? rule.shortMethod.toLowerCase()}`
+  if (rule.shortMethod === 'FUND_PRIORITY' && rule.fundPriority.length > 0) short += ` (${rule.fundPriority.map(fundName).join(', then ')})`
+  short += '; the unpaid part stays the agent\'s receivable.'
+  const fund = fundName(rule.excessFund)
+  let excess = rule.excess === 'LATER_DUES_THEN_CREDIT'
+    ? `An excess pays the agent's later dues, oldest first; what is left is kept as the agent's credit in the ${fund}`
+    : `An excess is kept as the agent's credit in the ${fund}`
+  excess += rule.inactiveExcess === 'REFUND' ? ', or is refundable if the agent is no longer active.' : '.'
+  return { short, excess }
+}
+
+/** What happened to a remittance's excess, for the note column. */
+export function excessText(r: Pick<Remittance, 'excessAmount' | 'excessKind'>): string | null {
+  if (!r.excessAmount || r.excessAmount <= 0) return null
+  return r.excessKind === 'REFUND' ? `${peso(r.excessAmount)} refundable to the agent` : `${peso(r.excessAmount)} kept as the agent's credit`
+}
+
+/** The rule for short and excess remittances in force on a date, or a warning that they wait in Exceptions. */
+function RuleInForce({ date }: { date: string }) {
+  const fundName = useFundNames()
+  const q = useQuery({ queryKey: ['remittance-rule', date], queryFn: () => api<{ rule: AllocationRule | null }>(`/api/v1/ar/remittances/rule?date=${date}`) })
+  if (!q.data) return null
+  const rule = q.data.rule
+  if (!rule) {
+    return (
+      <Alert severity="warning" sx={{ mb: 2 }}>
+        No approved rule for short and excess remittances is in force on {formatDate(date)}: they wait in Exceptions until one is approved
+        (Settings › AR and write-offs › Distribution of short and excess remittances).
+      </Alert>
+    )
+  }
+  const text = allocationRuleText(rule, fundName)
+  return (
+    <Alert severity="info" sx={{ mb: 2 }} aria-label="Rule for short and excess remittances">
+      <strong>{rule.name ?? 'Rule for short and excess remittances'}</strong>, approved version in force from {formatDate(rule.effectiveFrom)}.
+      {' '}{text.short} {text.excess}
+      {rule.basis && <Typography variant="body2" sx={{ mt: 0.5 }} color="text.secondary">Basis: {rule.basis}</Typography>}
+    </Alert>
+  )
 }
 
 export function ReceivablesPage() {
@@ -360,7 +414,11 @@ function RemittanceTable({ rows, actions }: { rows: Remittance[]; actions?: (r: 
             <TableCell>{r.agencyCode}{r.agencyName ? ` · ${r.agencyName}` : ''}</TableCell><TableCell>{r.paymentMode}</TableCell>
             <TableCell align="right">{r.amountDue !== null ? peso(r.amountDue) : '—'}</TableCell><TableCell align="right">{peso(r.amount)}</TableCell>
             <TableCell><Chip size="small" color={REMIT_COLOR[r.status] ?? 'default'} label={remittanceLabel(r)} /></TableCell>
-            <TableCell sx={{ maxWidth: 280 }}>{r.exceptionNote}</TableCell>
+            <TableCell sx={{ maxWidth: 280 }}>
+              {r.exceptionNote}
+              {r.rule && <Typography variant="body2" color="text.secondary" title={r.rule.basis ?? undefined}>By rule: {r.rule.name ?? 'rule for short and excess remittances'} (from {formatDate(r.rule.effectiveFrom)})</Typography>}
+              {excessText(r) && <Typography variant="body2" color="text.secondary">Excess: {excessText(r)}</Typography>}
+            </TableCell>
             {actions && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{actions(r)}</TableCell>}
           </TableRow>
         ))}
@@ -377,6 +435,7 @@ function Remittances() {
   return (
     <>
       <TextField type="date" label="Remittance date" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ mb: 2 }} />
+      <RuleInForce date={date} />
       <ErrorAlert error={monitoring.error ?? list.error} />
       <Typography variant="subtitle2">Daily monitoring: amount due against actual bank remittance</Typography>
       <Table size="small" aria-label="Daily monitoring" sx={{ mb: 3 }}>
@@ -409,9 +468,10 @@ function Exceptions() {
   return (
     <>
       <Alert severity="info" sx={{ mb: 2 }}>
-        Remittances not yet applied: from an agency not in the master file, short or excess while PCSO's rule for them
-        (the approved remittance allocation rule, Administration › Configuration) is not approved, or held as irregular.
+        Remittances not yet applied: from an agency not in the master file, short or excess on a date with no approved rule for
+        them in force, or held as irregular. Apply tries again under the rule in force on the remittance date.
       </Alert>
+      <RuleInForce date={today()} />
       <ErrorAlert error={list.error ?? retry.error} />
       <RemittanceTable rows={list.data ?? []} actions={can('ar:remittance:upload') ? (r) => (
         <>

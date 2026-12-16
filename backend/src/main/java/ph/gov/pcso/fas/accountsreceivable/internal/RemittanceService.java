@@ -31,7 +31,9 @@ import ph.gov.pcso.fas.shared.time.BusinessClock;
  *
  * <p>Applying posts, per fund: Dr {@code REMITTANCE/UNTRANSFERRED} / Cr the agent's {@code SALES/RECEIVABLE}
  * (per category); an excess posts Dr {@code REMITTANCE/UNTRANSFERRED} / Cr {@code REMITTANCE/AGENT_CREDIT} in the
- * rule's excess fund. UNTRANSFERRED is the collected money not yet moved to the funds' own accounts (TOR 25.1.7).
+ * rule's excess fund, or Cr {@code REMITTANCE/AGENT_REFUND} (refundable liability) when the rule refunds the excess of an
+ * agent who is no longer active (Increment 182). UNTRANSFERRED is the collected money not yet moved to the funds' own
+ * accounts (TOR 25.1.7).
  */
 @Service
 class RemittanceService {
@@ -40,6 +42,7 @@ class RemittanceService {
     static final String EVENT = "REMITTANCE";
     static final String UNTRANSFERRED = "UNTRANSFERRED";
     static final String AGENT_CREDIT = "AGENT_CREDIT";
+    static final String AGENT_REFUND = "AGENT_REFUND";
 
     private final RemittanceRepository remittances;
     private final ReceivableRepository receivables;
@@ -76,10 +79,35 @@ class RemittanceService {
     record ApplicationView(String fundCode, String category, LocalDate businessDate, String gameCode, BigDecimal amount) {
     }
 
+    /**
+     * An approved version of the rule for short and excess remittances (TOR 25.1.6), as shown with the remittances:
+     * the methods, the excess fund and the version's name, basis and effectivity.
+     */
+    record AllocationRuleView(UUID versionId, LocalDate effectiveFrom, String name, String basis, String shortMethod, List<String> fundPriority,
+            String excess, String excessFund, String inactiveExcess) {
+
+        static AllocationRuleView of(RemittanceSplit.Rule r, UUID versionId, LocalDate effectiveFrom) {
+            return new AllocationRuleView(versionId, effectiveFrom, r.name(), r.basis(), r.shortMethod(), r.fundPriority(), r.excess(), r.excessFund(),
+                    r.inactiveExcess());
+        }
+    }
+
+    /**
+     * {@code rule} is the approved allocation rule the remittance was distributed by (short or excess only);
+     * {@code excessKind} what the excess left over became: CREDIT or REFUND (Increment 182).
+     */
     record RemittanceView(UUID id, String bankAccountCode, String bankName, String bankRef, LocalDate remittanceDate, String agencyCode,
             String agencyName, String reportedBranchCode, String paymentMode, BigDecimal amount, LocalDate salesDateTo, String status,
             String outcome, BigDecimal amountDue, BigDecimal appliedAmount, BigDecimal excessAmount, BigDecimal shortage,
-            String exceptionNote, UUID journalId, List<ApplicationView> applications) {
+            String exceptionNote, UUID journalId, List<ApplicationView> applications, String excessKind, AllocationRuleView rule) {
+    }
+
+    /** The rule for short and excess remittances in force on {@code date}, if one is approved (TOR 25.1.6). */
+    @Transactional(readOnly = true)
+    public java.util.Optional<AllocationRuleView> ruleInForce(LocalDate date) {
+        access.requireAny(AgentService.READ);
+        var d = date == null ? clock.today() : date;
+        return settings.remittanceRule(d).map(v -> AllocationRuleView.of(v.rule(), v.versionId(), v.effectiveFrom()));
     }
 
     /** Matches a newly loaded remittance to its agent and applies it if it can (called on import commit). */
@@ -159,19 +187,30 @@ class RemittanceService {
     private void apply(Remittance r) {
         var agent = agents.findById(r.getAgentId()).orElseThrow();
         var date = r.getRemittanceDate();
-        var items = receivables.lockOpen(agent.getId(), r.getSalesDateTo() == null ? date : r.getSalesDateTo());
-        var open = items.stream().map(i -> new RemittanceSplit.OpenItem(i.getId(), i.getBusinessDate(), i.getFundCode(), i.getOpenAmount())).toList();
+        var periodEnd = r.getSalesDateTo() == null ? date : r.getSalesDateTo();
+        var items = receivables.lockOpen(agent.getId(), periodEnd);
+        var open = items.stream().map(RemittanceService::openItem).toList();
         var rule = settings.remittanceRule(date);
+        // the agent's later open receivables (sales after the period, advance sales), which a rule may apply an excess to
+        var later = rule.isPresent() && rule.get().rule().excessToLaterDues() && r.getAmount().compareTo(sum(open)) > 0
+                ? receivables.lockOpenAfter(agent.getId(), periodEnd) : List.<Receivable>of();
         RemittanceSplit.Result split;
         try {
-            split = RemittanceSplit.split(open, r.getAmount(), rule.map(ArSettings.VersionedRule::rule).orElse(null));
+            split = RemittanceSplit.split(open, later.stream().map(RemittanceService::openItem).toList(), r.getAmount(),
+                    rule.map(ArSettings.VersionedRule::rule).orElse(null));
         } catch (RemittanceSplit.NeedsRule e) {
-            r.waiting("PENDING_RULE", e.getMessage() + "; PCSO's rule for short and excess remittances (" + ArSettings.REMITTANCE_RULE
-                    + ") is not approved");
+            r.waiting("PENDING_RULE", e.getMessage() + "; no approved rule for short and excess remittances is in force on " + date
+                    + " (Settings › AR and write-offs › Distribution of short and excess remittances)");
             return;
         }
+        var excessKind = split.excess().signum() > 0 && !agent.active() && rule.get().rule().refundIfInactive() ? "REFUND" : "CREDIT";
+        var excessRole = "REFUND".equals(excessKind) ? AGENT_REFUND : AGENT_CREDIT;
+        var excessFund = rule.map(v -> v.rule().excessFund()).orElse(null);
+        // a missing posting rule (REMITTANCE / AGENT_CREDIT or AGENT_REFUND) stops the application with NO_POSTING_RULE
+        var excessAccount = split.excess().signum() > 0 ? rules.account(EVENT, excessRole, excessFund, null, date) : null;
         var byId = new HashMap<Long, Receivable>();
         items.forEach(i -> byId.put(i.getId(), i));
+        later.forEach(i -> byId.put(i.getId(), i));
         var unit = org.unit(agent.getBranchUnitId()).orElseThrow().publicId();
         var text = "Remittance " + r.getBankRef() + " from " + agent.getAgencyCode();
         var debitByFund = new TreeMap<String, BigDecimal>();
@@ -184,7 +223,6 @@ class RemittanceService {
             debitByFund.merge(item.getFundCode(), amount, BigDecimal::add);
             creditByKey.merge(item.getFundCode() + "/" + item.getCategory(), amount, BigDecimal::add);
         });
-        var excessFund = rule.map(v -> v.rule().excessFund()).orElse(null);
         var lines = new ArrayList<PostingApi.Line>();
         debitByFund.forEach((fund, amount) -> lines.add(new PostingApi.Line(rules.account(EVENT, UNTRANSFERRED, fund, null, date), fund, unit,
                 amount, null, text, null, null)));
@@ -197,17 +235,26 @@ class RemittanceService {
         if (split.excess().signum() > 0) {
             lines.add(new PostingApi.Line(rules.account(EVENT, UNTRANSFERRED, excessFund, null, date), excessFund, unit, split.excess(), null,
                     text + " (excess)", null, null));
-            lines.add(new PostingApi.Line(rules.account(EVENT, AGENT_CREDIT, excessFund, null, date), excessFund, unit, null, split.excess(),
-                    text + " (excess)", ReceivablesApi.SUBLEDGER, agent.getAgencyCode()));
+            lines.add(new PostingApi.Line(excessAccount, excessFund, unit, null, split.excess(),
+                    text + ("REFUND".equals(excessKind) ? " (excess, refundable)" : " (excess)"), ReceivablesApi.SUBLEDGER, agent.getAgencyCode()));
         }
         var posted = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "REMITTANCE", r.getPublicId().toString(), "APPLIED",
                 "remittance:" + r.getPublicId(), date, date, false, text, lines));
         var note = branchNote(r, agent);
-        r.applied(split.outcome(), split.due(), apps, split.excess(), excessFund, "EXACT".equals(split.outcome()) ? null
+        r.applied(split.outcome(), split.due(), apps, split.excess(), excessFund, excessKind, "EXACT".equals(split.outcome()) ? null
                 : rule.get().versionId(), posted.journalId(), currentUser.requireId(), clock.now(), note);
         audit.record(AuditEntry.of(AgentService.MODULE, "remittances", "REMITTANCE_APPLIED").object("Remittance", r.getBankRef())
                 .transactionRef(agent.getAgencyCode()).after(Map.of("outcome", split.outcome(), "due", split.due().toPlainString(),
-                        "remitted", r.getAmount().toPlainString(), "excess", split.excess().toPlainString())).build());
+                        "remitted", r.getAmount().toPlainString(), "excess", split.excess().toPlainString(), "rule",
+                        rule.map(v -> v.versionId().toString()).orElse(""))).build());
+    }
+
+    private static RemittanceSplit.OpenItem openItem(Receivable i) {
+        return new RemittanceSplit.OpenItem(i.getId(), i.getBusinessDate(), i.getFundCode(), i.getOpenAmount());
+    }
+
+    private static BigDecimal sum(List<RemittanceSplit.OpenItem> items) {
+        return items.stream().map(RemittanceSplit.OpenItem::open).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private String branchNote(Remittance r, Agent agent) {
@@ -274,6 +321,15 @@ class RemittanceService {
         return new RemittanceView(r.getPublicId(), bank.code(), bank.bankName(), r.getBankRef(), r.getRemittanceDate(),
                 agent == null ? r.getReportedAgencyCode() : agent.getAgencyCode(), agent == null ? r.getReportedAgencyName() : agent.getAgencyName(),
                 r.getReportedBranchCode(), r.getPaymentMode(), r.getAmount(), r.getSalesDateTo(), r.getStatus(), r.getOutcome(), r.getAmountDue(),
-                r.getAppliedAmount(), r.getExcessAmount(), shortage, r.getExceptionNote(), r.getJournalId(), apps);
+                r.getAppliedAmount(), r.getExcessAmount(), shortage, r.getExceptionNote(), r.getJournalId(), apps, r.getExcessKind(),
+                appliedRule(r.getRuleVersion()));
+    }
+
+    /** The approved version a remittance was distributed by, read back from the setting's history. */
+    private AllocationRuleView appliedRule(UUID versionId) {
+        if (versionId == null) {
+            return null;
+        }
+        return settings.remittanceRuleVersion(versionId).map(v -> AllocationRuleView.of(v.rule(), v.versionId(), v.effectiveFrom())).orElse(null);
     }
 }

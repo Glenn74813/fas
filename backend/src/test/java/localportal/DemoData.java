@@ -294,8 +294,8 @@ class DemoData {
 
     /**
      * Revenue allocation and AR: an area / region / branch, accounts and posting rules, one game with illustrative
-     * ratios (not PCSO's), two agents and a day of sales. The rule for short and excess remittances is left for the
-     * configuration maker and approver, so remittances can be seen waiting for it. Sample upload files with today's
+     * ratios (not PCSO's), two agents and a day of sales. The rule for short and excess remittances is approved as a demo
+     * version in {@code ReceivablesDemo} (Increment 182). Sample upload files with today's
      * dates are written to backend/target/demo-samples.
      */
     private void loadReceivables(java.util.Map<String, Long> u, AccountingFixtures acct,
@@ -321,6 +321,7 @@ class DemoData {
         acct.rule(chief, controller, "SALES", "DEDUCTION", null, null, "50299150");
         acct.rule(chief, controller, "REMITTANCE", "UNTRANSFERRED", null, null, "10105050");
         acct.rule(chief, controller, "REMITTANCE", "AGENT_CREDIT", null, null, "29999040");
+        acct.rule(chief, controller, "REMITTANCE", "AGENT_REFUND", null, null, "20401050"); // Inc 182: excess refundable to an inactive agent
         acct.rule(chief, controller, "AR_WRITE_OFF", "EXPENSE", null, null, "50503020");
         var cash = new ph.gov.pcso.fas.cashmanagement.internal.CashFixtures(ctx);
         cash.bankAccount(u.get("Mia Treasury Officer"), u.get("Noel Treasurer"), "NCR-COL-01", "Demo Bank", "000777888999", "OPERATING", branch, "10105050");
@@ -360,7 +361,7 @@ class DemoData {
         loadProperty(u, acct, cfg, chief, controller, ho, today);
         loadBilling(u, acct, cfg, chief, controller);
 
-        // Files for trying the uploads by hand: AG-0001 pays exactly, AG-0002 is 0.50 short, one agency is unknown.
+        // Files for trying the uploads by hand: AG-0001 pays exactly, AG-0002 is 0.50 short (applied by the demo rule), one agency is unknown.
         var remittances = "bank_account_code,remittance_date,bank_ref,agency_code,agency_name,branch_code,payment_mode,amount,sales_date_to\n"
                 + "NCR-COL-01," + today + ",DEMO-R1,AG-0001,Demo Lotto Outlet One,NCR-01,ONCOLL,23000.00," + d + "\n"
                 + "NCR-COL-01," + today + ",DEMO-R2,AG-0002,Demo Lotto Outlet Two,NCR-01,EPAY,9999.50," + d + "\n"

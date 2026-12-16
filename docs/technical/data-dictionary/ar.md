@@ -435,6 +435,32 @@ Created in `V3_3__revenue_receivables.sql`.
 - check ck_ra_amount: `([amount]>(0))`
 - index ix_ra_remittance (remittance_id)
 
+## ar.remittance_clearing
+
+2. Clearing details of a remittance ---------------------------------------------------------------------------------- The bank's clearing facts of one remittance: the instrument when it differs from its channel's (a check deposited over the counter), the bank a check was drawn on or a transfer came from, and whether and when it cleared or was returned.
+
+Created in `V18_3__ar_float_not_on_us.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `remittance_id` | bigint | no | FK → `ar.remittance.id` |  |
+| `instrument` | nvarchar(10) | yes |  | how it was paid, when not as its channel says |
+| `drawee_bank` | nvarchar(200) | yes |  | the bank the check was drawn on or the transfer came from (empty: as the channel says) |
+| `check_no` | nvarchar(30) | yes |  | the check number, for checks |
+| `status` | nvarchar(10) | no |  | the bank's advice: not yet known, cleared or returned; Allowed values: CLEARED, PENDING, RETURNED |
+| `status_date` | date | yes |  | the date it cleared or was returned (required unless pending) |
+| `return_reason` | nvarchar(300) | yes |  | why a returned check was dishonoured (e.g. drawn against insufficient funds) |
+| `note` | nvarchar(1000) | yes |  | the source of the facts (the bank's advice) or other remarks |
+| `recorded_by` | bigint | no | FK → `iam.fas_user.id` | who recorded or last changed it |
+| `recorded_at` | datetime2(3) | no |  | when (UTC) |
+| `row_version` | bigint | no |  | optimistic lock |
+
+- unique: uq_ar_rcl_remittance (remittance_id)
+- check ck_ar_rcl_date: `([status]='PENDING' OR [status_date] IS NOT NULL)`
+- check ck_ar_rcl_instrument: `([instrument] IS NULL OR ([instrument]='OTHER' OR [instrument]='EPAY' OR [instrument]='CHECK' OR [instrument]='CASH'))`
+- check ck_ar_rcl_status: `([status]='RETURNED' OR [status]='CLEARED' OR [status]='PENDING')`
+
 ## ar.remittance_transfer
 
 Transfers from a collecting account to a fund's own account, within what was allocated to that fund (TOR 25.1.7).

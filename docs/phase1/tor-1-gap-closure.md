@@ -1277,6 +1277,40 @@ excess had nowhere to go, and the screens did not say which rule a remittance wa
   the first: a sales upload spanning several dates leaves the later dates' sales out of the GL (receivables are still
   recognised). `RemittanceAllocationIT` uploads one date per job until it is fixed.
 
+### Increment 183 (V18_3, -Pcheck10): float and Not-on-Us report, TOR 25.1.10 (MP-8.3-02, CL-028)
+PCSO never defined "float" and "Not-on-Us" (CL-028). Demo definitions following Philippine banking practice, in the
+approved setting `ar.float-policy`, its placeholder in force until PCSO approves its own (maker-checker on Settings).
+- [x] Definitions (`FloatPolicy`): per mode of payment in the banks' remittance reports a channel with its instrument
+      (cash, check, e-payment, other), whether it is paid at the depository bank (on-us), from another bank (Not-on-Us)
+      or as the check's drawee bank says, its clearing period in banking days, and whether float ends only on the bank's
+      advice; `*` covers any other mode. Demo: ONCOLL cash and EPAY on-us, same day; CHECK by drawee bank, 1 banking day
+      (on-us checks the same day) — PCHC Check Image Clearing System, returns by the next banking day (BSP Circular
+      No. 705 s. 2010); INSTAPAY from another bank, at once; PESONET from another bank, next banking day (BSP Circular
+      No. 980 s. 2017). Ageing columns 0–1, 2, 3–5, over 5 days. Banking days = working days of the approved workflow
+      calendar (`WorkingHours.workingDays()`, new default method; `BusinessCalendar` uses its holidays).
+- [x] Float: credited by the bank and not yet cleared as of the report date — "in float" within the clearing period,
+      "in float past the clearing date" while the advice is awaited — with days in float; a returned check is listed on
+      its own (not float). Not-on-Us: the drawee bank (or the channel) is not the bank of the PCSO account it was paid into
+      (names compared without case and punctuation); a check with no drawee bank recorded counts as Not-on-Us.
+- [x] Clearing advices (`ar.remittance_clearing`, V18_3): per remittance the instrument when it differs from the
+      channel's (a check over the counter), drawee bank, check number, pending / cleared / returned with date and reason;
+      `POST /api/v1/ar/remittances/{id}/clearing` (ar:remittance:upload, audited, scope of the collecting account).
+- [x] Report `GET /api/v1/ar/float-report` (`FloatNotOnUsReport`): remittances of a period (default the last 7 days),
+      status as of a date; summary by channel, on-us/Not-on-Us, depository bank account, area, branch or date; per line
+      count, amount, on-us, Not-on-Us, in float, past clearing date, cleared, returned, Not-on-Us still in float, ageing;
+      total line; filters; every transaction for the drilldown. Branch-scoped by the collecting bank account (as
+      remittances, Inc 165).
+- [x] UI: AR › **Float and Not-on-Us** tab (`FloatNotOnUs.tsx`): definitions panel marked as demo, filters, summary with
+      clickable amounts → remittance list → **Bank advice…**, shared Export menu; help task on `/receivables`.
+- [x] Demo `FloatNotOnUsDemo`: AG-0201..0204 (Demo Float Outlet Alpha–Delta, NCR-01), a week of sales remitted exactly
+      to NCR-COL-01 by check (other banks and on-us), InstaPay, PESONet and ONCOLL; advices: one cleared, one returned
+      (DAIF), a check over the counter, others pending.
+- [x] Tests: `FloatNotOnUsIT` (classification, totals, ageing, groupings, filters, earlier status date, validation,
+      branch scope), `FloatPolicyTest`, `floatNotOnUs.test.tsx`; `ConfigSchemaIT`, `ConfigSchemaCompletenessTest`, `DemoDataIT`.
+- Doubts for PCSO (CL-028 in `docs/PCSO-questions.md`): the real modes of payment in the banks' files, whether the banks
+  can report drawee bank and clearing/return per check in the file (then an upload replaces the manual advice), and the
+  ageing wanted. A returned check is reported only; reversing the remittance stays with the returned-check fee process.
+
 ## Reference facts for the packages (looked up 2026-12-10)
 
 - Liquidated damages (increment 89): IRR of RA 12009, New Government Procurement Act (GPPB Resolution No. 02-2025,

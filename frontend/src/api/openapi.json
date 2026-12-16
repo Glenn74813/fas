@@ -5163,6 +5163,33 @@
         },
         "type" : "object"
       },
+      "ClearingInput" : {
+        "properties" : {
+          "checkNo" : {
+            "type" : "string"
+          },
+          "draweeBank" : {
+            "type" : "string"
+          },
+          "instrument" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "returnReason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "statusDate" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ClientView" : {
         "properties" : {
           "id" : {
@@ -26418,6 +26445,110 @@
         },
         "type" : "object"
       },
+      "Transaction" : {
+        "properties" : {
+          "ageing" : {
+            "type" : "string"
+          },
+          "agencyCode" : {
+            "type" : "string"
+          },
+          "agencyName" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "number"
+          },
+          "areaCode" : {
+            "type" : "string"
+          },
+          "areaName" : {
+            "type" : "string"
+          },
+          "availableOn" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "bankAccountCode" : {
+            "type" : "string"
+          },
+          "bankRef" : {
+            "type" : "string"
+          },
+          "branchCode" : {
+            "type" : "string"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "channelName" : {
+            "type" : "string"
+          },
+          "checkNo" : {
+            "type" : "string"
+          },
+          "clearedOn" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "clearing" : {
+            "type" : "string"
+          },
+          "clearingDays" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "clearingRecord" : {
+            "type" : "string"
+          },
+          "confirm" : {
+            "type" : "boolean"
+          },
+          "daysInFloat" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "depositoryBank" : {
+            "type" : "string"
+          },
+          "draweeBank" : {
+            "type" : "string"
+          },
+          "groupKey" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "instrument" : {
+            "type" : "string"
+          },
+          "notOnUs" : {
+            "type" : "boolean"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "onUsBasis" : {
+            "type" : "string"
+          },
+          "paymentMode" : {
+            "type" : "string"
+          },
+          "remittanceDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "remittanceStatus" : {
+            "type" : "string"
+          },
+          "returnReason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "TransactionRow" : {
         "properties" : {
           "affectedData" : {
@@ -37879,6 +38010,98 @@
         "tags" : [ "ar-collections-controller" ]
       }
     },
+    "/api/v1/ar/float-report" : {
+      "get" : {
+        "operationId" : "floatReport",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "asOf",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "groupBy",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "bankAccount",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "paymentMode",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "area",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "branch",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "onUs",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "clearing",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Report"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "float-not-on-us-controller" ]
+      }
+    },
     "/api/v1/ar/impairment-allowance" : {
       "get" : {
         "operationId" : "list_16",
@@ -38549,6 +38772,43 @@
           }
         },
         "tags" : [ "ar-controller" ]
+      }
+    },
+    "/api/v1/ar/remittances/{id}/clearing" : {
+      "post" : {
+        "operationId" : "recordClearing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClearingInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Transaction"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "float-not-on-us-controller" ]
       }
     },
     "/api/v1/ar/remittances/{id}/hold" : {

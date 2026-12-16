@@ -360,6 +360,16 @@ Please answer in writing. Where a question asks for a rate, a list or a format, 
     together; both are built (the per-user check time monitoring and COA's Cash Receipts and Deposits Record,
     App. 29). Please confirm nothing else is meant. (CL-028, CL-054)
     *Demo built (Inc 102); PCSO may replace:* the per-user check time monitoring runs against an approved demo target (see 70).
+    *Demo built (Inc 183, TOR 25.1.10); PCSO may replace:* the AR "float and Not-on-Us" report runs on demo definitions in the
+    setting `ar.float-policy` (Settings › AR and write-offs › Float and Not-on-Us definitions). **Float**: an agent's remittance
+    the depository bank has credited but not yet cleared, with its days in float; checks stay in float until the bank's
+    clearing advice is recorded. **Not-on-Us**: paid through a bank other than the depository bank of the PCSO account (a
+    check drawn on another bank, an InstaPay or PESONet transfer). Clearing periods: checks on other banks 1 banking day,
+    on-us checks the same day (PCHC Check Image Clearing System; returns by the next banking day, BSP Circular No. 705
+    s. 2010), InstaPay at once, PESONet the next banking day (BSP Circular No. 980 s. 2017). Please confirm the modes of
+    payment in the banks' e-payment/ONCOLL reports (demo: ONCOLL, EPAY, CHECK, INSTAPAY, PESONET), whether the banks can
+    report the drawee bank and the clearing or return of each check in the file (today recorded by hand from their
+    advices), and the ageing columns wanted (demo: 0–1, 2, 3–5, over 5 days).
 70. Should the check-preparation time report count business hours, and against what targets? (CL-083)
     *Demo built (Inc 102); PCSO may replace:* the target is an approved demo setting of 24 working hours (`checks.preparation-sla-hours` 24, `checks.preparation-sla-basis` WORKING_HOURS): office hours on working days by the approved workflow calendar. Two demo checks whose vouchers waited six days show as over the target.
 71. Online payments: which gateways (bank or aggregator), with their APIs and callback signing? Who may create payment

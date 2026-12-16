@@ -11,4 +11,13 @@ public interface WorkingHours {
 
     /** Counts the working minutes between two instants with the calendar in force now (read once, reuse for many pairs). */
     ToLongBiFunction<Instant, Instant> workingMinutes();
+
+    /**
+     * Whether a date is a working day under the calendar in force now (its working days of the week and its approved
+     * holidays; read once, reuse for many dates). Used as the banking-day calendar, e.g. for check clearing (Inc 183).
+     * Without a calendar: Monday to Friday.
+     */
+    default java.util.function.Predicate<java.time.LocalDate> workingDays() {
+        return d -> d.getDayOfWeek().getValue() <= 5;
+    }
 }

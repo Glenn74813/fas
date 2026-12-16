@@ -46,6 +46,7 @@ import { peso } from './JournalsPage'
 import { ImpairmentAllowance } from './ImpairmentAllowance'
 import { WriteOffPolicyTab, WriteOffRequestsTab } from './WriteOffPolicy'
 import { AgentMasterfileTab } from './RevenueReports'
+import { FloatNotOnUsTab } from './FloatNotOnUs'
 import { PickField } from '../app/PickField'
 import { AgentField, SuggestField, UnitCodeField } from '../app/lookups'
 import { useReportBy } from '../app/ReportBy'
@@ -76,6 +77,7 @@ export function ReceivablesPage() {
     { id: 'aging', label: 'Aging' },
     { id: 'remittances', label: 'Remittances' },
     { id: 'exceptions', label: 'Exceptions' },
+    { id: 'float', label: 'Float and Not-on-Us' },
     { id: 'transfers', label: 'Transfers to funds' },
     { id: 'writeoffs', label: 'Residual write-offs' },
     { id: 'writeoff-requests', label: 'Write-off requests' },
@@ -100,6 +102,7 @@ export function ReceivablesPage() {
       {tab === 'aging' && <Aging />}
       {tab === 'remittances' && <Remittances />}
       {tab === 'exceptions' && <Exceptions />}
+      {tab === 'float' && <FloatNotOnUsTab />}
       {tab === 'transfers' && <Transfers />}
       {tab === 'writeoffs' && <WriteOffs />}
       {tab === 'writeoff-requests' && <WriteOffRequestsTab />}

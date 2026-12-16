@@ -43,6 +43,16 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Report float and Not-on-Us remittances',
+        steps: [
+          'Open the **Float and Not-on-Us** tab. A remittance is **in float** from the day the depository bank credits it until it clears; it is **Not-on-Us** when it was paid through another bank (a check drawn on another bank, an InstaPay or PESONet transfer). Click **Definitions** to see how each channel is treated and how many banking days it takes to clear.',
+          'Set **Remitted from** and **to**, and **Status as of** to see the float on an earlier or later date. Choose **Summarise by** (channel, on-us or Not-on-Us, depository bank account, area, branch or date) and narrow it with **Depository bank account**, **Channel**, **Area**, **Branch**, **Paid through** and **Clearing**.',
+          'Each line shows the remittances, on-us and Not-on-Us amounts, what is in float (and past its clearing date), cleared and returned, and the float by age; the last line is the total. Click any amount to see its remittances; **Export** saves the summary or the list.',
+          'To record the bank\'s clearing advice, click **Bank advice…** on a remittance: give the bank the check was drawn on (or the transfer came from), the check number, and whether it **Cleared** or was **Returned**, with the date and the reason for a return. A check stays in float until its advice is recorded.',
+          'The definitions are demo values until PCSO approves its own under **Settings › AR and write-offs › Float and Not-on-Us definitions** (a second person approves them).',
+        ],
+      },
+      {
         title: 'Check balances, aging and daily remittances',
         steps: [
           'On **AR balance**, set **Sales up to** to see what is still owed by game, area and fund.',

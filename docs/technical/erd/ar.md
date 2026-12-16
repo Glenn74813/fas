@@ -83,6 +83,11 @@ erDiagram
         bigint remittance_id FK
         bigint receivable_id FK
     }
+    ar_remittance_clearing {
+        bigint id PK
+        bigint remittance_id FK
+        bigint recorded_by FK
+    }
     ar_remittance_transfer {
         bigint id PK
         uniqueidentifier public_id UK
@@ -152,6 +157,8 @@ erDiagram
     cash_bank_account ||--o{ ar_remittance : "bank_account_id"
     ar_receivable ||--o{ ar_remittance_application : "receivable_id"
     ar_remittance ||--o{ ar_remittance_application : "remittance_id"
+    iam_fas_user ||--o{ ar_remittance_clearing : "recorded_by"
+    ar_remittance ||--o{ ar_remittance_clearing : "remittance_id"
     cash_bank_account ||--o{ ar_remittance_transfer : "collecting_account_id"
     cash_bank_account ||--o{ ar_remittance_transfer : "fund_account_id"
     ar_agent ||--o{ ar_write_off : "agent_id"

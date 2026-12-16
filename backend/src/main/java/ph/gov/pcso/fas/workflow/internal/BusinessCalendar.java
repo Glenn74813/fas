@@ -110,6 +110,13 @@ class BusinessCalendar implements ph.gov.pcso.fas.workflow.WorkingHours {
         return calendar::minutesBetween;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.function.Predicate<LocalDate> workingDays() {
+        var calendar = current();
+        return calendar::workingDay;
+    }
+
     /** When a task opened at {@code from} with {@code slaHours} working hours falls due, and the holidays it skips. */
     @Transactional(readOnly = true)
     public DuePreview preview(Instant from, int slaHours) {

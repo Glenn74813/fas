@@ -46,6 +46,7 @@ import { peso } from './JournalsPage'
 import { ImpairmentAllowance } from './ImpairmentAllowance'
 import { WriteOffPolicyTab, WriteOffRequestsTab } from './WriteOffPolicy'
 import { AgentMasterfileTab } from './RevenueReports'
+import { AgentHistoryDialog } from './ProviderFiles'
 import { PickField } from '../app/PickField'
 import { AgentField, SuggestField, UnitCodeField } from '../app/lookups'
 import { useReportBy } from '../app/ReportBy'
@@ -119,6 +120,7 @@ function Agents() {
   const agents = useQuery({ queryKey: ['agents', qs], queryFn: () => api<Agent[]>(`/api/v1/ar/agents?${qs}`) })
   const [editing, setEditing] = useState<Agent | 'new' | null>(null)
   const [ledger, setLedger] = useState<Agent | null>(null)
+  const [history, setHistory] = useState<Agent | null>(null)
   const set = (k: keyof typeof filter) => (e: { target: { value: string } }) => setFilter({ ...filter, [k]: e.target.value })
   return (
     <>
@@ -144,6 +146,7 @@ function Agents() {
               <TableCell><Chip size="small" color={a.status === 'ACTIVE' ? 'success' : 'default'} label={readableCode(a.status)} /></TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                 <Button size="small" onClick={() => setLedger(a)}>Ledger</Button>
+                <Button size="small" onClick={() => setHistory(a)}>History</Button>
                 {can('ar:agent:manage') && <Button size="small" onClick={() => setEditing(a)}>Edit</Button>}
               </TableCell>
             </TableRow>
@@ -153,6 +156,7 @@ function Agents() {
       </Table>
       {editing && <AgentDialog agent={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {ledger && <LedgerDialog agent={ledger} onClose={() => setLedger(null)} />}
+      {history && <AgentHistoryDialog agent={history} onClose={() => setHistory(null)} />}
     </>
   )
 }

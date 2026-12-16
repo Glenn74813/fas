@@ -1235,3 +1235,35 @@ free number when starting).
   years keep running in years the corporation pays MCIT. Losses of 2020 and 2021: five years (RR 25-2020, Bayanihan
   II). Excess MCIT over the regular tax is carried forward and credited against the regular tax of the next three
   years (NIRC Sec. 27(E)(2)).
+
+### Increment 181 (V18_1, -Pcheck4): lottery provider files and the agent master file, TOR 25.1.1, 25.1.2
+Audit (2026-12-16, in code): increment 7 built SALES, REMITTANCE and AGENT_MASTER uploads (CSV/Excel templates, column
+and reference checks, duplicates against committed data, declared row count and control total, hash total, preview with
+the agent master's before values, approval by another person, all-or-nothing commit, read-back reconciliation, original
+file kept); increment 100 a simulated lottery sales feed. Missing for the clauses to be honestly built: the provider's
+own file (CL-033, CL-069) could not be loaded — only our CSV template; no header/trailer control record or file
+numbering, so a file loaded twice under another name or a missing file went unnoticed; the sales upload did not take the
+provider's drawn/advance flag and accepted an advance sale for a draw years ahead; agent master changes applied at once
+with no effective date and no history apart from the audit trail; the preview showed a deactivation as a plain update.
+- [x] 25.1.1/25.1.2 Demo provider file layout PCSO-LTY-1 (`ProviderFileLayouts`, labelled "(demo)", replaced by the
+      provider's approved specification): H header (file kind, provider, business date, file sequence, creation time),
+      D records per kind, T trailer (record count, control total in centavos); fixed width (.txt/.dat) or CSV; UTF-8.
+      Documented with samples in `docs/samples/lottery-files`; layouts field by field and sample downloads on
+      Imports › Lottery provider files.
+- [x] Whole-file integrity before anything loads: encoding, record lengths (each problem by line), header and trailer,
+      record count and control total, sales dated the business date, remittances not after it, agent master actions
+      against the agents on file (add only new, change/deactivate/reactivate only known), the provider's numbering
+      (`ar.provider_file`: a number or the same bytes never load twice; gaps and late files are warned). Refusals audited
+      (PROVIDER_FILE_REFUSED). The file then becomes a SALES, REMITTANCE or AGENT_MASTER upload through `BatchIngestion`
+      (preview, approval by another person, commit, read-back) and its original is kept (download from the list).
+- [x] Sales upload: optional `sales_type` (DRAWN/ADVANCE) checked against the dates; advance sales at most
+      `rev.advance-sales-max-days` after the sales date (new config key, demo 30 until PCSO approves its own).
+- [x] Agent master: optional `effective_date` (today or later, never earlier); later dates kept as scheduled and applied
+      on the date (`AgentMasterScheduleJob` 00:05 Manila, `POST /api/v1/ar/agent-master/apply-due`), superseded by a
+      later change; every change from the upload or the screen kept in `ar.agent_master_change` with before and after
+      (Agents › History, `/api/v1/ar/agents/{id}/history`, `/api/v1/ar/agent-master/scheduled`); the read-back counts the
+      recorded changes; the preview names deactivations, reactivations and the effective date.
+- [x] Tests: ProviderFilesIT (3), UploadControlsIT, providerFiles.test.tsx (4), DemoDataIT. Help on Imports and
+      Receivables. Notes `inc181-notes.csv`; MP-8.2-01 moved from BLOCKED to IN_PROGRESS (built on a demo placeholder).
+- Migration description: V18_1 — lottery provider files (`ar.provider_file`), agent master history
+  (`ar.agent_master_change`), config key `rev.advance-sales-max-days`.

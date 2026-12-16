@@ -1,0 +1,4 @@
+HAGENT_MASTERLTY-DEMO  2026121500000120261215233000
+DAAG-0199        Demo Agency New (demo)                                      BR-NCR    INDIVIDUAL     SURETY0000000050000002027121520281215        agent0199@example.test                                      0917-000-0199       Demo address                                                                                        
+DDAG-0101        Demo Agency One                                             BR-NCR    INDIVIDUAL                                          20261222                                                                                                                                                                                    
+T00000000200000000005000000

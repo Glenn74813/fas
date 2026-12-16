@@ -11,17 +11,38 @@ import ph.gov.pcso.fas.imports.ImportType;
 /**
  * Sales upload, drawn and advance (TOR 25.1.1): one row per agency, game, sales date and draw date. A row whose draw
  * is after its sales date is an advance sale. Loaded only after a checker approves the file; then allocated and
- * posted all or nothing. The template is a proposed format until the systems provider's file is known (CL-069).
+ * posted all or nothing. The template is a proposed format until the systems provider's file is known (CL-069); the
+ * provider's own file (demo layout, increment 181) is turned into this template by the provider-file upload.
+ *
+ * <p>Integrity checks of increment 181: the optional {@code sales_type} (DRAWN or ADVANCE, as the provider reports it)
+ * must agree with the dates, and an advance sale's draw may be at most {@value #MAX_ADVANCE_KEY} days after the sales
+ * date (demo {@value #DEMO_MAX_ADVANCE_DAYS} until PCSO approves its own).
  */
 @Component
 class SalesImport implements ImportType {
 
+    static final String MAX_ADVANCE_KEY = "rev.advance-sales-max-days";
+    static final int DEMO_MAX_ADVANCE_DAYS = 30;
+
     private final SalesService sales;
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final ph.gov.pcso.fas.systemconfiguration.ConfigLookup config;
 
-    SalesImport(SalesService sales, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+    SalesImport(SalesService sales, org.springframework.jdbc.core.simple.JdbcClient jdbc, ph.gov.pcso.fas.systemconfiguration.ConfigLookup config) {
         this.sales = sales;
         this.jdbc = jdbc;
+        this.config = config;
+    }
+
+    /** The approved limit for advance sales on the date, else the demo placeholder. */
+    int maxAdvanceDays(LocalDate on) {
+        return config.effective(MAX_ADVANCE_KEY, on).map(v -> {
+            try {
+                return Integer.parseInt(v.value().trim());
+            } catch (NumberFormatException e) {
+                return DEMO_MAX_ADVANCE_DAYS;
+            }
+        }).orElse(DEMO_MAX_ADVANCE_DAYS);
     }
 
     /** What the upload wrote, read back after commit (TOR 1.19). */
@@ -54,7 +75,9 @@ class SalesImport implements ImportType {
                 new Column("agency_code", true, ColumnType.CODE, 30, "Agency code"),
                 new Column("gross_sales", true, ColumnType.DECIMAL, 20, "Gross sales"),
                 new Column("deductions", false, ColumnType.DECIMAL, 20, "The agent's deductions as reported (e.g. commission); 0 if none"),
-                new Column("net_due", false, ColumnType.DECIMAL, 20, "Net amount due from the agent; if given, must equal gross less deductions"));
+                new Column("net_due", false, ColumnType.DECIMAL, 20, "Net amount due from the agent; if given, must equal gross less deductions"),
+                new Column("sales_type", false, ColumnType.CODE, 10,
+                        "DRAWN (draw on the sales date) or ADVANCE (a later draw), as the provider reports it; checked against the dates"));
     }
 
     private static SalesService.SaleInput input(Map<String, String> r) {
@@ -73,6 +96,21 @@ class SalesImport implements ImportType {
         }
         if (in.businessDate().isAfter(ctx.today())) {
             errors.add("The sales date is in the future");
+        }
+        var type = row.getOrDefault("sales_type", "").toUpperCase(java.util.Locale.ROOT);
+        var advance = in.drawDate().isAfter(in.businessDate());
+        if (!type.isEmpty() && !type.equals("DRAWN") && !type.equals("ADVANCE")) {
+            errors.add("Sales type is DRAWN or ADVANCE");
+        } else if (type.equals("DRAWN") && advance) {
+            errors.add("Reported as drawn sales but the draw (" + in.drawDate() + ") is after the sales date (an advance sale)");
+        } else if (type.equals("ADVANCE") && !advance) {
+            errors.add("Reported as advance sales but the draw is not after the sales date");
+        }
+        if (advance) {
+            var max = maxAdvanceDays(in.businessDate());
+            if (in.drawDate().isAfter(in.businessDate().plusDays(max))) {
+                errors.add("An advance sale's draw may be at most " + max + " days after the sales date (" + MAX_ADVANCE_KEY + ")");
+            }
         }
         return errors;
     }

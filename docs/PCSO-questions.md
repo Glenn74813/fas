@@ -410,6 +410,12 @@ Please answer in writing. Where a question asks for a rate, a list or a format, 
 
 83. ★ Does PCSO's own procurement follow RA 12009 and its 2026 IRR? Which modalities apply? Please send the current
     GPPB formats for PPMP, APP, PR and PO. (CL-020, CL-074)
+    *Answered by a demo placeholder (Inc 180); PCSO may replace it:* the module follows RA 12009 and its 2025 IRR.
+    The PPMP (per end-user office and fund) and the APP (consolidated, total / MOOE / CO) print as of any date in the
+    columns of the GPPB forms, in a placeholder layout marked "(demo) — replace with the approved GPPB template", under
+    Document templates (Project Procurement Management Plan, Annual Procurement Plan); amendments and supplemental
+    items are uploaded with the plan. The prescribed APP and PPMP formats once listed under CL-087 (f) as CL-071 are
+    the same item.
 84. ★ Please send the signatories of PR, PO and PO cancellation, up to five levels, by amount, item and inventory
     class. One level is set today. (CL-016, CL-074)
 85. Canvass: the lowest quotation is flagged, and a person awards each line with a reason. What other criteria apply

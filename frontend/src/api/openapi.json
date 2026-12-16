@@ -1606,6 +1606,54 @@
         },
         "type" : "object"
       },
+      "AppReport" : {
+        "properties" : {
+          "amendments" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "asOf" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "co" : {
+            "type" : "number"
+          },
+          "funds" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FundTotal"
+            },
+            "type" : "array"
+          },
+          "layout" : {
+            "type" : "string"
+          },
+          "mooe" : {
+            "type" : "number"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PlanRow"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "supplementals" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "type" : "number"
+          },
+          "yearNo" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ApplicationRow" : {
         "properties" : {
           "accountCode" : {
@@ -14811,9 +14859,18 @@
           "displayName" : {
             "type" : "string"
           },
+          "headOffice" : {
+            "type" : "boolean"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
+          },
+          "offices" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Office"
+            },
+            "type" : "array"
           },
           "permissions" : {
             "items" : {
@@ -15912,6 +15969,27 @@
             "type" : "string"
           },
           "transactionRef" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Office" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "fundCode" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "includeDescendants" : {
+            "type" : "boolean"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -17853,6 +17931,97 @@
         },
         "type" : "object"
       },
+      "PlanRow" : {
+        "properties" : {
+          "approvedOn" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "awardSchedule" : {
+            "type" : "string"
+          },
+          "bidOpeningSchedule" : {
+            "type" : "string"
+          },
+          "co" : {
+            "type" : "number"
+          },
+          "contractSchedule" : {
+            "type" : "string"
+          },
+          "deliveryPeriod" : {
+            "type" : "string"
+          },
+          "earlyProcurement" : {
+            "type" : "boolean"
+          },
+          "estimatedBudget" : {
+            "type" : "number"
+          },
+          "expenseClass" : {
+            "type" : "string"
+          },
+          "fundCode" : {
+            "type" : "string"
+          },
+          "fundName" : {
+            "type" : "string"
+          },
+          "itemCode" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "mooe" : {
+            "type" : "number"
+          },
+          "officeCode" : {
+            "type" : "string"
+          },
+          "officeName" : {
+            "type" : "string"
+          },
+          "papCode" : {
+            "type" : "string"
+          },
+          "planKind" : {
+            "type" : "string"
+          },
+          "postingSchedule" : {
+            "type" : "string"
+          },
+          "preProcurementConference" : {
+            "type" : "boolean"
+          },
+          "procurementEnd" : {
+            "type" : "string"
+          },
+          "procurementStart" : {
+            "type" : "string"
+          },
+          "project" : {
+            "type" : "string"
+          },
+          "projectType" : {
+            "type" : "string"
+          },
+          "quantitySize" : {
+            "type" : "string"
+          },
+          "remarks" : {
+            "type" : "string"
+          },
+          "revisionNo" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "supportingDocuments" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PoInput" : {
         "properties" : {
           "lines" : {
@@ -18200,6 +18369,68 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Ppmp" : {
+        "properties" : {
+          "fundCode" : {
+            "type" : "string"
+          },
+          "fundName" : {
+            "type" : "string"
+          },
+          "officeCode" : {
+            "type" : "string"
+          },
+          "officeName" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PlanRow"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "PpmpReport" : {
+        "properties" : {
+          "amendments" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "asOf" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "layout" : {
+            "type" : "string"
+          },
+          "plans" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Ppmp"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "supplementals" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "type" : "number"
+          },
+          "yearNo" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -55609,6 +55840,104 @@
           }
         },
         "tags" : [ "annual-procurement-plan-controller" ]
+      }
+    },
+    "/api/v1/procurement/app/plan" : {
+      "get" : {
+        "operationId" : "app",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "year",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "asOf",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "office",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "fund",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AppReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "procurement-plan-forms-controller" ]
+      }
+    },
+    "/api/v1/procurement/app/ppmp" : {
+      "get" : {
+        "operationId" : "ppmp",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "year",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "asOf",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "office",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "fund",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PpmpReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "procurement-plan-forms-controller" ]
       }
     },
     "/api/v1/procurement/cnas" : {

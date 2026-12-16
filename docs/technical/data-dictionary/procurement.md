@@ -24,9 +24,28 @@ Created in `V5_2__budget_preparation.sql`.
 | `schedule` | nvarchar(50) | yes |  | e.g. Q2 |
 | `import_job_id` | uniqueidentifier | no |  |  |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
+| `revision_no` | int | no |  | 0 for the row as first planned; each amendment of the item adds the next number and replaces the earlier one from its upload date; default `((0))` |
+| `plan_kind` | nvarchar(20) | no |  | ORIGINAL (the plan as first approved), SUPPLEMENTAL (an item added later in the year) or AMENDMENT (a change to a planned item); Allowed values: AMENDMENT, ORIGINAL, SUPPLEMENTAL; default `('ORIGINAL')` |
+| `pap_code` | nvarchar(50) | yes |  | code of the program, activity or project (PAP) in the budget, APP column "Code (PAP)" |
+| `project_type` | nvarchar(20) | yes |  | GOODS, INFRASTRUCTURE or CONSULTING (PPMP "Type of project"); GOODS when blank |
+| `expense_class` | nvarchar(10) | yes |  | MOOE or CO, the APP's estimated budget columns; from the account charged when blank |
+| `early_procurement` | bit | yes |  | 1 if procured before the budget is enacted (early procurement activity, APP column) |
+| `pre_proc_conference` | bit | yes |  | 1 if a pre-procurement conference is held (PPMP column) |
+| `proc_start` | nvarchar(30) | yes |  | start of the procurement activity, e.g. 2027-02 or Feb 2027 (PPMP column) |
+| `proc_end` | nvarchar(30) | yes |  | end of the procurement activity (PPMP column) |
+| `delivery_period` | nvarchar(50) | yes |  | expected delivery or implementation period (PPMP column) |
+| `posting_schedule` | nvarchar(30) | yes |  | advertisement or posting of the invitation to bid or request for quotation (APP schedule column) |
+| `bid_opening_schedule` | nvarchar(30) | yes |  | submission and opening of bids or quotations (APP schedule column) |
+| `award_schedule` | nvarchar(30) | yes |  | notice of award (APP schedule column) |
+| `contract_schedule` | nvarchar(30) | yes |  | contract signing (APP schedule column) |
+| `supporting_docs` | nvarchar(500) | yes |  | supporting documents attached to the PPMP row, e.g. technical specifications, market study |
+| `remarks` | nvarchar(500) | yes |  | remarks printed on the PPMP and APP; for an amendment, what changed and why |
 
-- unique: uq_app_item (year_no, fund_code, org_unit_id, item_code)
+- unique: uq_app_item_revision (year_no, fund_code, org_unit_id, item_code, revision_no)
 - check ck_app_cost: `([estimated_cost]>=(0))`
+- check ck_app_item_class: `([expense_class] IS NULL OR ([expense_class]='CO' OR [expense_class]='MOOE'))`
+- check ck_app_item_kind: `([plan_kind]='AMENDMENT' OR [plan_kind]='SUPPLEMENTAL' OR [plan_kind]='ORIGINAL')`
+- check ck_app_item_type: `([project_type] IS NULL OR ([project_type]='CONSULTING' OR [project_type]='INFRASTRUCTURE' OR [project_type]='GOODS'))`
 
 ## procurement.attachment
 

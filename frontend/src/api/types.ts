@@ -3378,3 +3378,60 @@ export interface AssistantAnswer {
   title: string
   turn: AssistantTurn
 }
+
+/** One planned procurement project, with the columns of the GPPB PPMP and APP forms (Inc 180, TOR 24.2.13, 24.3). */
+export interface PlanRow {
+  fundCode: string
+  fundName: string
+  officeCode: string
+  officeName: string
+  papCode: string | null
+  itemCode: string
+  project: string
+  projectType: 'GOODS' | 'INFRASTRUCTURE' | 'CONSULTING'
+  quantitySize: string
+  mode: string | null
+  preProcurementConference: boolean
+  procurementStart: string | null
+  procurementEnd: string | null
+  deliveryPeriod: string | null
+  earlyProcurement: boolean
+  postingSchedule: string | null
+  bidOpeningSchedule: string | null
+  awardSchedule: string | null
+  contractSchedule: string | null
+  expenseClass: 'MOOE' | 'CO'
+  estimatedBudget: number
+  mooe: number
+  co: number
+  supportingDocuments: string | null
+  remarks: string | null
+  planKind: 'ORIGINAL' | 'SUPPLEMENTAL' | 'AMENDMENT'
+  revisionNo: number
+  approvedOn: string
+}
+
+export interface PpmpReport {
+  yearNo: number
+  asOf: string
+  status: 'INDICATIVE' | 'FINAL'
+  layout: string
+  plans: { officeCode: string; officeName: string; fundCode: string; fundName: string; rows: PlanRow[]; total: number }[]
+  total: number
+  amendments: number
+  supplementals: number
+}
+
+export interface AppReport {
+  yearNo: number
+  asOf: string
+  status: 'INDICATIVE' | 'FINAL'
+  layout: string
+  rows: PlanRow[]
+  funds: { fundCode: string; fundName: string; total: number; mooe: number; co: number }[]
+  total: number
+  mooe: number
+  co: number
+  amendments: number
+  supplementals: number
+}

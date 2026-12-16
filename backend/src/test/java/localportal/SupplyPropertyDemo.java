@@ -53,7 +53,7 @@ final class SupplyPropertyDemo implements DemoArea {
         m.put("procurement.purchase_order", 10);
         m.put("procurement.quotation", 20);
         m.put("procurement.framework_agreement", 5);
-        m.put("procurement.app_item", 10);
+        m.put("procurement.app_item", 12); // 8 here, 2 in DemoData budget planning and its amendment and supplemental item (Inc 180)
         m.put("inv.item", 11);
         m.put("inv.warehouse", 10);
         m.put("inv.iar", 10);

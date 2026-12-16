@@ -513,6 +513,17 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
         ],
       },
       {
+        title: 'Print the PPMP and the APP as of a date',
+        steps: [
+          'Open the **PPMP and APP** tab.',
+          'Choose **PPMP per office** (one plan per end-user office and fund) or **APP (consolidated)** (the whole agency, with totals per fund and MOOE / CO).',
+          'Set the **Plan year** and the **As of** date: the plan shows the rows approved on or before that date, each item as last amended by then, with supplemental items added during the year.',
+          'Optionally choose an **Office (end-user)** and a **Fund**. A branch user sees only their own offices.',
+          'Use **Export** for Excel, or **Print the GPPB form** for the printed form and its PDF.',
+          'To add the GPPB columns (PAP code, type of project, pre-procurement conference, schedule of each activity, MOOE or CO, supporting documents, remarks) or to amend the plan, upload the **Annual procurement plan** under **Imports** with **plan_kind** SUPPLEMENTAL for a new item or AMENDMENT for a change to a planned item.',
+        ],
+      },
+      {
         title: 'Print procurement reports',
         steps: [
           'Open the **Reports** tab.',
@@ -542,6 +553,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
     ],
     tips: [
       'A purchase request or order shows its history (submissions, approvals, changes) under **Show history**.',
+      'The PPMP and APP follow the columns of the GPPB forms under RA 12009 and its 2025 IRR in a placeholder layout marked "(demo)". PCSO replaces it with the approved GPPB template under **Document templates** (Project Procurement Management Plan, Annual Procurement Plan), without a program change. The plan is **Indicative** before 1 January of its year and **Final** from then on.',
       'Every COA report opens in a print dialog with **Print**, **Save as CSV** and **Save as Excel**. The Excel file is a copy of PCSO\'s own workbook of the report, filled with the data.',
       'An approved request pre-commits the budget and an approved order commits it.',
       'If a hard-controlled budget is short, click **Request budget override…** under the warning. It is approved under **Approvals** first.',

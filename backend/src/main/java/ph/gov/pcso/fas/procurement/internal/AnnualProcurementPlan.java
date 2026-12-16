@@ -32,8 +32,8 @@ import ph.gov.pcso.fas.shared.time.BusinessClock;
  * The annual procurement plan (APP) and the comparative schedule of actual procurement against it (TOR 21.3). The APP
  * is uploaded per year, fund and office (item, estimated cost, quantity, mode and schedule) and approved by the budget
  * approver. Actual procurement is what approved purchase orders dated in the year order, matched to the plan by fund,
- * the office charged and the item code; ordered items not in the plan are listed as unplanned. The prescribed APP and
- * PPMP formats are not built yet (CL-071).
+ * the office charged and the item code; ordered items not in the plan are listed as unplanned. Each item is compared in
+ * its latest amendment. The PPMP and APP forms themselves (TOR 24.2.13, 24.3) are {@link ProcurementPlanForms}.
  */
 @Service
 class AnnualProcurementPlan {
@@ -90,8 +90,9 @@ class AnnualProcurementPlan {
         var planned = new ArrayList<Row>();
         var matched = new HashSet<String>();
         jdbc.sql("""
-                SELECT fund_code, org_unit_id, item_code, description, mode, schedule, quantity, estimated_cost FROM procurement.app_item
-                WHERE year_no = :y AND (:fund IS NULL OR fund_code = :fund) AND\s""" + fp.sql()).param("y", yearNo).param("fund", fund)
+                SELECT fund_code, org_unit_id, item_code, description, mode, schedule, quantity, estimated_cost FROM procurement.app_item a
+                WHERE year_no = :y AND (:fund IS NULL OR fund_code = :fund) AND revision_no = (SELECT MAX(b.revision_no) FROM procurement.app_item b
+                    WHERE b.year_no = a.year_no AND b.fund_code = a.fund_code AND b.org_unit_id = a.org_unit_id AND b.item_code = a.item_code) AND\s""" + fp.sql()).param("y", yearNo).param("fund", fund)
                 .params(fp.params()).query((rs, n) -> {
                     var key = rs.getString(1) + "|" + rs.getLong(2) + "|" + rs.getString(3);
                     var o = ordered.get(key);
@@ -127,6 +128,21 @@ class AnnualProcurementPlan {
                 .param("y", year).param("f", fund).param("u", unitId).param("i", item).query(Long.class).single() > 0;
     }
 
+    /** The latest revision of a planned item, if it is in the plan. */
+    Optional<Integer> latestRevision(int year, String fund, long unitId, String item) {
+        return jdbc.sql("SELECT MAX(revision_no) FROM procurement.app_item WHERE year_no = :y AND fund_code = :f AND org_unit_id = :u AND item_code = :i")
+                .param("y", year).param("f", fund).param("u", unitId).param("i", item).query(Integer.class).list().stream()
+                .filter(java.util.Objects::nonNull).findFirst();
+    }
+
+    /** Whether an amendment with exactly these values was already committed (the same file uploaded twice). */
+    boolean amendmentExists(int year, String fund, long unitId, String item, BigDecimal cost, String description) {
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM procurement.app_item WHERE year_no = :y AND fund_code = :f AND org_unit_id = :u AND item_code = :i
+                    AND plan_kind = 'AMENDMENT' AND estimated_cost = :c AND description = :d""").param("y", year).param("f", fund).param("u", unitId)
+                .param("i", item).param("c", cost).param("d", description).query(Long.class).single() > 0;
+    }
+
     boolean fundIsActive(String fund) {
         return org.fundIsActive(fund);
     }
@@ -136,11 +152,25 @@ class AnnualProcurementPlan {
         return access.can(MANAGE, AccessGuard.Scope.of(unitId, fund));
     }
 
+    /** One plan row; an amendment takes the item's next revision number, other rows revision 0. */
     void insert(Map<String, String> r, long unitId, String jobId) {
+        var year = Integer.parseInt(r.get("year"));
+        var fund = r.get("fund_code").trim().toUpperCase(Locale.ROOT);
+        var kind = planKind(r);
+        var revision = kind.equals("AMENDMENT") ? latestRevision(year, fund, unitId, r.get("item_code").trim()).orElse(-1) + 1 : 0;
         jdbc.sql("""
                 INSERT INTO procurement.app_item (year_no, fund_code, org_unit_id, item_code, description, account_code, unit, quantity, estimated_cost,
-                    mode, schedule, import_job_id, created_at)
-                VALUES (:y, :f, :u, :i, :d, :a, :unit, :q, :c, :m, :s, :job, :at)""").param("y", Integer.parseInt(r.get("year")))
+                    mode, schedule, import_job_id, created_at, revision_no, plan_kind, pap_code, project_type, expense_class, early_procurement,
+                    pre_proc_conference, proc_start, proc_end, delivery_period, posting_schedule, bid_opening_schedule, award_schedule, contract_schedule,
+                    supporting_docs, remarks)
+                VALUES (:y, :f, :u, :i, :d, :a, :unit, :q, :c, :m, :s, :job, :at, :rev, :kind, :pap, :type, :class, :early, :ppc, :ps, :pe, :dp, :post,
+                    :open, :award, :contract, :docs, :remarks)""").param("y", year)
+                .param("rev", revision).param("kind", kind).param("pap", blank(r.get("pap_code"))).param("type", upper(r.get("project_type")))
+                .param("class", upper(r.get("expense_class"))).param("early", yesNo(r.get("early_procurement")))
+                .param("ppc", yesNo(r.get("pre_procurement_conference"))).param("ps", blank(r.get("procurement_start")))
+                .param("pe", blank(r.get("procurement_end"))).param("dp", blank(r.get("delivery_period"))).param("post", blank(r.get("posting_schedule")))
+                .param("open", blank(r.get("bid_opening_schedule"))).param("award", blank(r.get("award_schedule")))
+                .param("contract", blank(r.get("contract_schedule"))).param("docs", blank(r.get("supporting_documents"))).param("remarks", blank(r.get("remarks")))
                 .param("f", r.get("fund_code").trim().toUpperCase(Locale.ROOT)).param("u", unitId).param("i", r.get("item_code").trim())
                 .param("d", r.get("description").trim()).param("a", blank(r.get("account_code"))).param("unit", blank(r.get("unit")))
                 .param("q", blank(r.get("quantity")) == null ? null : new BigDecimal(r.get("quantity"))).param("c", new BigDecimal(r.get("estimated_cost")))
@@ -150,6 +180,29 @@ class AnnualProcurementPlan {
 
     private static String blank(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    static String upper(String s) {
+        return s == null || s.isBlank() ? null : s.trim().toUpperCase(Locale.ROOT);
+    }
+
+    /** ORIGINAL when blank. */
+    static String planKind(Map<String, String> r) {
+        var k = upper(r.get("plan_kind"));
+        return k == null ? "ORIGINAL" : k;
+    }
+
+    /** Yes/No, Y/N, true/false or 1/0; null when blank, and when not one of these (the upload's validation refuses it). */
+    static Boolean yesNo(String s) {
+        var v = upper(s);
+        if (v == null) {
+            return null;
+        }
+        return switch (v) {
+            case "Y", "YES", "TRUE", "1" -> true;
+            case "N", "NO", "FALSE", "0" -> false;
+            default -> null;
+        };
     }
 
     private static BigDecimal s(BigDecimal v) {
@@ -222,7 +275,23 @@ class AppItemImport implements ImportType {
                 new Column("quantity", false, ColumnType.DECIMAL, 20, "Planned quantity"),
                 new Column("estimated_cost", true, ColumnType.DECIMAL, 20, "Estimated cost (PHP)"),
                 new Column("mode", false, ColumnType.TEXT, 100, "Mode of procurement"),
-                new Column("schedule", false, ColumnType.TEXT, 50, "Schedule, e.g. Q2"));
+                new Column("schedule", false, ColumnType.TEXT, 50, "Schedule, e.g. Q2"),
+                // the GPPB PPMP and APP columns (Increment 180); all optional, so earlier files stay valid
+                new Column("plan_kind", false, ColumnType.CODE, 20, "ORIGINAL (blank), SUPPLEMENTAL (a new item later in the year) or AMENDMENT (a change to a planned item)"),
+                new Column("pap_code", false, ColumnType.TEXT, 50, "Program, activity or project code (APP column Code (PAP))"),
+                new Column("project_type", false, ColumnType.CODE, 20, "GOODS (blank), INFRASTRUCTURE or CONSULTING"),
+                new Column("expense_class", false, ColumnType.CODE, 10, "MOOE or CO; from the account charged when blank"),
+                new Column("early_procurement", false, ColumnType.TEXT, 5, "Early procurement activity, Yes or No"),
+                new Column("pre_procurement_conference", false, ColumnType.TEXT, 5, "Pre-procurement conference, Yes or No; by the value and mode when blank"),
+                new Column("procurement_start", false, ColumnType.TEXT, 30, "Start of the procurement activity, e.g. 2027-02"),
+                new Column("procurement_end", false, ColumnType.TEXT, 30, "End of the procurement activity"),
+                new Column("delivery_period", false, ColumnType.TEXT, 50, "Expected delivery or implementation period"),
+                new Column("posting_schedule", false, ColumnType.TEXT, 30, "Advertisement or posting of the invitation"),
+                new Column("bid_opening_schedule", false, ColumnType.TEXT, 30, "Submission and opening of bids"),
+                new Column("award_schedule", false, ColumnType.TEXT, 30, "Notice of award"),
+                new Column("contract_schedule", false, ColumnType.TEXT, 30, "Contract signing"),
+                new Column("supporting_documents", false, ColumnType.TEXT, 500, "Supporting documents attached"),
+                new Column("remarks", false, ColumnType.TEXT, 500, "Remarks; for an amendment, what changed and why"));
     }
 
     @Override
@@ -249,19 +318,47 @@ class AppItemImport implements ImportType {
         if (q != null && !q.isBlank() && new BigDecimal(q).signum() <= 0) {
             errors.add("quantity must be positive");
         }
+        var kind = AnnualProcurementPlan.planKind(row);
+        if (!List.of("ORIGINAL", "SUPPLEMENTAL", "AMENDMENT").contains(kind)) {
+            errors.add("plan_kind must be ORIGINAL, SUPPLEMENTAL or AMENDMENT");
+        } else if (kind.equals("AMENDMENT") && unitId.isPresent() && app.latestRevision(year, row.get("fund_code").trim().toUpperCase(Locale.ROOT),
+                unitId.get(), row.get("item_code").trim()).isEmpty()) {
+            errors.add("Item " + row.get("item_code").trim() + " is not in the plan yet: an AMENDMENT changes a planned item; add a new item as SUPPLEMENTAL");
+        }
+        var type = AnnualProcurementPlan.upper(row.get("project_type"));
+        if (type != null && !List.of("GOODS", "INFRASTRUCTURE", "CONSULTING").contains(type)) {
+            errors.add("project_type must be GOODS, INFRASTRUCTURE or CONSULTING");
+        }
+        var cls = AnnualProcurementPlan.upper(row.get("expense_class"));
+        if (cls != null && !List.of("MOOE", "CO").contains(cls)) {
+            errors.add("expense_class must be MOOE or CO");
+        }
+        for (var c : List.of("early_procurement", "pre_procurement_conference")) {
+            var v = row.get(c);
+            if (v != null && !v.isBlank() && AnnualProcurementPlan.yesNo(v) == null) {
+                errors.add(c + " must be Yes or No");
+            }
+        }
         return errors;
     }
 
     @Override
     public String duplicateKey(Map<String, String> row) {
-        return row.get("year") + "|" + row.get("fund_code").trim().toUpperCase(Locale.ROOT) + "|" + row.get("org_unit_code").trim() + "|"
+        var key = row.get("year") + "|" + row.get("fund_code").trim().toUpperCase(Locale.ROOT) + "|" + row.get("org_unit_code").trim() + "|"
                 + row.get("item_code").trim();
+        // an amendment is a new revision of a planned item: one per item per file, matched against earlier amendments by its values
+        return AnnualProcurementPlan.planKind(row).equals("AMENDMENT")
+                ? key + "|AMENDMENT|" + new BigDecimal(row.get("estimated_cost").trim()).toPlainString() + "|" + row.get("description").trim()
+                : key;
     }
 
     @Override
     public boolean alreadyCommitted(String key) {
-        var p = key.split("\\|", -1);
+        var p = key.split("\\|", 7);
         var year = Integer.parseInt(p[0]);
+        if (p.length > 4 && p[4].equals("AMENDMENT")) {
+            return app.unitId(p[2], year).map(u -> app.amendmentExists(year, p[1], u, p[3], new BigDecimal(p[5]), p[6])).orElse(false);
+        }
         return app.unitId(p[2], year).map(u -> app.exists(year, p[1], u, p[3])).orElse(false);
     }
 

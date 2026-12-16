@@ -1214,6 +1214,36 @@ free number when starting).
     the demo"; Ledgers › branch figures and the consolidated trial balance. Playwright `branch-scope.spec.ts`.
 - [ ] Increment 168: regression and records.
 
+### Increment 180 (V18_0, -Pcheck2): APP and PPMP as of a date, TOR 24.2.13, 24.3
+Register row MP-12.2-09 was BLOCKED on CL-020 ("current GPPB formats"); closed with our own placeholder after the GPPB
+forms under RA 12009 (New Government Procurement Act) and its 2025 IRR, marked "(demo) — replace with the approved GPPB
+template". MP-2.3-07 (prescribed forms, RA 12009) recorded with the same placeholder answer.
+- [x] V18_0: `procurement.app_item` gains the GPPB columns (PAP code, type of project, MOOE/CO, early procurement,
+      pre-procurement conference, start and end of activity, expected delivery, posting / bid opening / award / contract
+      schedule, supporting documents, remarks), all optional, and `plan_kind` (ORIGINAL, SUPPLEMENTAL, AMENDMENT) with
+      `revision_no`; the unique key becomes (year, fund, office, item, revision). Earlier uploads stay valid.
+- [x] Upload `APP_ITEMS`: the new optional columns; an AMENDMENT must name a planned item (else "add it as
+      SUPPLEMENTAL") and takes the next revision; the same amendment uploaded twice is a duplicate.
+- [x] `ProcurementPlanForms`: PPMP per end-user office and fund and the consolidated APP (totals per fund, MOOE and CO)
+      as of a date: rows approved on or before it, each item in its latest revision by then; INDICATIVE before
+      1 January of the plan year, FINAL from then. Placeholder defaults for blank columns: Goods; CO for asset accounts
+      (code starting with 1), else MOOE; start/end from the schedule; pre-procurement conference for bidding above PHP
+      2M goods / 5M infrastructure / 1M consulting (2016 IRR of RA 9184 Sec. 20.1, kept until PCSO sets its own).
+      Reader's offices and funds only (Inc 166). The TOR 21.3 comparison now uses each item's latest revision.
+- [x] `GET /api/v1/procurement/app/ppmp` and `/app/plan` (year, asOf, office, fund).
+- [x] Printed forms: document types PROC_PPMP and PROC_APP with built-in placeholder templates
+      (`documents/placeholders/PROC_PPMP.html`, `PROC_APP.html`, legal landscape), replaced by an approved version under
+      Document templates; server-side PDF as every template (Inc 133).
+- [x] Screen: Procurement › PPMP and APP (form, plan year, as-of date, office, fund, Export, Print the GPPB form); help
+      entry "Print the PPMP and the APP as of a date" and a tip on the placeholder layout.
+- [x] Demo: an amendment of the laptops (CO, bidding, schedule filled) and a supplemental consulting item.
+- [x] Tests: `ProcurementPlanFormsIT` (as-of with amendment and supplemental, defaults, APP MOOE/CO, comparison,
+      printed forms, refused amendment, duplicate, branch reader sees its own office only), `procurementPlans.test.tsx`.
+- Doubts on the layout (for PCSO's BAC): the GPPB forms under the 2025 IRR were not available to check line by line;
+  the columns follow the GPPB PPMP and APP forms as commonly published (APP with Code (PAP), PMO/end-user, early
+  procurement, mode, schedule of four activities, source of funds, estimated budget total/MOOE/CO, remarks). The
+  INDICATIVE/FINAL rule and the conference thresholds are placeholders.
+
 ## Reference facts for the packages (looked up 2026-12-10)
 
 - Liquidated damages (increment 89): IRR of RA 12009, New Government Procurement Act (GPPB Resolution No. 02-2025,

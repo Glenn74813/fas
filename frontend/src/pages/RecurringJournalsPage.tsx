@@ -99,7 +99,7 @@ function TemplateDialog({ template, onClose }: { template?: RecurringTemplate; o
   const byCode = new Map((chart.data ?? []).map((a) => [a.code, a]))
   const setAccount = (i: number, code: string) => {
     const type = byCode.get(code)?.subledgerType ?? ''
-    setLine(i, { accountCode: code, subledgerType: type, ...(type !== lines[i].subledgerType ? { subledgerRef: '' } : {}) })
+    setLine(i, { accountCode: code, subledgerType: type, ...(type !== lines[i]?.subledgerType ? { subledgerRef: '' } : {}) })
   }
   const totals = draftTotals(lines)
   return (

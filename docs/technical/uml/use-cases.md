@@ -292,6 +292,21 @@ flowchart LR
   AR_ACCOUNTANT --- u22
 ```
 
+## assistant
+
+```mermaid
+flowchart LR
+  subgraph actors[Roles]
+    direction TB
+    SUPER_ADMIN(["Super Administrator"])
+  end
+  subgraph cases["assistant"]
+    direction TB
+    u0("Ask the AI assistant how to use FAS and, where enabled, about the records you may already see")
+  end
+  SUPER_ADMIN --- u0
+```
+
 ## audit
 
 ```mermaid

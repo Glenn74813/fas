@@ -583,6 +583,18 @@ class DemoData {
                 "year,fund_code,org_unit_code,item_code,description,account_code,unit,quantity,estimated_cost,mode,schedule\n"
                         + today.getYear() + ",OPERATING,HO,PPE-LAPTOP,Laptop computers,10605030,unit,2,130000.00,Public bidding,Q2\n"
                         + today.getYear() + ",OPERATING,HO,SUP-BOND,Bond paper,50203010,ream,500,125000.00,Shopping,Q1\n");
+        // Inc 180: an amendment and a supplemental item with the GPPB PPMP / APP columns (RA 12009 IRR), shown on Procurement › PPMP and APP
+        var y = today.getYear();
+        upload(ella, u.get("Fe Budget Approver"), "APP_ITEMS", "IMPORT_APP_ITEMS", "demo-app-amendment-1.csv",
+                "year,fund_code,org_unit_code,item_code,description,account_code,unit,quantity,estimated_cost,mode,schedule,plan_kind,pap_code,project_type,"
+                        + "expense_class,early_procurement,pre_procurement_conference,procurement_start,procurement_end,delivery_period,posting_schedule,"
+                        + "bid_opening_schedule,award_schedule,contract_schedule,supporting_documents,remarks\n"
+                        + y + ",OPERATING,HO,PPE-LAPTOP,Laptop computers,10605030,unit,20,2600000.00,Public bidding,Q2,AMENDMENT,100000100001000 (demo),GOODS,CO,No,Yes,"
+                        + y + "-03," + y + "-05,30 days after contract signing," + y + "-03," + y + "-04," + y + "-04," + y + "-05,"
+                        + "Technical specifications; market study (demo),(demo) Quantity raised to 20 units for the branches\n"
+                        + y + ",OPERATING,HO,CONS-ITAUDIT,IT systems audit consultant (demo),50299150,lot,1,900000.00,Negotiated procurement (small value),Q3,"
+                        + "SUPPLEMENTAL,100000100002000 (demo),CONSULTING,MOOE,No,No," + y + "-07," + y + "-08,90 days," + y + "-07,," + y + "-08," + y + "-08,"
+                        + "Terms of reference (demo),(demo) Added after the APP was approved\n");
     }
 
     private void upload(long uploader, long approver, String type, String workflow, String name, String csv) {

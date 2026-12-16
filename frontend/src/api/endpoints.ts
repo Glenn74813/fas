@@ -690,6 +690,8 @@ export const ENDPOINTS = {
   '/api/v1/org/units/{id}/successor/withdraw': ['POST'],
   '/api/v1/payments/callbacks/{gateway}': ['POST'],
   '/api/v1/procurement/app/comparison': ['GET'],
+  '/api/v1/procurement/app/plan': ['GET'],
+  '/api/v1/procurement/app/ppmp': ['GET'],
   '/api/v1/procurement/cnas': ['GET', 'POST'],
   '/api/v1/procurement/cnas/{id}': ['GET'],
   '/api/v1/procurement/framework-agreements': ['GET', 'POST'],

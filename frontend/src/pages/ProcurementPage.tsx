@@ -28,6 +28,7 @@ import { api, upload } from '../api/client'
 import { DocumentHistory } from '../app/DocumentHistory'
 import { FrameworkAgreements } from './FrameworkAgreements'
 import { CnasCertificates } from './CnasCertificates'
+import { ProcurementPlans } from './ProcurementPlans'
 import type { CanvassSummary, CatalogItem, InvItem, PoBudgetCheck, PrBudgetCheck, ProcFile, PurchaseOrder, PurchaseRequest, Ref, Supplier } from '../api/types'
 import { ErrorAlert, PageHeader, ReasonDialog, formatDate, today, useAction } from '../app/components'
 import { ACCOUNTS, AccountField, useAccountNames } from '../app/AccountField'
@@ -64,6 +65,7 @@ export function ProcurementPage() {
     { id: 'canvass', label: 'Canvass and award' },
     { id: 'orders', label: 'Purchase orders' },
     { id: 'frameworks', label: 'Framework agreements' },
+    { id: 'plans', label: 'PPMP and APP' },
     { id: 'reports', label: 'Reports' },
   ]
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab')! : 'requests'
@@ -79,6 +81,7 @@ export function ProcurementPage() {
       {tab === 'canvass' && <Canvass />}
       {tab === 'orders' && <Orders />}
       {tab === 'frameworks' && <FrameworkAgreements />}
+      {tab === 'plans' && <ProcurementPlans />}
       {tab === 'reports' && <Reports />}
     </>
   )

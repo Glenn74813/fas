@@ -101,6 +101,7 @@ that uses it refuses with a message naming the setting.
 | `notifications.templates` | JSON | GLOBAL | Notification message templates: JSON list of {category, subject, body, sms} with {subject}, {body}, {name}, {link} |
 | `ops.retention-years` | INTEGER | GLOBAL | Years every financial record is kept before it may be offloaded to archive storage (MP 19-06: at least 10) |
 | `proc.pr-categories` | JSON | GLOBAL | Purchase request categories for reports (TOR 24.1.4): JSON list of {code, name} |
+| `rev.advance-sales-max-days` | INTEGER | GLOBAL | Advance sales: the latest draw an advance sale may be for, in days after the sales date (sales upload check, TOR 25.1.1; demo 30 until PCSO approves its own) |
 | `rev.allocation-rules` | JSON | GLOBAL | Revenue allocation per game: JSON list of {game, rounding (HALF_UP or HALF_EVEN), deductionsBorneBy (PRO_RATA or FUND/CATEGORY), shares[{fund, category, rate}]} with rates adding up to 1 |
 | `rev.forfeiture-treatment` | JSON | GLOBAL | How forfeited prizes are accounted for (TOR 19.11): JSON {fromFund, toFund, basis}; booked with the PRIZE_FORFEITURE posting rules |
 | `rev.fund-distribution` | JSON | GLOBAL | Further distribution of each fund's allocation (TOR 19.9): JSON list of {fund, basis, parts[{code, name, rate}]}; the rates of a fund add up to 1 |

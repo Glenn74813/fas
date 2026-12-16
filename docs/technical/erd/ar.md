@@ -9,6 +9,9 @@ erDiagram
         uniqueidentifier public_id UK
         bigint branch_unit_id FK
     }
+    ar_agent_master_change {
+        bigint id PK
+    }
     ar_cash_advance {
         bigint id PK
         uniqueidentifier public_id UK
@@ -65,6 +68,10 @@ erDiagram
     ar_liquidation_line {
         bigint id PK
         bigint liquidation_id FK
+    }
+    ar_provider_file {
+        bigint id PK
+        uniqueidentifier public_id UK
     }
     ar_receivable {
         bigint id PK

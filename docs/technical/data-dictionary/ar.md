@@ -36,6 +36,32 @@ Created in `V3_3__revenue_receivables.sql`.
 - check ck_agent_status: `([status]='INACTIVE' OR [status]='ACTIVE')`
 - index ix_agent_branch (branch_unit_id)
 
+## ar.agent_master_change
+
+The agent master file's history (TOR 25.1.2): every change to an agent, from an upload or the screen, with the date it takes effect, the values before and after, and whether it is applied, still scheduled (a later effective date) or superseded by a later change before its date came.
+
+Created in `V18_1__lottery_provider_files_agent_history.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `agency_code` | nvarchar(30) | no |  |  |
+| `change_kind` | nvarchar(12) | no |  | NEW, UPDATE, DEACTIVATE, REACTIVATE |
+| `effective_date` | date | no |  |  |
+| `values_json` | nvarchar(max) | no |  |  |
+| `before_json` | nvarchar(max) | yes |  |  |
+| `source` | nvarchar(10) | no |  | UPLOAD or SCREEN |
+| `import_job` | nvarchar(40) | yes |  |  |
+| `status` | nvarchar(12) | no |  | APPLIED, SCHEDULED, SUPERSEDED, FAILED |
+| `problem` | nvarchar(1000) | yes |  |  |
+| `recorded_by` | bigint | yes |  | User who recorded it. |
+| `recorded_at` | datetime2(3) | no |  | When it was recorded. |
+| `applied_at` | datetime2(3) | yes |  | When it was applied. |
+
+- index ix_ar_agent_master_change_code (agency_code, effective_date)
+- index ix_ar_agent_master_change_due (status, effective_date)
+- index ix_ar_agent_master_change_job (import_job)
+
 ## ar.cash_advance
 
 Cash advances to officers and employees (TOR 25.4.1), paid through a disbursement voucher.
@@ -345,6 +371,36 @@ Created in `V3_4__ar_collections_employees.sql`.
 
 - check ck_ll_amount: `([amount]>(0))`
 
+## ar.provider_file
+
+Every provider file accepted, with its original bytes, so a file is never loaded twice and a gap in the provider's file numbering is seen. Rejected files are not kept here (they are audited); the upload the file became is linked.
+
+Created in `V18_1__lottery_provider_files_agent_history.sql`.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint | no | PK | Internal key; never shown on screen or sent outside the database. |
+| `public_id` | uniqueidentifier | no |  | Identifier used by the API, the screens and links. |
+| `provider_code` | nvarchar(10) | no |  |  |
+| `file_kind` | nvarchar(20) | no |  | SALES, REMITTANCE or AGENT_MASTER |
+| `file_seq` | int | no |  |  |
+| `business_date` | date | no |  |  |
+| `file_name` | nvarchar(260) | no |  |  |
+| `encoding` | nvarchar(10) | no |  | FIXED (fixed-width text) or CSV (comma-delimited records) |
+| `sha256` | char(64) | no |  |  |
+| `content` | varbinary(max) | no |  |  |
+| `record_count` | int | no |  |  |
+| `control_total` | decimal(19,2) | no |  |  |
+| `import_job` | uniqueidentifier | no |  | imp.import_job.public_id |
+| `warnings` | nvarchar(2000) | yes |  |  |
+| `uploaded_by` | bigint | no |  | User who uploaded it. |
+| `uploaded_at` | datetime2(3) | no |  | When it was uploaded. |
+
+- unique: uq_ar_provider_file_public (public_id)
+- unique: uq_ar_provider_file_seq (provider_code, file_kind, file_seq)
+- unique: uq_ar_provider_file_sha (sha256)
+- index ix_ar_provider_file_uploaded (uploaded_at)
+
 ## ar.receivable
 
 What an agent owes, one item per sales line and fund/category (TOR 19.12: AR-Operating, Charity, Prize, Printing Cost).
@@ -409,10 +465,12 @@ Created in `V3_3__revenue_receivables.sql`.
 | `applied_at` | datetime2(3) | yes |  | When it was applied. |
 | `created_at` | datetime2(3) | no |  | When the row was created. |
 | `row_version` | bigint | no |  | Optimistic-lock version: a change made from an older copy of the row is refused. |
+| `excess_kind` | nvarchar(10) | yes |  | What the excess left over became: CREDIT (the agent's credit) or REFUND (refundable to an agent no longer active); Allowed values: CREDIT, REFUND |
 
 - unique: uq_rem_bank_ref (bank_account_id, bank_ref)
 - unique: uq_remittance_public (public_id)
 - check ck_rem_amount: `([amount]>(0))`
+- check ck_rem_excess_kind: `([excess_kind]='REFUND' OR [excess_kind]='CREDIT')`
 - check ck_rem_outcome: `([outcome]='EXCESS' OR [outcome]='SHORT' OR [outcome]='EXACT')`
 - check ck_rem_status: `([status]='APPLIED' OR [status]='HELD' OR [status]='PENDING_RULE' OR [status]='UNMATCHED')`
 - index ix_rem_agent (agent_id, remittance_date)

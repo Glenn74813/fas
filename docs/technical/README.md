@@ -34,7 +34,7 @@ in the migration scripts.
 | `chk` | Check management | 28 | 0 | [chk](data-dictionary/chk.md) | [chk](erd/chk.md) |
 | `brec` | Bank reconciliation | 12 | 0 | [brec](data-dictionary/brec.md) | [brec](erd/brec.md) |
 | `ap` | Accounts payable | 29 | 0 | [ap](data-dictionary/ap.md) | [ap](erd/ap.md) |
-| `ar` | Accounts receivable | 21 | 0 | [ar](data-dictionary/ar.md) | [ar](erd/ar.md) |
+| `ar` | Accounts receivable | 23 | 0 | [ar](data-dictionary/ar.md) | [ar](erd/ar.md) |
 | `rev` | Revenue allocation | 6 | 0 | [rev](data-dictionary/rev.md) | [rev](erd/rev.md) |
 | `procurement` | Procurement | 12 | 0 | [procurement](data-dictionary/procurement.md) | [procurement](erd/procurement.md) |
 | `inv` | Inventory | 16 | 0 | [inv](data-dictionary/inv.md) | [inv](erd/inv.md) |
@@ -43,5 +43,4 @@ in the migration scripts.
 | `coa` | COA audit findings | 2 | 0 | [coa](data-dictionary/coa.md) | [coa](erd/coa.md) |
 | `ai` | AI assistant | 2 | 0 | [ai](data-dictionary/ai.md) | [ai](erd/ai.md) |
 
-
-335 tables, 9 views, 4665 columns.
+337 tables, 9 views, 4711 columns.

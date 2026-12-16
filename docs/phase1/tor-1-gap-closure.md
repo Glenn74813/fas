@@ -1244,6 +1244,39 @@ template". MP-2.3-07 (prescribed forms, RA 12009) recorded with the same placeho
   procurement, mode, schedule of four activities, source of funds, estimated budget total/MOOE/CO, remarks). The
   INDICATIVE/FINAL rule and the conference thresholds are placeholders.
 
+### Increment 182 (V18_2, -Pcheck5): short and excess remittances, TOR 25.1.6, register MP-8.2-04, CL-027/CL-068
+Audit (2026-12-16, in code): `ar.remittance-allocation` had a form and a working engine (pro rata, oldest first, fund
+priority; excess kept whole as the agent's credit), but no approved version anywhere, so every short or excess
+remittance waited as "waiting for rule"; an agent's credit was never applied to later dues, an inactive agent's
+excess had nowhere to go, and the screens did not say which rule a remittance was applied by.
+- [x] Rule (PLACEHOLDER, "(demo)"): a short remittance pays the **oldest draw first** and shares the day it can only
+      pay in part **pro rata over that day's funds** (new `OLDEST_DRAW_PRO_RATA`), so each fund keeps its RA 1169 Sec. 6
+      share of the day; the unpaid part stays the agent's receivable and falls under the late remittance penalty
+      (`ar.penalty-rules`). An excess pays the agent's **later open receivables**, oldest first (new
+      `LATER_DUES_THEN_CREDIT`), and the rest is kept as the **agent's credit** in the Operating Fund
+      (`REMITTANCE/AGENT_CREDIT`) or, for an agent no longer active, is **refundable** (`inactiveExcess: REFUND`,
+      `REMITTANCE/AGENT_REFUND`; demo account 20401050 Customers' Deposits Payable). Why: the agency agreement makes the
+      agent liable for the net amount due per draw, so the oldest unpaid draw is collected first and aging, penalties
+      and dunning stay meaningful; sharing the partly paid day keeps the funds in their legal proportions; an excess
+      belongs to the agent, so it settles what the agent owes next and is refunded only when there is no next. Basis
+      cited: PCSO agency agreement (as we read it, demo), GAM for GCs Vol. I, RA 1169 Sec. 6.
+- [x] Settings form (Inc 161): name and basis shown with the remittances, the short method, fund priority, the excess
+      method, the excess fund and the inactive-agent excess; older versions without the new fields still read (credit).
+      Versioned and approved by maker-checker like every setting; `ArConfigSchemas.DEFAULT_REMITTANCE_RULE` is the demo.
+- [x] Exception path kept: on a date with no approved version in force, a short or excess remittance waits in
+      Exceptions (`PENDING_RULE`, note names the setting); "Apply" tries again under the rule in force on its date.
+- [x] Screens: AR › Remittances and Exceptions show the rule in force (`GET /api/v1/ar/remittances/rule?date=`, plain
+      words, fund names) or a warning that none is; each applied short or excess remittance shows "By rule: …" and what
+      its excess became (`RemittanceView.rule`, `excessKind`; V18_2 `ar.remittance.excess_kind`). Help updated.
+- [x] Demo: `ReceivablesDemo` approves the demo rule (Ivan proposes, Joy approves, from a year ago) after the remittance
+      upload and applies AG-0005's short remittance by it; AG-0006's excess stays held as an exception by choice.
+- [x] Tests: `RemittanceAllocationIT` (shortage oldest draw first; excess to later dues then credit; refund for an
+      inactive agent; no rule → exception), `RemittanceSplitTest` (+3), vitest `accounting.test.ts`.
+- Found, not fixed (revenue allocation, outside this increment): `SalesService.post` posts one journal per business
+  date but gives each the same posting link (SALES_UPLOAD, job, ALLOCATED), so `PostingService` skips every date after
+  the first: a sales upload spanning several dates leaves the later dates' sales out of the GL (receivables are still
+  recognised). `RemittanceAllocationIT` uploads one date per job until it is fixed.
+
 ## Reference facts for the packages (looked up 2026-12-10)
 
 - Liquidated damages (increment 89): IRR of RA 12009, New Government Procurement Act (GPPB Resolution No. 02-2025,

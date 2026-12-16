@@ -25,7 +25,7 @@ class ArSettings {
     record VersionedList<T>(List<T> items, UUID versionId) {
     }
 
-    record VersionedRule(RemittanceSplit.Rule rule, UUID versionId) {
+    record VersionedRule(RemittanceSplit.Rule rule, UUID versionId, LocalDate effectiveFrom) {
     }
 
     private final ConfigLookup config;
@@ -44,7 +44,15 @@ class ArSettings {
                 throw new Errors.RuleViolation("REMITTANCE_RULE_INVALID", "The approved " + REMITTANCE_RULE + " setting is invalid: "
                         + String.join("; ", problems));
             }
-            return new VersionedRule(rule, v.versionId());
+            return new VersionedRule(rule, v.versionId(), v.effectiveFrom());
+        });
+    }
+
+    /** One approved version of the rule for short and excess remittances, e.g. the one a remittance was applied by. */
+    Optional<VersionedRule> remittanceRuleVersion(UUID versionId) {
+        return config.approvedHistory(REMITTANCE_RULE, "").stream().filter(a -> versionId.equals(a.versionId())).findFirst().map(a -> {
+            var rule = RemittanceSplit.parse(a.value(), mapper, new ArrayList<>());
+            return new VersionedRule(rule, a.versionId(), a.effectiveFrom());
         });
     }
 

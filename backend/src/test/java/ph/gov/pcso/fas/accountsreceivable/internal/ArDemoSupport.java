@@ -19,6 +19,8 @@ public final class ArDemoSupport {
     public static final String FEE_WORKFLOW = PenaltyService.WORKFLOW;
     public static final String LETTER_WORKFLOW = LetterService.WORKFLOW;
     public static final String LIQUIDATION_WORKFLOW = EmployeeAdvanceService.WORKFLOW;
+    /** Increment 182: the demo rule for short and excess remittances (TOR 25.1.6). */
+    public static final String DEMO_REMITTANCE_RULE = ArConfigSchemas.DEFAULT_REMITTANCE_RULE;
 
     /** A cash advance as requested: its number and the voucher that pays it. */
     public record Advance(UUID id, String caNo, UUID dvId) {
@@ -62,6 +64,12 @@ public final class ArDemoSupport {
     }
 
     /** Requests the write-off of the agent's small residual balance; returns the workflow document reference. */
+    /** Applies a remittance that waited, e.g. once the rule for short and excess remittances is approved. */
+    public String retry(long actor, String bankRef) {
+        var id = jdbc.sql("SELECT public_id FROM ar.remittance WHERE bank_ref = :r").param("r", bankRef).query(UUID.class).single();
+        return Actors.as(actor, () -> remittances.retry(id)).status();
+    }
+
     public UUID requestWriteOff(long actor, String agencyCode, String reason) {
         return Actors.as(actor, () -> writeOffs.request(agent(agencyCode), reason)).id();
     }

@@ -1333,6 +1333,43 @@
         },
         "type" : "object"
       },
+      "AllocationRuleView" : {
+        "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "effectiveFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "excess" : {
+            "type" : "string"
+          },
+          "excessFund" : {
+            "type" : "string"
+          },
+          "fundPriority" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "inactiveExcess" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "shortMethod" : {
+            "type" : "string"
+          },
+          "versionId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Alphalist" : {
         "properties" : {
           "form" : {
@@ -20999,6 +21036,9 @@
           "excessAmount" : {
             "type" : "number"
           },
+          "excessKind" : {
+            "type" : "string"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -21019,6 +21059,9 @@
           },
           "reportedBranchCode" : {
             "type" : "string"
+          },
+          "rule" : {
+            "$ref" : "#/components/schemas/AllocationRuleView"
           },
           "salesDateTo" : {
             "format" : "date",
@@ -22708,6 +22751,14 @@
           }
         },
         "required" : [ "accountCode", "reason", "ruleType", "segmentCode" ],
+        "type" : "object"
+      },
+      "RuleInForce" : {
+        "properties" : {
+          "rule" : {
+            "$ref" : "#/components/schemas/AllocationRuleView"
+          }
+        },
         "type" : "object"
       },
       "RuleInput" : {
@@ -38427,6 +38478,33 @@
                     "$ref" : "#/components/schemas/RemittanceView"
                   },
                   "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ar-controller" ]
+      }
+    },
+    "/api/v1/ar/remittances/rule" : {
+      "get" : {
+        "operationId" : "remittanceRule",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "date",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RuleInForce"
                 }
               }
             },

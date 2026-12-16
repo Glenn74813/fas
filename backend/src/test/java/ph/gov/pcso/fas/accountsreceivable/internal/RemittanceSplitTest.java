@@ -93,4 +93,64 @@ class RemittanceSplitTest {
         RemittanceSplit.parse("{}", new ObjectMapper(), problems);
         assertThat(problems).anyMatch(p -> p.startsWith("short must be"));
     }
+
+    // --- Increment 182: the demo rule (TOR 25.1.6) ---
+
+    private static final RemittanceSplit.Rule DEMO = new RemittanceSplit.Rule("OLDEST_DRAW_PRO_RATA", List.of(), "LATER_DUES_THEN_CREDIT",
+            "OPERATING", "REFUND", "Demo", "Demo basis");
+
+    @Test
+    void oldestDrawIsPaidFirstAndThePartlyPaidDayIsSharedProRata() {
+        // day 1 (1,000) is paid in full only from 1,000.00; 500.00 pays day 1 pro rata: 275 / 150 / 75, day 2 nothing
+        var r = RemittanceSplit.split(items, new BigDecimal("500.00"), DEMO);
+        assertThat(r.outcome()).isEqualTo("SHORT");
+        assertThat(r.applied()).containsOnlyKeys(1L, 2L, 3L);
+        assertThat(r.applied().get(1L)).isEqualByComparingTo("275.00");
+        assertThat(r.applied().get(2L)).isEqualByComparingTo("150.00");
+        assertThat(r.applied().get(3L)).isEqualByComparingTo("75.00");
+        // 1,030.00 pays day 1 in full and 30 of day 2
+        var r2 = RemittanceSplit.split(items, new BigDecimal("1030.00"), DEMO);
+        assertThat(r2.applied().get(3L)).isEqualByComparingTo("150.00");
+        assertThat(r2.applied().get(4L)).isEqualByComparingTo("30.00");
+        assertThat(total(r2)).isEqualByComparingTo("1030.00");
+    }
+
+    @Test
+    void excessGoesToLaterDuesOldestFirstThenCredit() {
+        var later = List.of(new RemittanceSplit.OpenItem(5, D2.plusDays(1), "PRIZE", new BigDecimal("40.00")),
+                new RemittanceSplit.OpenItem(6, D2.plusDays(1), "CHARITY", new BigDecimal("20.00")),
+                new RemittanceSplit.OpenItem(7, D2.plusDays(2), "PRIZE", new BigDecimal("100.00")));
+        // 1,055 due; 1,145 remitted: 90 over pays the next day (60) and 30 of the day after; nothing is left
+        var r = RemittanceSplit.split(items, later, new BigDecimal("1145.00"), DEMO);
+        assertThat(r.outcome()).isEqualTo("EXCESS");
+        assertThat(r.due()).isEqualByComparingTo("1055.00");
+        assertThat(r.applied().get(5L)).isEqualByComparingTo("40.00");
+        assertThat(r.applied().get(7L)).isEqualByComparingTo("30.00");
+        assertThat(r.excess()).isZero();
+        // with more than every later due, the rest is the excess left over (credit or refund)
+        var r2 = RemittanceSplit.split(items, later, new BigDecimal("1300.00"), DEMO);
+        assertThat(r2.excess()).isEqualByComparingTo("85.00");
+        // a rule that keeps the excess whole ignores the later dues
+        var keep = RemittanceSplit.split(items, later, new BigDecimal("1145.00"), rule("PRO_RATA"));
+        assertThat(keep.excess()).isEqualByComparingTo("90.00");
+        assertThat(keep.applied()).doesNotContainKeys(5L, 6L, 7L);
+    }
+
+    @Test
+    void parsesTheDemoRule() {
+        var problems = new ArrayList<String>();
+        var rule = RemittanceSplit.parse(ArConfigSchemas.DEFAULT_REMITTANCE_RULE, new ObjectMapper(), problems);
+        assertThat(problems).isEmpty();
+        assertThat(rule.shortMethod()).isEqualTo("OLDEST_DRAW_PRO_RATA");
+        assertThat(rule.excessToLaterDues()).isTrue();
+        assertThat(rule.refundIfInactive()).isTrue();
+        assertThat(rule.name()).contains("(demo)");
+        // an older version without inactiveExcess keeps the excess as credit
+        var old = RemittanceSplit.parse("""
+                {"short":"PRO_RATA","fundPriority":[],"excess":"AGENT_CREDIT","excessFund":"OPERATING"}""", new ObjectMapper(), problems);
+        assertThat(old.refundIfInactive()).isFalse();
+        RemittanceSplit.parse("""
+                {"short":"PRO_RATA","excess":"AGENT_CREDIT","excessFund":"OPERATING","inactiveExcess":"KEEP"}""", new ObjectMapper(), problems);
+        assertThat(problems).containsExactly("inactiveExcess must be AGENT_CREDIT or REFUND");
+    }
 }

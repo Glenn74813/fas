@@ -174,8 +174,8 @@ final class ReceivablesDemo implements DemoArea {
 
     /**
      * Remittances to the NCR-01 collecting account: the weekly payers pay each week exactly, AG-0005 is short and AG-0006
-     * over (both waiting for PCSO's rule on short and excess remittances, AG-0006's also held) and one agency is not on
-     * file. The weekly payers' centavo adjustments are then written off, one write-off per outcome.
+     * over (both waiting until the demo rule on short and excess remittances is approved; AG-0005's is then applied by it,
+     * AG-0006's stays held) and one agency is not on file. The weekly payers' centavo adjustments are then written off, one write-off per outcome.
      */
     private void loadRemittancesAndWriteOffs() {
         var csv = new StringBuilder(REMIT);
@@ -193,6 +193,11 @@ final class ReceivablesDemo implements DemoArea {
         d.upload(WES, XIA, "REMITTANCE", "IMPORT_REMITTANCE", "demo-remittances.csv", csv.toString());
         var ar = new ArDemoSupport(d.ctx());
         ar.hold(d.user(WES), "DEMO-RX-0006", "Excess of 200.00 over the sales due; the bank is asked to confirm the deposit (demo)");
+        // Increment 182 (TOR 25.1.6): the demo rule for short and excess remittances is approved by two people; the short
+        // remittance that waited for it is applied (oldest draw first). AG-0006's excess stays held, an exception by choice.
+        new ConfigTestSupport(d.ctx()).approved(d.user("Ivan Config Maker"), d.user("Joy Config Approver"), "ar.remittance-allocation",
+                ArDemoSupport.DEMO_REMITTANCE_RULE, today.minusYears(1));
+        ar.retry(d.user(WES), "DEMO-RS-0005");
 
         var reason = "Centavo sales adjustment left after the exact weekly remittance (demo)";
         wf.approve(ArDemoSupport.WRITE_OFF_WORKFLOW, ar.requestWriteOff(d.user(WES), "AG-0003", reason), d.user(XIA));

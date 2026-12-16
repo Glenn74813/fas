@@ -62,15 +62,31 @@ class ArConfigSchemas implements ConfigSchemaContributor {
                                 pick("fund", "Fund", Picker.FUND).req(),
                                 text("category", "Receivable category").req().help("Where the charge is owed, e.g. PENALTY or FEES"))),
                 new ConfigSchema("ar.remittance-allocation", Group.AR, "Distribution of short and excess remittances",
-                        "How an agent's short remittance is spread over the funds, and where an excess goes.",
-                        "PCSO collection policy (demo); GAM for GCs Vol. I ch. 5",
-                        "{\"short\":\"PRO_RATA\",\"fundPriority\":[],\"excess\":\"AGENT_CREDIT\",\"excessFund\":\"OPERATING\"}",
+                        "How an agent's remittance that is less or more than the net amount due is distributed over the funds (TOR 25.1.5 conditions 2 "
+                                + "and 3). The unpaid part of a short remittance stays on the agent's receivable and falls under the late remittance penalty. "
+                                + "Without an approved version, short and excess remittances wait in Exceptions.",
+                        "TOR 25.1.6; PCSO agency agreement (remit the net amount due per draw; unpaid sales stay the agent's receivable; demo); "
+                                + "GAM for GCs Vol. I on collections and refunds; RA 1169 Sec. 6 fund shares",
+                        DEFAULT_REMITTANCE_RULE,
                         object(
-                                choice("short", "A short remittance is applied", "PRO_RATA=Pro rata over the funds", "OLDEST_FIRST=Oldest receivable first",
+                                text("name", "Name shown with the remittances").maxLength(200),
+                                longText("basis", "Basis shown with the remittances").help("The policy, agreement or law this rule follows"),
+                                choice("short", "A short remittance is applied", "OLDEST_DRAW_PRO_RATA=Oldest draw first, the partly paid day pro rata over its funds",
+                                        "PRO_RATA=Pro rata over the funds", "OLDEST_FIRST=Oldest receivable first",
                                         "FUND_PRIORITY=By fund priority").req(),
                                 list("fundPriority", "Fund priority (first is paid first)", pick("", "Fund", Picker.FUND).distinct())
                                         .help("Needed when short remittances go by fund priority"),
-                                choice("excess", "An excess remittance becomes", "AGENT_CREDIT=A credit of the agent").req(),
-                                pick("excessFund", "Fund of the excess", Picker.FUND).req())));
+                                choice("excess", "An excess remittance is", "LATER_DUES_THEN_CREDIT=Applied to the agent's later dues, oldest first; the rest kept as credit",
+                                        "AGENT_CREDIT=Kept whole as the agent's credit").req(),
+                                pick("excessFund", "Fund of the excess", Picker.FUND).req(),
+                                choice("inactiveExcess", "Excess of an agent no longer active", "REFUND=Refundable to the agent (a liability)",
+                                        "AGENT_CREDIT=Kept as the agent's credit"))));
     }
+
+    /** Increment 182: the demo rule (PLACEHOLDER until PCSO approves its own; TOR 25.1.6). */
+    static final String DEFAULT_REMITTANCE_RULE = "{\"name\":\"Short and excess remittances (demo)\","
+            + "\"basis\":\"PCSO agency agreement: the agent remits the net amount due per draw, an unpaid balance stays the agent's receivable and "
+            + "is charged the late remittance penalty; overpayments are applied to the agent's next dues or refunded (demo). GAM for GCs Vol. I; "
+            + "RA 1169 Sec. 6 fund shares.\",\"short\":\"OLDEST_DRAW_PRO_RATA\",\"fundPriority\":[],\"excess\":\"LATER_DUES_THEN_CREDIT\","
+            + "\"excessFund\":\"OPERATING\",\"inactiveExcess\":\"REFUND\"}";
 }

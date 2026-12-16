@@ -272,6 +272,13 @@ interface ReceivableRepository extends JpaRepository<Receivable, Long> {
     @Query("select r from Receivable r where r.agentId = :agent and r.status = 'OPEN' order by r.businessDate, r.id")
     List<Receivable> open(@Param("agent") long agentId);
 
+    /** The agent's open receivables after {@code after} (later sales, advance sales), for an excess remittance (Increment 182). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from Receivable r where r.agentId = :agent and r.status = 'OPEN' and r.businessDate > :after
+            order by r.businessDate, r.id""")
+    List<Receivable> lockOpenAfter(@Param("agent") long agentId, @Param("after") LocalDate after);
+
     @Query("select r from Receivable r where r.status = 'OPEN' and r.businessDate <= :d")
     List<Receivable> openAsOf(@Param("d") LocalDate asOf);
 
@@ -320,6 +327,9 @@ class Remittance extends BaseEntity {
     private BigDecimal excessAmount;
     @Column(name = "excess_fund", length = 30)
     private String excessFund;
+    /** Increment 182: what the excess left over became, CREDIT (the agent's credit) or REFUND (refundable liability). */
+    @Column(name = "excess_kind", length = 10)
+    private String excessKind;
     @Column(name = "rule_version")
     private UUID ruleVersion;
     @Column(name = "exception_note", length = 1000)
@@ -373,8 +383,8 @@ class Remittance extends BaseEntity {
         exceptionNote = note;
     }
 
-    void applied(String outcome, BigDecimal due, List<RemittanceApplication> apps, BigDecimal excess, String excessFund, UUID ruleVersion,
-            UUID journalId, Long by, Instant now, String note) {
+    void applied(String outcome, BigDecimal due, List<RemittanceApplication> apps, BigDecimal excess, String excessFund, String excessKind,
+            UUID ruleVersion, UUID journalId, Long by, Instant now, String note) {
         requireOpen();
         this.status = "APPLIED";
         this.outcome = outcome;
@@ -383,6 +393,7 @@ class Remittance extends BaseEntity {
         this.appliedAmount = apps.stream().map(RemittanceApplication::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         this.excessAmount = excess;
         this.excessFund = excess.signum() > 0 ? excessFund : null;
+        this.excessKind = excess.signum() > 0 ? excessKind : null;
         this.ruleVersion = ruleVersion;
         this.journalId = journalId;
         this.appliedBy = by;
@@ -456,6 +467,14 @@ class Remittance extends BaseEntity {
 
     String getExcessFund() {
         return excessFund;
+    }
+
+    String getExcessKind() {
+        return excessKind;
+    }
+
+    UUID getRuleVersion() {
+        return ruleVersion;
     }
 
     String getExceptionNote() {

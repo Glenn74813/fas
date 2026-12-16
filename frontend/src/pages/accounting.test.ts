@@ -123,6 +123,23 @@ describe('receivables helpers', async () => {
     expect(remittanceLabel({ status: 'APPLIED', outcome: 'SHORT' })).toBe('applied, short')
     expect(remittanceLabel({ status: 'PENDING_RULE', outcome: null })).toBe('waiting for rule')
   })
+  it('describes the approved rule for short and excess remittances in plain words (Inc 182)', async () => {
+    const { allocationRuleText, excessText } = await import('./ReceivablesPage')
+    const rule = { versionId: 'v', effectiveFrom: '2026-01-01', name: 'Short and excess remittances (demo)', basis: 'agency agreement',
+      shortMethod: 'OLDEST_DRAW_PRO_RATA', fundPriority: [], excess: 'LATER_DUES_THEN_CREDIT', excessFund: 'OPERATING', inactiveExcess: 'REFUND' }
+    const t = allocationRuleText(rule, (c) => (c === 'OPERATING' ? 'Operating Fund' : c))
+    expect(t.short).toContain('oldest draw first')
+    expect(t.excess).toContain("later dues")
+    expect(t.excess).toContain('Operating Fund')
+    expect(t.excess).not.toContain('OPERATING')
+    expect(t.excess).toContain('refundable')
+    const plain = allocationRuleText({ ...rule, shortMethod: 'FUND_PRIORITY', fundPriority: ['PRIZE', 'CHARITY'], excess: 'AGENT_CREDIT', inactiveExcess: 'AGENT_CREDIT' })
+    expect(plain.short).toContain('PRIZE, then CHARITY')
+    expect(plain.excess).not.toContain('refundable')
+    expect(excessText({ excessAmount: 0, excessKind: null })).toBeNull()
+    expect(excessText({ excessAmount: 100, excessKind: 'REFUND' })).toContain('refundable')
+    expect(excessText({ excessAmount: 100, excessKind: 'CREDIT' })).toContain('credit')
+  })
 })
 
 describe('collections helpers', async () => {

@@ -116,7 +116,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
       'Click **History** on a row to see who prepared, submitted, approved and posted it, and when. The list also shows when each was approved (or issued, or signed) and the journal that posted it.',
       '**Allowance for impairment** ages the open receivables of a fund by days since the sales date and applies the loss rates PCSO approved (ar.impairment-rates); the difference from the allowance in the ledger is posted once another person approves it.',
       'A residual write-off is allowed only up to the limit PCSO has approved. Larger dormant balances are written off only through a write-off request under the approved write-off policy (COA Circular No. 2016-005: no movement for ten years or more in the placeholder).',
-      'A short or excess remittance waits as **waiting for rule** until PCSO approves how it is distributed.',
+      'A short or excess remittance is distributed by the approved **rule for short and excess remittances** (Settings › AR and write-offs), shown above the Remittances list and with each remittance it was applied by. The demo rule pays the oldest draw first (the partly paid day shared over its funds), applies an excess to the agent\'s later dues and keeps the rest as the agent\'s credit, or as a refundable amount when the agent is no longer active. On a date with no approved rule, the remittance waits in Exceptions as **waiting for rule**.',
       'Some collection actions, such as wage or bank garnishment and legal endorsement, appear only to users authorized for legal recovery.',
     ],
   },

@@ -16,15 +16,35 @@ import java.util.Set;
  * remittance equal to the amount due clears every item. A short or excess one is distributed only by PCSO's approved
  * {@code ar.remittance-allocation} rule (TOR 25.1.6); without it the caller holds the remittance.
  *
- * <p>Rule: {@code {"short":"PRO_RATA"|"OLDEST_FIRST"|"FUND_PRIORITY","fundPriority":["PRIZE",...],
- * "excess":"AGENT_CREDIT","excessFund":"OPERATING"}}.
+ * <p>Rule: {@code {"name":"...","basis":"...","short":"PRO_RATA"|"OLDEST_FIRST"|"FUND_PRIORITY"|"OLDEST_DRAW_PRO_RATA",
+ * "fundPriority":["PRIZE",...],"excess":"AGENT_CREDIT"|"LATER_DUES_THEN_CREDIT","excessFund":"OPERATING",
+ * "inactiveExcess":"AGENT_CREDIT"|"REFUND"}}. Increment 182 added the oldest-draw method, applying an excess to the
+ * agent's later dues first, and the refundable liability for an agent who is no longer active (TOR 25.1.6).
  */
 final class RemittanceSplit {
 
     record OpenItem(long id, LocalDate businessDate, String fundCode, BigDecimal open) {
     }
 
-    record Rule(String shortMethod, List<String> fundPriority, String excess, String excessFund) {
+    /**
+     * {@code inactiveExcess}: what an excess left over becomes when the agent is no longer active ({@code AGENT_CREDIT}
+     * or {@code REFUND}, a refundable liability); {@code name} and {@code basis} are shown with the remittances.
+     */
+    record Rule(String shortMethod, List<String> fundPriority, String excess, String excessFund, String inactiveExcess, String name, String basis) {
+
+        Rule(String shortMethod, List<String> fundPriority, String excess, String excessFund) {
+            this(shortMethod, fundPriority, excess, excessFund, "AGENT_CREDIT", null, null);
+        }
+
+        /** True when the excess is first applied to the agent's later open receivables. */
+        boolean excessToLaterDues() {
+            return "LATER_DUES_THEN_CREDIT".equals(excess);
+        }
+
+        /** True when the excess left over is refundable to an agent who is no longer active. */
+        boolean refundIfInactive() {
+            return "REFUND".equals(inactiveExcess);
+        }
     }
 
     /** {@code applied} maps item ID to the amount applied, in the order applied. */
@@ -37,7 +57,9 @@ final class RemittanceSplit {
         }
     }
 
-    private static final Set<String> SHORT_METHODS = Set.of("PRO_RATA", "OLDEST_FIRST", "FUND_PRIORITY");
+    private static final Set<String> SHORT_METHODS = Set.of("PRO_RATA", "OLDEST_FIRST", "FUND_PRIORITY", "OLDEST_DRAW_PRO_RATA");
+    private static final Set<String> EXCESS_METHODS = Set.of("AGENT_CREDIT", "LATER_DUES_THEN_CREDIT");
+    private static final Set<String> INACTIVE_EXCESS = Set.of("AGENT_CREDIT", "REFUND");
 
     private RemittanceSplit() {
     }
@@ -53,26 +75,40 @@ final class RemittanceSplit {
         var shortMethod = m.get("short") instanceof String s ? s : null;
         var excess = m.get("excess") instanceof String s ? s : null;
         var excessFund = m.get("excessFund") instanceof String s ? s : null;
+        var inactiveExcess = m.get("inactiveExcess") instanceof String s && !s.isBlank() ? s : "AGENT_CREDIT";
+        var name = m.get("name") instanceof String s && !s.isBlank() ? s.trim() : null;
+        var basis = m.get("basis") instanceof String s && !s.isBlank() ? s.trim() : null;
         var priority = new ArrayList<String>();
         if (m.get("fundPriority") instanceof List<?> l) {
             l.forEach(x -> priority.add(String.valueOf(x)));
         }
         if (shortMethod == null || !SHORT_METHODS.contains(shortMethod)) {
-            problems.add("short must be PRO_RATA, OLDEST_FIRST or FUND_PRIORITY");
+            problems.add("short must be PRO_RATA, OLDEST_FIRST, FUND_PRIORITY or OLDEST_DRAW_PRO_RATA");
         }
         if ("FUND_PRIORITY".equals(shortMethod) && priority.isEmpty()) {
             problems.add("FUND_PRIORITY needs fundPriority, the funds in the order they are paid");
         }
-        if (!"AGENT_CREDIT".equals(excess)) {
-            problems.add("excess must be AGENT_CREDIT");
+        if (excess == null || !EXCESS_METHODS.contains(excess)) {
+            problems.add("excess must be AGENT_CREDIT or LATER_DUES_THEN_CREDIT");
+        }
+        if (!INACTIVE_EXCESS.contains(inactiveExcess)) {
+            problems.add("inactiveExcess must be AGENT_CREDIT or REFUND");
         }
         if (excessFund == null || excessFund.isBlank()) {
             problems.add("excessFund (the fund that holds an agent's excess remittance) is required");
         }
-        return new Rule(shortMethod, List.copyOf(priority), excess, excessFund);
+        return new Rule(shortMethod, List.copyOf(priority), excess, excessFund, inactiveExcess, name, basis);
     }
 
     static Result split(List<OpenItem> items, BigDecimal amount, Rule rule) {
+        return split(items, List.of(), amount, rule);
+    }
+
+    /**
+     * As {@link #split(List, BigDecimal, Rule)}; {@code later} are the agent's open receivables after the period the
+     * remittance covers, to which a rule that says so applies an excess first, oldest draw first (Increment 182).
+     */
+    static Result split(List<OpenItem> items, List<OpenItem> later, BigDecimal amount, Rule rule) {
         var due = items.stream().map(OpenItem::open).reduce(BigDecimal.ZERO, BigDecimal::add);
         var applied = new LinkedHashMap<Long, BigDecimal>();
         int cmp = amount.compareTo(due);
@@ -85,7 +121,11 @@ final class RemittanceSplit {
         }
         if (cmp > 0) {
             items.forEach(i -> applied.put(i.id(), i.open()));
-            return new Result("EXCESS", due, applied, amount.subtract(due));
+            var excess = amount.subtract(due);
+            if (rule.excessToLaterDues() && !later.isEmpty()) {
+                excess = oldestDrawProRata(later, excess, applied);
+            }
+            return new Result("EXCESS", due, applied, excess);
         }
         switch (rule.shortMethod()) {
             case "PRO_RATA" -> proRata(items, amount, due, applied);
@@ -93,6 +133,7 @@ final class RemittanceSplit {
                     .thenComparingLong(OpenItem::id)).toList(), amount, applied);
             case "FUND_PRIORITY" -> fill(items.stream().sorted(Comparator.comparingInt((OpenItem i) -> rank(rule.fundPriority(), i.fundCode()))
                     .thenComparing(OpenItem::businessDate).thenComparingLong(OpenItem::id)).toList(), amount, applied);
+            case "OLDEST_DRAW_PRO_RATA" -> oldestDrawProRata(items, amount, applied);
             default -> throw new NeedsRule("Unknown method for short remittances: " + rule.shortMethod());
         }
         return new Result("SHORT", due, applied, BigDecimal.ZERO);
@@ -113,6 +154,30 @@ final class RemittanceSplit {
             applied.put(i.id(), a);
             left = left.subtract(a);
         }
+    }
+
+    /**
+     * Oldest sales (draw) date first; the day that can only be paid in part is shared pro rata over its funds, so each
+     * fund keeps its legal share of that day (RA 1169 Sec. 6). Returns what is left after every item is paid.
+     */
+    private static BigDecimal oldestDrawProRata(List<OpenItem> items, BigDecimal amount, Map<Long, BigDecimal> applied) {
+        var byDay = new java.util.TreeMap<LocalDate, List<OpenItem>>();
+        items.forEach(i -> byDay.computeIfAbsent(i.businessDate(), k -> new ArrayList<>()).add(i));
+        var left = amount;
+        for (var day : byDay.values()) {
+            if (left.signum() <= 0) {
+                break;
+            }
+            var dayDue = day.stream().map(OpenItem::open).reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (left.compareTo(dayDue) >= 0) {
+                day.forEach(i -> applied.put(i.id(), i.open()));
+                left = left.subtract(dayDue);
+            } else {
+                proRata(day, left, dayDue, applied);
+                left = BigDecimal.ZERO;
+            }
+        }
+        return left;
     }
 
     /** Largest-remainder method: each item gets its share rounded down to centavos, then leftover centavos go to the largest remainders. */

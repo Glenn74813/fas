@@ -383,6 +383,14 @@ Please answer in writing. Where a question asks for a rate, a list or a format, 
     - What is the residual balance that may be written off as rounding?
 
     (CL-027, CL-068)
+    *Demo built (Inc 182); PCSO may replace:* an approved demo version of the rule for short and excess remittances
+    (Settings › AR and write-offs › Distribution of short and excess remittances, labelled "(demo)"): a short remittance
+    pays the oldest draw first and shares the partly paid day over its funds in their legal shares; the unpaid part stays
+    the agent's receivable and falls under the late remittance penalty. An excess pays the agent's later dues, oldest
+    first (so an agent's credit is now applied automatically to later dues), and the rest is kept as the agent's credit
+    in the Operating Fund, or is refundable when the agent is no longer active. Basis: the PCSO agency agreement as we
+    read it, GAM for GCs Vol. I, RA 1169 Sec. 6. PCSO replaces it by approving its own version; on dates with no
+    approved version, short and excess remittances still wait in Exceptions.
 75. ★ Penalties and fees on agents:
     - Which penalties exist, with what rates and grace periods?
     - Are they charged once (as built) or recurring?

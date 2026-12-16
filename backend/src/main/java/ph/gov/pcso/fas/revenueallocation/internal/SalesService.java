@@ -26,8 +26,8 @@ import ph.gov.pcso.fas.shared.time.BusinessClock;
 /**
  * Revenue allocation of uploaded sales (TOR 19, 20). Each sales line is split over the funds and their categories by
  * the ratios approved for its game on the sales date (TOR 19.7, 19.10), which opens the agent's receivables per fund
- * (TOR 19.12). Per sales date, one journal records (TOR 20.1), by branch and with the agent on the receivable lines:
- * Dr {@code SALES/RECEIVABLE} (net due) and {@code SALES/DEDUCTION} (the agent's deductions) / Cr {@code SALES/REVENUE}
+ * (TOR 19.12). Per sales date, one journal records (TOR 20.1), linked to the upload job with the date in its event,
+ * by branch and with the agent on the receivable lines: Dr {@code SALES/RECEIVABLE} (net due) and {@code SALES/DEDUCTION} (the agent's deductions) / Cr {@code SALES/REVENUE}
  * for drawn sales or {@code SALES/ADVANCE} for advance sales (TOR 20.3), each with the category as subtype. Once its
  * draw is held, an advance sale is recognized: Dr {@code SALES/ADVANCE} / Cr {@code SALES/REVENUE}.
  */
@@ -169,9 +169,17 @@ class SalesService {
             var p = k.split("\\|");
             out.add(new PostingApi.Line(rules.account(EVENT, p[3], p[1], p[2], date), p[1], unit(units, p[0]), null, amount, text, null, null));
         });
-        var posted = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "SALES_UPLOAD", jobId, "ALLOCATED", "sales:" + jobId + ":" + date,
-                date, date, false, text, out));
+        // One journal per sales date, all linked to the upload job (the drilldown lists them all under it); the event
+        // names the date, as the link (source type, job, event) is unique and would otherwise return the first date's
+        // journal for every later date, leaving those dates out of the GL (Inc 184).
+        var posted = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "SALES_UPLOAD", jobId, allocatedEvent(date),
+                "sales:" + jobId + ":" + date, date, date, false, text, out));
         lines.forEach(l -> l.posted(posted.journalId()));
+    }
+
+    /** The posting-link event of one sales date's journal in an upload: ALLOCATED_yyyy-mm-dd. */
+    static String allocatedEvent(LocalDate date) {
+        return "ALLOCATED_" + date;
     }
 
     private UUID unit(Map<Long, UUID> cache, String id) {

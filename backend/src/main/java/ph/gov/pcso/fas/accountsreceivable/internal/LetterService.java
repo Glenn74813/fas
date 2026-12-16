@@ -102,10 +102,24 @@ class LetterService {
     @Transactional
     public BatchView generateDunning(String debtorType, LocalDate asOf) {
         var visible = access.requireAny(GENERATE);
-        var type = type(debtorType);
-        var d = asOf == null ? clock.today() : asOf;
+        return dunning(type(debtorType), asOf == null ? clock.today() : asOf, visible, false);
+    }
+
+    /**
+     * The weekly dunning job ({@link ArJobs}): drafts the batch for every debtor of the type, as no user. The batch is
+     * still reviewed, submitted and released by people ({@value #WORKFLOW}); an empty run drafts nothing
+     * ({@code NO_LETTERS}).
+     */
+    @Transactional
+    public BatchView generateScheduledDunning(String debtorType, LocalDate asOf) {
+        return dunning(type(debtorType), asOf, ph.gov.pcso.fas.shared.security.DataScope.all(), true);
+    }
+
+    private BatchView dunning(String type, LocalDate d, ph.gov.pcso.fas.shared.security.DataScope visible, boolean scheduled) {
         var set = templates(d);
-        var batch = batches.save(new LetterBatch("DUNNING", type, d, null, set.versionId(), currentUser.requireId(), clock.now()));
+        var batch = scheduled
+                ? batches.save(new LetterBatch("DUNNING", type, d, "Drafted by the weekly dunning job", set.versionId(), null, clock.now()).scheduled())
+                : batches.save(new LetterBatch("DUNNING", type, d, null, set.versionId(), currentUser.requireId(), clock.now()));
         int n = 0;
         for (var debt : debts(type, d, visible)) {
             var t = LetterTemplates.dunningFor(set.items(), type, debt.days());

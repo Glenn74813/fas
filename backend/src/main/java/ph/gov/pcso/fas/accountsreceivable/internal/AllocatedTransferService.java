@@ -49,10 +49,13 @@ class AllocatedTransferService {
     private final AuditTrail audit;
     private final TransferControls limits;
 
+    private final AgentCredits credits;
+
     AllocatedTransferService(RemittanceTransferRepository transfers, RemittanceRepository remittances, BankAccountDirectory banks,
             PostingApi posting, AccountDetermination rules, OrgDirectory org, WorkflowApi workflow, AccessGuard access, CurrentUser currentUser,
-            BusinessClock clock, AuditTrail audit, TransferControls limits) {
+            BusinessClock clock, AuditTrail audit, TransferControls limits, AgentCredits credits) {
         this.limits = limits;
+        this.credits = credits;
         this.transfers = transfers;
         this.remittances = remittances;
         this.banks = banks;
@@ -91,6 +94,8 @@ class AllocatedTransferService {
                 allocated.merge(r.getExcessFund(), r.getExcessAmount(), BigDecimal::add);
             }
         }
+        // an agent's credit applied to a due of another fund moved that collection from the credit's fund to the due's
+        credits.fundShifts(bankId).forEach((fund, amount) -> allocated.merge(fund, amount, BigDecimal::add));
         var posted = new TreeMap<String, BigDecimal>();
         var pending = new TreeMap<String, BigDecimal>();
         for (var t : transfers.liveFrom(bankId)) {

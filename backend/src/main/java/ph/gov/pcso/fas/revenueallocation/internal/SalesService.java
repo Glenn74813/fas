@@ -197,6 +197,20 @@ class SalesService {
         if (d.isAfter(clock.today())) {
             throw new Errors.RuleViolation("FUTURE_DATE", "Only draws already held can be recognized");
         }
+        return recognize(d, true);
+    }
+
+    /**
+     * The evening job ({@link AdvanceRecognitionJob}): recognizes the advance sales of every draw held up to
+     * {@code upTo}. It takes only lines not yet recognized, under a row lock, so a second run (another node, or a user's
+     * recognition the same day) finds nothing and posts nothing.
+     */
+    @Transactional
+    public Recognition recognizeScheduled(LocalDate upTo) {
+        return recognize(upTo, false);
+    }
+
+    private Recognition recognize(LocalDate d, boolean auditEmpty) {
         var byDraw = new TreeMap<LocalDate, List<SalesLine>>();
         sales.lockAdvanceDrawnBy(d).forEach(s -> byDraw.computeIfAbsent(s.getDrawDate(), k -> new ArrayList<>()).add(s));
         var journals = new ArrayList<UUID>();
@@ -219,13 +233,15 @@ class SalesService {
                 lines.add(new PostingApi.Line(rules.account(EVENT, "ADVANCE", p[1], p[2], draw), p[1], unit(units, p[0]), amount, null, text, null, null));
                 lines.add(new PostingApi.Line(rules.account(EVENT, "REVENUE", p[1], p[2], draw), p[1], unit(units, p[0]), null, amount, text, null, null));
             });
-            var posted = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "ADVANCE_SALES", draw.toString(), "DRAWN",
+            var posted = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "ADVANCE_SALES", draw + ":" + e.getValue().get(0).getPublicId(), "DRAWN",
                     "advance-sales:" + draw + ":" + e.getValue().get(0).getPublicId(), draw, draw, false, text, lines));
             e.getValue().forEach(s -> s.recognized(posted.journalId(), draw));
             journals.add(posted.journalId());
         }
-        audit.record(AuditEntry.of(GameService.MODULE, "sales", "ADVANCE_SALES_RECOGNIZED").object("AdvanceSales", d)
-                .after(Map.of("lines", count, "gross", gross.toPlainString())).build());
+        if (count > 0 || auditEmpty) {
+            audit.record(AuditEntry.of(GameService.MODULE, "sales", "ADVANCE_SALES_RECOGNIZED").object("AdvanceSales", d)
+                    .after(Map.of("lines", count, "gross", gross.toPlainString())).build());
+        }
         return new Recognition(d, count, gross, journals);
     }
 

@@ -176,7 +176,7 @@ class ForfeitureBooking {
             }
             lines.add(new PostingApi.Line(rules.account(EVENT, "FORFEITED", t.toFund(), game, d), t.toFund(), unit, null, amount, text, null, null));
         });
-        var posted = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "PRIZE_FORFEITURE", d.toString(), "BOOKED",
+        var posted = posting.post(new PostingApi.PostingRequest(GameService.MODULE, "PRIZE_FORFEITURE", d + ":" + due.get(0).getPrizeRef(), "BOOKED",
                 "prize-forfeiture:" + d + ":" + due.get(0).getPrizeRef(), d, d, false, text, lines));
         due.forEach(p -> p.forfeitureBooked(posted.journalId(), d));
         audit.record(AuditEntry.of(GameService.MODULE, "prizes", "FORFEITURES_BOOKED").object("PrizeForfeiture", d).severity(AuditEntry.Severity.MEDIUM)

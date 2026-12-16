@@ -101,7 +101,20 @@ class PenaltyService {
     @Transactional
     public Assessment assess(LocalDate asOf) {
         var visible = access.requireAny(ASSESS);
-        var d = date(asOf);
+        return assess(date(asOf), visible);
+    }
+
+    /**
+     * The daily assessment ({@link ArJobs}): every agent, as of {@code asOf}. No approval is asked for: the charges follow
+     * from the approved {@code ar.penalty-rules} (itself made and approved under maker-checker) by arithmetic alone, as a
+     * by-hand assessment always has; what needs judgement, a MANUAL fee, keeps its {@value #WORKFLOW} approval.
+     */
+    @Transactional
+    public Assessment assessScheduled(LocalDate asOf) {
+        return assess(asOf, ph.gov.pcso.fas.shared.security.DataScope.all());
+    }
+
+    private Assessment assess(LocalDate d, ph.gov.pcso.fas.shared.security.DataScope visible) {
         var found = due(d, visible);
         if (found.isEmpty()) {
             return new Assessment(d, List.of(), BigDecimal.ZERO, null);
@@ -125,8 +138,9 @@ class PenaltyService {
             lines.add(new PostingApi.Line(rules.account("AR_PENALTY", "INCOME", p[1], p[2], d), p[1], units.get(Long.valueOf(p[0])), null, amount,
                     "Penalties " + p[2] + " assessed " + d, null, null));
         });
-        var posted = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "PENALTY_ASSESSMENT", d.toString(), "ASSESSED",
-                "penalties:" + d + ":" + UUID.randomUUID(), d, d, false, "Penalties assessed as of " + d, lines));
+        var run = UUID.randomUUID(); // an assessment run: several may be made on one day, each with its own journal
+        var posted = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "PENALTY_ASSESSMENT", d + ":" + run, "ASSESSED",
+                "penalties:" + d + ":" + run, d, d, false, "Penalties assessed as of " + d, lines));
         audit.record(AuditEntry.of(AgentService.MODULE, "penalties", "PENALTIES_ASSESSED").object("PenaltyAssessment", d)
                 .severity(AuditEntry.Severity.MEDIUM).after(Map.of("charges", found.size(), "total", total(found).toPlainString())).build());
         return new Assessment(d, found.stream().map(Due::row).toList(), total(found), posted.journalId());

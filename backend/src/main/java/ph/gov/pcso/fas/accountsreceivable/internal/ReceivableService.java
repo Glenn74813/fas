@@ -50,6 +50,14 @@ class ReceivableService implements ReceivablesApi {
         this.policyRecoveries = recoveries;
     }
 
+    /** Agent credits applied to the agent's dues (CL-068c), shown on the agent's ledger. */
+    private AgentCredits credits;
+
+    @Autowired
+    void setCredits(AgentCredits credits) {
+        this.credits = credits;
+    }
+
     ReceivableService(ReceivableRepository receivables, RemittanceRepository remittances, WriteOffRepository writeOffs, AgentRepository agents,
             OrgDirectory org, AccessGuard access, BusinessClock clock, ph.gov.pcso.fas.organization.ReportingDimensions dimensions,
             ph.gov.pcso.fas.systemconfiguration.DataValidation validation) {
@@ -269,7 +277,7 @@ class ReceivableService implements ReceivablesApi {
             BigDecimal closing, BigDecimal agentCredit) {
     }
 
-    /** The agent's subsidiary ledger: sales due (debits), remittances applied and write-offs (credits). */
+    /** The agent's subsidiary ledger: sales due (debits), remittances applied, agent credits applied and write-offs (credits). */
     @Transactional(readOnly = true)
     public Ledger ledger(UUID agentId, LocalDate from, LocalDate to) {
         var visible = access.requireAny(AgentService.READ);
@@ -311,6 +319,16 @@ class ReceivableService implements ReceivablesApi {
                     + r.getOutcome().toLowerCase() + ")", BigDecimal.ZERO, applied, null));
             if (allFunds || (r.getExcessFund() != null && fundOk.test(r.getExcessFund()))) {
                 credit = credit.add(r.getExcessAmount() == null ? BigDecimal.ZERO : r.getExcessAmount());
+            }
+        }
+        // an agent's credit applied to later dues pays them, and is no longer held as credit (CL-068c)
+        for (var x : credits.appliedFor(a.getId(), t)) {
+            if (fundOk.test(x.fundCode())) {
+                all.add(new LedgerEntry(x.appliedOn(), "AGENT_CREDIT", x.bankRef(), "Agent credit applied (excess of remittance " + x.bankRef() + ") to "
+                        + x.fundCode().toLowerCase(java.util.Locale.ROOT) + " due of " + x.dueDate(), BigDecimal.ZERO, x.amount(), null));
+            }
+            if (allFunds || fundOk.test(x.creditFund())) {
+                credit = credit.subtract(x.amount());
             }
         }
         for (var w : writeOffs.findAllByOrderByRequestedAtDesc()) {

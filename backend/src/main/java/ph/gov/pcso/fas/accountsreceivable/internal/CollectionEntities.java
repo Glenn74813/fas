@@ -588,8 +588,11 @@ class LetterBatch extends BaseEntity {
     private UUID templateVersion;
     @Column(name = "status", nullable = false, length = 16)
     private String status = "DRAFT";
-    @Column(name = "created_by", nullable = false, updatable = false)
-    private long createdBy;
+    /** Empty for a batch the weekly dunning job drafted ({@link #generatedBy} SCHEDULE). */
+    @Column(name = "created_by", updatable = false)
+    private Long createdBy;
+    @Column(name = "generated_by", updatable = false, length = 30)
+    private String generatedBy;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @Column(name = "decided_by")
@@ -600,7 +603,7 @@ class LetterBatch extends BaseEntity {
     protected LetterBatch() {
     }
 
-    LetterBatch(String kind, String debtorType, LocalDate asOf, String criteria, UUID templateVersion, long createdBy, Instant now) {
+    LetterBatch(String kind, String debtorType, LocalDate asOf, String criteria, UUID templateVersion, Long createdBy, Instant now) {
         this.kind = kind;
         this.debtorType = debtorType;
         this.asOf = asOf;
@@ -647,8 +650,18 @@ class LetterBatch extends BaseEntity {
         return status;
     }
 
-    long getCreatedBy() {
+    Long getCreatedBy() {
         return createdBy;
+    }
+
+    /** SCHEDULE for a batch the weekly dunning job drafted. */
+    LetterBatch scheduled() {
+        this.generatedBy = "SCHEDULE";
+        return this;
+    }
+
+    String getGeneratedBy() {
+        return generatedBy;
     }
 
     Instant getCreatedAt() {

@@ -45,6 +45,12 @@ public final class RevTestSupport {
         return Actors.as(actor, () -> sales.recognizeAdvance(upTo).lines());
     }
 
+    /** One run of the evening advance-sales job, as the scheduler runs it (no user); the lines it recognized, -1 if it failed. */
+    public int recognizeByJob() {
+        var r = ctx.getBean(AdvanceRecognitionJob.class).run();
+        return r == null ? -1 : r.lines();
+    }
+
     public Summary allocation(long actor, LocalDate from, LocalDate to, String level) {
         return Actors.as(actor, () -> {
             var r = sales.allocation(from, to, level, null);

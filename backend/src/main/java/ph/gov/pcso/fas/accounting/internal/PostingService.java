@@ -128,10 +128,20 @@ class PostingService implements PostingApi {
             }
         }
         if (r.sourceType() != null && r.sourceRef() != null && r.event() != null) {
-            var linked = jdbc.sql("SELECT journal_id FROM acct.posting_link WHERE source_type = :t AND source_ref = :r AND event = :e")
-                    .param("t", r.sourceType()).param("r", r.sourceRef()).param("e", r.event()).query(Long.class).optional();
+            var linked = jdbc.sql("""
+                    SELECT l.journal_id, j.idempotency_key, j.journal_no FROM acct.posting_link l JOIN acct.journal j ON j.id = l.journal_id
+                    WHERE l.source_type = :t AND l.source_ref = :r AND l.event = :e""")
+                    .param("t", r.sourceType()).param("r", r.sourceRef()).param("e", r.event())
+                    .query((rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3)}).optional();
             if (linked.isPresent()) {
-                return alreadyPosted(journals.findById(linked.get()).orElseThrow());
+                var existingKey = (String) linked.get()[1];
+                if (r.idempotencyKey() != null && existingKey != null && !existingKey.equals(r.idempotencyKey())) {
+                    // a different posting under a reference already used: answering with the earlier journal would drop
+                    // this one from the ledger while its document counts it as posted, so it is refused instead
+                    throw new Errors.Conflict("SOURCE_ALREADY_POSTED", "Journal " + linked.get()[2] + " is already linked to " + r.sourceType()
+                            + " " + r.sourceRef() + " (" + r.event() + "); a different posting needs a reference of its own");
+                }
+                return alreadyPosted(journals.findById((Long) linked.get()[0]).orElseThrow());
             }
         }
         if (r.sourceModule() == null || r.sourceModule().isBlank() || r.postingDate() == null

@@ -234,7 +234,7 @@ class ImpairmentAllowanceService {
         var text = "Allowance for impairment of receivables as of " + asOf + (adjustment.signum() > 0 ? " (increase)" : " (decrease)");
         var allowance = rules.account(EVENT, "ALLOWANCE", fund, null, asOf);
         var loss = rules.account(EVENT, adjustment.signum() > 0 ? "IMPAIRMENT_LOSS" : "IMPAIRMENT_REVERSAL", fund, null, asOf);
-        var journal = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "IMPAIRMENT_ALLOWANCE", fund + " " + asOf, "APPROVED", "ar-allowance:" + id,
+        var journal = posting.post(new PostingApi.PostingRequest(AgentService.MODULE, "IMPAIRMENT_ALLOWANCE", fund + " " + asOf + " " + id, "APPROVED", "ar-allowance:" + id,
                 asOf, clock.today(), false, text, List.of(
                         new PostingApi.Line(adjustment.signum() > 0 ? loss : allowance, fund, unit, amount, null, text, null, null),
                         new PostingApi.Line(adjustment.signum() > 0 ? allowance : loss, fund, unit, null, amount, text, null, null)))

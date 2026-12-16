@@ -14,6 +14,7 @@ export const RECEIVABLES_SUPPLY_BUDGET_HELP: Record<string, PageHelp> = {
           'Fill in **Agency code**, **Agency name**, **Branch** and **Agent type**. Add the bond, expiry dates, address, e-mail and contact number if known, then save. The agency code cannot be changed later.',
           'Click **Ledger** on the agent\'s row and set **From** and **To** to see the opening balance, each entry, and the closing balance.',
           'To stop using an agent, edit it and turn **Active** off. Sales for an inactive agency are refused.',
+          'Click **History** on the agent\'s row to see every change to it since increment 181, from the screen or the master file upload: what changed, from when, and whether it is in effect or still waits for its date. A master file change dated later is applied on that date (shortly after midnight).',
         ],
       },
       {

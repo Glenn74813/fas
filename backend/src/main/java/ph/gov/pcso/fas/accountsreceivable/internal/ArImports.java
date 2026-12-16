@@ -30,16 +30,24 @@ final class ArImports {
     }
 }
 
-/** Agent master file from the systems provider / BOS (TOR 25.1.2): new agencies are added, known ones updated. */
+/**
+ * Agent master file from the systems provider / BOS (TOR 25.1.2): new agencies are added, known ones updated. Changes
+ * apply prospectively (increment 181): a row's {@code effective_date} (blank: today) may not be in the past; a change
+ * dated later is kept as scheduled and applied on its date. Every change is kept in the agent's history.
+ */
 @Component
 class AgentMasterImport implements ImportType {
 
     private final AgentService agents;
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final AgentMasterHistory history;
+    private final BusinessClock clock;
 
-    AgentMasterImport(AgentService agents, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+    AgentMasterImport(AgentService agents, org.springframework.jdbc.core.simple.JdbcClient jdbc, AgentMasterHistory history, BusinessClock clock) {
         this.agents = agents;
         this.jdbc = jdbc;
+        this.history = history;
+        this.clock = clock;
     }
 
     /**
@@ -52,15 +60,15 @@ class AgentMasterImport implements ImportType {
             if (row.getOrDefault("status", "").isEmpty()) {
                 m.put("status", "");
             }
+            m.put("effective_date", row.getOrDefault("effective_date", "")); // when, not what: not a change in itself
             return m;
         });
     }
 
-    /** Agents the upload created or updated, read back after commit. */
+    /** The changes the upload recorded (applied now or scheduled for their date), read back after commit. */
     @Override
     public Optional<Reconciliation> reconcile(String jobId) {
-        return Optional.of(new Reconciliation(jdbc.sql("SELECT COUNT(*) FROM ar.agent WHERE last_import_job = :j").param("j", jobId)
-                .query(Long.class).single(), null));
+        return Optional.of(new Reconciliation(history.countForJob(jobId), null));
     }
 
     @Override
@@ -93,10 +101,12 @@ class AgentMasterImport implements ImportType {
                 new Column("address", false, ColumnType.TEXT, 500, "Address"),
                 new Column("email", false, ColumnType.TEXT, 200, "Email"),
                 new Column("contact_no", false, ColumnType.TEXT, 50, "Contact number"),
-                new Column("status", false, ColumnType.CODE, 10, "ACTIVE (default) or INACTIVE"));
+                new Column("status", false, ColumnType.CODE, 10, "ACTIVE (default) or INACTIVE"),
+                new Column("effective_date", false, ColumnType.DATE, 10,
+                        "Date the change takes effect: today (blank) or later, never earlier; a later date is applied on that date"));
     }
 
-    private static AgentService.AgentInput input(Map<String, String> r) {
+    static AgentService.AgentInput input(Map<String, String> r) {
         var status = r.getOrDefault("status", "");
         return new AgentService.AgentInput(r.get("agency_code"), r.get("agency_name"), r.get("branch_code"), r.get("agent_type"),
                 ArImports.blank(r.get("bond_type")), ArImports.amount(r.get("bond_amount")), ArImports.date(r.get("bond_expiry")),
@@ -110,6 +120,10 @@ class AgentMasterImport implements ImportType {
         var status = row.getOrDefault("status", "");
         if (!status.isEmpty() && !status.equalsIgnoreCase("ACTIVE") && !status.equalsIgnoreCase("INACTIVE")) {
             errors.add("Status is ACTIVE or INACTIVE");
+        }
+        var effective = ArImports.date(row.get("effective_date"));
+        if (effective != null && effective.isBefore(ctx.today())) {
+            errors.add("The effective date " + effective + " is in the past: master file changes apply from today or a later date");
         }
         return errors;
     }
@@ -128,9 +142,31 @@ class AgentMasterImport implements ImportType {
         return false;
     }
 
+    /**
+     * Applies each row dated today or earlier now and schedules the later ones; either way the row is kept in the history,
+     * and a change still scheduled for the agency is superseded.
+     */
     @Override
     public void commit(List<Map<String, String>> rows, CommitContext ctx) {
-        rows.forEach(r -> agents.upsert(input(r), ctx.jobId()));
+        var today = clock.today();
+        for (var r : rows) {
+            var code = r.get("agency_code").trim().toUpperCase(java.util.Locale.ROOT);
+            var effective = ArImports.date(r.get("effective_date"));
+            var before = agents.templateValues(code).orElse(null);
+            history.supersedeScheduled(code);
+            if (effective == null || !effective.isAfter(today)) {
+                agents.upsert(input(r), ctx.jobId());
+                history.record(code, effective == null ? today : effective, agents.templateValues(code).orElseThrow(), before, "UPLOAD", ctx.jobId(),
+                        AgentMasterHistory.APPLIED);
+            } else {
+                var after = new java.util.LinkedHashMap<>(r);
+                after.remove("effective_date");
+                after.put("agency_code", code);
+                var status = after.getOrDefault("status", "").toUpperCase(java.util.Locale.ROOT);
+                after.put("status", status.isEmpty() ? before == null ? "ACTIVE" : before.get("status") : status);
+                history.record(code, effective, after, before, "UPLOAD", ctx.jobId(), AgentMasterHistory.SCHEDULED);
+            }
+        }
     }
 }
 

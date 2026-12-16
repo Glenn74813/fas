@@ -36,6 +36,16 @@ export const DATA_INTEGRATION_TASKS: Record<string, PageHelp['tasks']> = {
       title: 'See other files uploaded to the system',
       steps: ['Open **Other uploaded files** (readers of every upload): supporting documents, procurement papers, property images and other attachments, with who uploaded them, when, their size and SHA-256. **Download** applies the access rules of the record the file belongs to.'],
     },
+    {
+      title: 'Load a file from the lottery systems provider (sales, remittances, agent master)',
+      steps: [
+        'Open the **Lottery provider files** tab. Under **File layouts**, choose the file to see its header, detail and trailer records field by field, and download a **Sample** in fixed width or CSV. The layout is a demo until PCSO approves the provider\'s own specification.',
+        'Click **Choose the provider\'s file…**, pick the .txt, .dat or .csv file exactly as the provider sent it, and click **Load file**.',
+        'The whole file is checked first: record lengths, the header and trailer, the record count and control total, sales and remittance dates against the business date, and for the agent master file that adds are new agencies and changes, deactivations and reactivations are agencies on file. Any problem refuses the whole file, listed by line; nothing is changed.',
+        'Each provider numbers its files: a number already loaded is refused, and a gap (a file not received) is loaded with a warning.',
+        'The file then becomes an ordinary upload: click **Review the upload** to see its rows, submit it, and have someone else approve it. **Original** downloads the file as received.',
+      ],
+    },
   ],
   '/integrations': [
     {

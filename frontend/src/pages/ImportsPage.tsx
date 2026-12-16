@@ -31,6 +31,7 @@ import { ErrorAlert, PageHeader, ReasonDialog, formatDateTime, readableCode, tod
 import { useSession } from '../app/session'
 import { StatusChip } from './TasksPage'
 import { PickField } from '../app/PickField'
+import { ProviderFiles } from './ProviderFiles'
 
 const STATUSES: { value: string; label: string }[] = [
   { value: 'VALIDATED', label: 'Validated, not yet submitted' }, { value: 'HAS_ERRORS', label: 'Has errors' }, { value: 'FILE_REJECTED', label: 'File rejected' },
@@ -52,7 +53,7 @@ export function historyQuery(f: { type: string; uploader: string; from: string; 
 
 export function ImportsPage() {
   const { can } = useSession()
-  const [tab, setTab] = useState<'history' | 'formats' | 'files'>('history')
+  const [tab, setTab] = useState<'history' | 'formats' | 'files' | 'provider'>('history')
   const types = useQuery({ queryKey: ['import-types'], queryFn: () => api<ImportTypeInfo[]>('/api/v1/imports/types') })
   const [open, setOpen] = useState<ImportJob | null>(null)
   return (
@@ -60,10 +61,11 @@ export function ImportsPage() {
       <PageHeader title="Imports"
         subtitle="Upload from the template with the details of the file, review the validation, submit for approval. Nothing is written until someone else approves; then every row is committed together, or none. Every upload stays in the history with its original file." />
       {can('imp:job:upload') && (types.data?.length ?? 0) > 0 && <UploadCard types={types.data ?? []} onUploaded={setOpen} />}
-      <Tabs value={tab} onChange={(_, v: 'history' | 'formats' | 'files') => setTab(v)} sx={{ mt: 3, mb: 1 }}>
+      <Tabs value={tab} onChange={(_, v: 'history' | 'formats' | 'files' | 'provider') => setTab(v)} sx={{ mt: 3, mb: 1 }}>
         <Tab value="history" label="Upload history" />
         <Tab value="formats" label="Required formats" />
         {can('imp:job:read') && <Tab value="files" label="Other uploaded files" />}
+        {['rev:sales:upload', 'ar:remittance:upload', 'ar:agent:manage'].some((p) => can(p)) && <Tab value="provider" label="Lottery provider files" />}
       </Tabs>
       {tab === 'history' && (
         <>
@@ -73,6 +75,7 @@ export function ImportsPage() {
       )}
       {tab === 'formats' && <RequiredFormats types={types.data ?? []} />}
       {tab === 'files' && <OtherFiles />}
+      {tab === 'provider' && <ProviderFiles onOpenUpload={(id) => setOpen({ id } as ImportJob)} />}
       {open && <JobDialog jobId={open.id} onClose={() => setOpen(null)} />}
     </>
   )
@@ -433,11 +436,17 @@ function JobDialog({ jobId, onClose }: { jobId: string; onClose: () => void }) {
 
 /** What an update changes: each field's value before and after (TOR 1.19). */
 export function changeText(r: ImportRowView): string {
-  if (r.change === 'NEW') return 'New'
+  const from = r.values.effective_date ? ` from ${r.values.effective_date}` : ''
+  if (r.change === 'NEW') return 'New' + from
   if (r.change !== 'UPDATE' || !r.before) return ''
   const before = r.before
-  const changed = Object.keys(r.values).filter((k) => (before[k] ?? '') !== (r.values[k] ?? '') && (r.values[k] ?? '') !== '')
-  return changed.length === 0 ? 'Update' : 'Update: ' + changed.map((k) => `${k} ${before[k] || '(blank)'} → ${r.values[k]}`).join('; ')
+  // a status that goes from active to inactive (or back) is named as such (agent master file, TOR 25.1.2)
+  const was = (before.status ?? '').toUpperCase()
+  const now = (r.values.status ?? '').toUpperCase()
+  const verb = was === 'ACTIVE' && now === 'INACTIVE' ? 'Deactivate' : was === 'INACTIVE' && now === 'ACTIVE' ? 'Reactivate' : 'Update'
+  const changed = Object.keys(r.values).filter((k) => k !== 'status' || verb === 'Update').filter((k) => k !== 'effective_date')
+    .filter((k) => (before[k] ?? '') !== (r.values[k] ?? '') && (r.values[k] ?? '') !== '')
+  return (changed.length === 0 ? verb : `${verb}: ` + changed.map((k) => `${k} ${before[k] || '(blank)'} → ${r.values[k]}`).join('; ')) + from
 }
 
 function ReconciliationExceptions({ onOpen }: { onOpen: (job: ImportJob) => void }) {

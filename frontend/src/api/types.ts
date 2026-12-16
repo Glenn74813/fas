@@ -3435,3 +3435,77 @@ export interface AppReport {
   amendments: number
   supplementals: number
 }
+
+// --- lottery provider files and agent master history (Inc 181, TOR 25.1.1, 25.1.2) ---
+
+export interface ProviderFileField {
+  name: string
+  start: number
+  length: number
+  type: string
+  required: boolean
+  /** The FAS upload template column the field fills; null when only the conversion uses it. */
+  fillsColumn: string | null
+  description: string
+}
+
+export interface ProviderFileRecord {
+  recordType: string
+  name: string
+  length: number
+  fields: ProviderFileField[]
+}
+
+/** A provider file layout: a demo placeholder until the provider's approved specification replaces it. */
+export interface ProviderFileLayout {
+  kind: string
+  name: string
+  uploadType: string
+  description: string
+  label: string
+  controlField: string
+  records: ProviderFileRecord[]
+}
+
+export interface ProviderFile {
+  id: string
+  providerCode: string
+  kind: string
+  kindName: string
+  fileSeq: number
+  businessDate: string
+  fileName: string
+  encoding: 'FIXED' | 'CSV'
+  recordCount: number
+  controlTotal: number
+  importJobId: string
+  importStatus: string | null
+  validRows: number
+  invalidRows: number
+  duplicateRows: number
+  warnings: string[]
+  uploadedBy: string
+  uploadedAt: string
+}
+
+export interface AgentFieldChange {
+  field: string
+  label: string
+  before: string
+  after: string
+}
+
+/** One change to an agent: NEW, UPDATE, DEACTIVATE or REACTIVATE; APPLIED, SCHEDULED, SUPERSEDED or FAILED. */
+export interface AgentMasterChange {
+  agencyCode: string
+  agencyName: string
+  kind: 'NEW' | 'UPDATE' | 'DEACTIVATE' | 'REACTIVATE'
+  effectiveDate: string
+  status: 'APPLIED' | 'SCHEDULED' | 'SUPERSEDED' | 'FAILED'
+  source: 'UPLOAD' | 'SCREEN'
+  importJobId: string | null
+  changes: AgentFieldChange[]
+  problem: string | null
+  recordedAt: string
+  appliedAt: string | null
+}

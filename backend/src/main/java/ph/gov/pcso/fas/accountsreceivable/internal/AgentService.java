@@ -41,9 +41,12 @@ class AgentService implements AgentDirectory {
     private final AuditTrail audit;
 
     private final ph.gov.pcso.fas.systemconfiguration.DataValidation validation;
+    private final AgentMasterHistory history;
 
-    AgentService(AgentRepository agents, OrgDirectory org, AccessGuard access, BusinessClock clock, AuditTrail audit, ph.gov.pcso.fas.systemconfiguration.DataValidation validation) {
+    AgentService(AgentRepository agents, OrgDirectory org, AccessGuard access, BusinessClock clock, AuditTrail audit, ph.gov.pcso.fas.systemconfiguration.DataValidation validation,
+            AgentMasterHistory history) {
         this.validation = validation;
+        this.history = history;
         this.agents = agents;
         this.org = org;
         this.access = access;
@@ -93,6 +96,7 @@ class AgentService implements AgentDirectory {
         }
         var a = agents.save(new Agent(code, details, clock.now()));
         audit.record(AuditEntry.of(MODULE, "agents", "AGENT_CREATED").object("Agent", code).after(snapshot(a)).build());
+        history.record(code, clock.today(), templateValues(code).orElseThrow(), null, "SCREEN", null, AgentMasterHistory.APPLIED);
         return view(a, clock.today(), new HashMap<>());
     }
 
@@ -106,6 +110,7 @@ class AgentService implements AgentDirectory {
             throw new Errors.RuleViolation("AGENCY_CODE_FIXED", "The agency code cannot be changed");
         }
         var before = snapshot(a);
+        var beforeValues = templateValues(a.getAgencyCode()).orElseThrow();
         var details = details(in, a.active());
         if (details.branchUnitId() != a.getBranchUnitId()) {
             ArScopes.requireAtUnit(access, MANAGE, details.branchUnitId()); // moving to another branch: both offices (Inc 165)
@@ -113,6 +118,11 @@ class AgentService implements AgentDirectory {
         a.update(details, clock.now());
         audit.record(AuditEntry.of(MODULE, "agents", "AGENT_UPDATED").object("Agent", a.getAgencyCode())
                 .severity(AuditEntry.Severity.MEDIUM).before(before).after(snapshot(a)).build());
+        agents.flush();
+        var afterValues = templateValues(a.getAgencyCode()).orElseThrow();
+        if (!afterValues.equals(beforeValues)) {
+            history.record(a.getAgencyCode(), clock.today(), afterValues, beforeValues, "SCREEN", null, AgentMasterHistory.APPLIED);
+        }
         return view(a, clock.today(), new HashMap<>());
     }
 

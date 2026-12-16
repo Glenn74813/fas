@@ -13096,6 +13096,35 @@
         },
         "type" : "object"
       },
+      "LayoutView" : {
+        "properties" : {
+          "controlField" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "records" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RecordView"
+            },
+            "type" : "array"
+          },
+          "uploadType" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "LeaseInput" : {
         "properties" : {
           "areaSqm" : {
@@ -19158,6 +19187,77 @@
           }
         },
         "required" : [ "reason", "steps" ],
+        "type" : "object"
+      },
+      "ProviderFileView" : {
+        "properties" : {
+          "businessDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "controlTotal" : {
+            "type" : "number"
+          },
+          "duplicateRows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "encoding" : {
+            "type" : "string"
+          },
+          "fileName" : {
+            "type" : "string"
+          },
+          "fileSeq" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "importJobId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "importStatus" : {
+            "type" : "string"
+          },
+          "invalidRows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "kindName" : {
+            "type" : "string"
+          },
+          "providerCode" : {
+            "type" : "string"
+          },
+          "recordCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "uploadedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "uploadedBy" : {
+            "type" : "string"
+          },
+          "validRows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "warnings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
         "type" : "object"
       },
       "PullRequest" : {
@@ -28692,7 +28792,7 @@
     },
     "/api/v1/accounting/accounts-scheduled" : {
       "get" : {
-        "operationId" : "scheduled",
+        "operationId" : "scheduled_1",
         "responses" : {
           "200" : {
             "content" : {
@@ -28841,7 +28941,7 @@
     },
     "/api/v1/accounting/accounts/{code}/history" : {
       "get" : {
-        "operationId" : "history_8",
+        "operationId" : "history_9",
         "parameters" : [ {
           "in" : "path",
           "name" : "code",
@@ -29943,7 +30043,7 @@
     },
     "/api/v1/accounting/fiscal-years/{yearNo}/closing-history" : {
       "get" : {
-        "operationId" : "history_7",
+        "operationId" : "history_8",
         "parameters" : [ {
           "in" : "path",
           "name" : "yearNo",
@@ -30571,7 +30671,7 @@
     },
     "/api/v1/accounting/journal-tags" : {
       "get" : {
-        "operationId" : "list_26",
+        "operationId" : "list_27",
         "parameters" : [ {
           "in" : "query",
           "name" : "year",
@@ -31606,7 +31706,7 @@
     },
     "/api/v1/accounting/posting-exceptions" : {
       "get" : {
-        "operationId" : "list_25",
+        "operationId" : "list_26",
         "parameters" : [ {
           "in" : "query",
           "name" : "status",
@@ -33899,7 +33999,7 @@
     },
     "/api/v1/ap/expense-schedules/{id}" : {
       "get" : {
-        "operationId" : "get_13",
+        "operationId" : "get_14",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -34690,7 +34790,7 @@
     },
     "/api/v1/ap/payment-requests" : {
       "get" : {
-        "operationId" : "list_16",
+        "operationId" : "list_17",
         "parameters" : [ {
           "in" : "query",
           "name" : "status",
@@ -36658,6 +36758,45 @@
         "tags" : [ "ap-controller" ]
       }
     },
+    "/api/v1/ar/agent-master/apply-due" : {
+      "post" : {
+        "operationId" : "applyDue",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Run"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "agent-master-history-controller" ]
+      }
+    },
+    "/api/v1/ar/agent-master/scheduled" : {
+      "get" : {
+        "operationId" : "scheduled",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ChangeView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "agent-master-history-controller" ]
+      }
+    },
     "/api/v1/ar/agent-reports/masterfile/download" : {
       "post" : {
         "operationId" : "download_1",
@@ -36869,6 +37008,36 @@
           }
         },
         "tags" : [ "ar-controller" ]
+      }
+    },
+    "/api/v1/ar/agents/{id}/history" : {
+      "get" : {
+        "operationId" : "history_7",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ChangeView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "agent-master-history-controller" ]
       }
     },
     "/api/v1/ar/agents/{id}/ledger" : {
@@ -37661,7 +37830,7 @@
     },
     "/api/v1/ar/impairment-allowance" : {
       "get" : {
-        "operationId" : "list_15",
+        "operationId" : "list_16",
         "responses" : {
           "200" : {
             "content" : {
@@ -38023,6 +38192,189 @@
           }
         },
         "tags" : [ "ar-collections-controller" ]
+      }
+    },
+    "/api/v1/ar/provider-files" : {
+      "get" : {
+        "operationId" : "list_15",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ProviderFileView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
+      },
+      "post" : {
+        "operationId" : "upload_2",
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "file" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "file" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProviderFileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
+      }
+    },
+    "/api/v1/ar/provider-files/layouts" : {
+      "get" : {
+        "operationId" : "layouts",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/LayoutView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
+      }
+    },
+    "/api/v1/ar/provider-files/layouts/{kind}/sample.csv" : {
+      "get" : {
+        "operationId" : "sampleCsv_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
+      }
+    },
+    "/api/v1/ar/provider-files/layouts/{kind}/sample.txt" : {
+      "get" : {
+        "operationId" : "sampleFixed",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
+      }
+    },
+    "/api/v1/ar/provider-files/{id}" : {
+      "get" : {
+        "operationId" : "get_13",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProviderFileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
+      }
+    },
+    "/api/v1/ar/provider-files/{id}/file" : {
+      "get" : {
+        "operationId" : "original",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "provider-file-controller" ]
       }
     },
     "/api/v1/ar/remittances" : {
@@ -48911,7 +49263,7 @@
     },
     "/api/v1/checks/unreleased" : {
       "get" : {
-        "operationId" : "list_24",
+        "operationId" : "list_25",
         "parameters" : [ {
           "in" : "query",
           "name" : "asOf",
@@ -51506,7 +51858,7 @@
     },
     "/api/v1/integration/feeds" : {
       "get" : {
-        "operationId" : "list_23",
+        "operationId" : "list_24",
         "responses" : {
           "200" : {
             "content" : {
@@ -51914,7 +52266,7 @@
     },
     "/api/v1/integration/outbox" : {
       "get" : {
-        "operationId" : "list_22",
+        "operationId" : "list_23",
         "parameters" : [ {
           "in" : "query",
           "name" : "status",
@@ -55306,7 +55658,7 @@
     },
     "/api/v1/org/successions" : {
       "get" : {
-        "operationId" : "list_21",
+        "operationId" : "list_22",
         "responses" : {
           "200" : {
             "content" : {
@@ -57246,7 +57598,7 @@
     },
     "/api/v1/property/adjustments" : {
       "get" : {
-        "operationId" : "list_20",
+        "operationId" : "list_21",
         "parameters" : [ {
           "in" : "query",
           "name" : "assetId",
@@ -60643,7 +60995,7 @@
     },
     "/api/v1/reports/coa-statements" : {
       "get" : {
-        "operationId" : "list_19",
+        "operationId" : "list_20",
         "responses" : {
           "200" : {
             "content" : {
@@ -62154,7 +62506,7 @@
     },
     "/api/v1/reports/pfrs/tax-carryovers" : {
       "get" : {
-        "operationId" : "list_18",
+        "operationId" : "list_19",
         "responses" : {
           "200" : {
             "content" : {
@@ -62435,7 +62787,7 @@
     },
     "/api/v1/reports/statements" : {
       "get" : {
-        "operationId" : "list_17",
+        "operationId" : "list_18",
         "responses" : {
           "200" : {
             "content" : {
